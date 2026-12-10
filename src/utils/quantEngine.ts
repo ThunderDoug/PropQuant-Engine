@@ -66,6 +66,23 @@ function isFiniteNonNegative(value: number): boolean {
   return Number.isFinite(value) && value >= 0;
 }
 
+/**
+ * Thrown by the daily / Monte Carlo engines when the selected firm contract
+ * has missing critical fields. Fail-closed: unknown contract data is never
+ * silently substituted with 0 or with an unrestricted rule.
+ */
+export class ContractIncompleteError extends Error {
+  readonly missingCriticalFields: string[];
+
+  constructor(missingCriticalFields: string[]) {
+    super(
+      `Contrato incompleto — simulação bloqueada (fail-closed): ${missingCriticalFields.join(' · ')}`
+    );
+    this.name = 'ContractIncompleteError';
+    this.missingCriticalFields = missingCriticalFields;
+  }
+}
+
 // Deterministic Seeded PRNG (Mulberry32) for reproducible Monte Carlo runs
 export function createSeededPrng(seedInput?: number): { next: () => number; seed: number } {
   const seed =
@@ -476,30 +493,34 @@ export function evaluateConsistency(
 
   const limitPct = rule.pct.value;
 
-  if (rule.methodology === 'unknown' || rule.pct.status === 'missing' || limitPct === null) {
+  if (
+    rule.methodology === 'unknown' ||
+    rule.pct.status === 'missing' ||
+    limitPct === null ||
+    !Number.isFinite(limitPct)
+  ) {
     return {
       ratioPct: null,
-      limitPct: limitPct,
+      limitPct: limitPct !== null && Number.isFinite(limitPct) ? limitPct : null,
       passed: false,
       violated: false,
     };
   }
 
-  const maxDay = positiveDays.length > 0 ? Math.max(...positiveDays) : 0;
+  const positives = positiveDays.filter((value) => Number.isFinite(value) && value > 0);
+  const maxDay = positives.length > 0 ? Math.max(...positives) : 0;
   let ratioPct: number | null = null;
 
   if (rule.methodology === 'best_day_over_gross_positive') {
-    const totalPos = positiveDays.reduce((acc, v) => acc + v, 0);
+    const totalPos = positives.reduce((acc, v) => acc + v, 0);
     ratioPct = totalPos > 0 ? roundTo((maxDay / totalPos) * 100, 2) : null;
   } else if (rule.methodology === 'best_day_over_net_profit') {
-    if (netPhaseProfit <= 0) {
-      ratioPct = maxDay > 0 ? 100 : null;
-    } else {
-      ratioPct = roundTo((maxDay / netPhaseProfit) * 100, 2);
-    }
+    // Fail-closed: without a positive net profit the ratio is undefined and can
+    // never certify compliance (previously returned a magic 100%).
+    ratioPct = netPhaseProfit > 0 ? roundTo((maxDay / netPhaseProfit) * 100, 2) : null;
   } else if (rule.methodology === 'best_day_over_target') {
     const denom = phaseTarget > 0 ? phaseTarget : Math.max(netPhaseProfit, 1);
-    ratioPct = positiveDays.length > 0 ? roundTo((maxDay / denom) * 100, 2) : null;
+    ratioPct = positives.length > 0 ? roundTo((maxDay / denom) * 100, 2) : null;
   }
 
   const violated = ratioPct !== null && ratioPct > limitPct + 1e-6;
@@ -513,6 +534,17 @@ export function evaluateConsistency(
   };
 }
 
+/**
+ * Single source of truth for contractual drawdown floors, shared by the
+ * day-by-day simulator (Modules 4/5) and the Phase 10 lifecycle engine so both
+ * always breach at the same equity level:
+ *
+ * - `static`             → floor = accountSize − dd
+ * - trailing (unlocked)  → floor = hwm − dd (pure trailing, no cap)
+ * - trailing `_locked`   → floor = min(accountSize + lockOffsetUsd, hwm − dd)
+ *   (the floor trails until it reaches the lock cap, then freezes there —
+ *   e.g. `lockOffsetUsd: 100` locks the floor at initial balance + $100)
+ */
 export function computePhaseDrawdownFloor(
   accountSize: number,
   ddLimit: number,
@@ -523,8 +555,12 @@ export function computePhaseDrawdownFloor(
   if (rule.methodology === 'static') {
     return roundCurrency(accountSize - safeDd);
   }
-  const lockCap = accountSize + (rule.lockOffsetUsd ?? 0);
-  return roundCurrency(Math.min(lockCap, hwm - safeDd));
+  const trailingFloor = hwm - safeDd;
+  if (rule.methodology.endsWith('_locked')) {
+    const lockCap = accountSize + (rule.lockOffsetUsd ?? 0);
+    return roundCurrency(Math.min(lockCap, trailingFloor));
+  }
+  return roundCurrency(trailingFloor);
 }
 
 export function evaluatePayoutEligibility(
@@ -539,11 +575,19 @@ export function evaluatePayoutEligibility(
   const currentProfitUsd = roundCurrency(phaseEquity - firm.accountSize);
   const blockedReasons: string[] = [];
 
-  // 1. Profit Split
-  const splitPct =
-    overrideProfitSplitPct !== undefined && Number.isFinite(overrideProfitSplitPct) && overrideProfitSplitPct > 0
-      ? overrideProfitSplitPct
-      : (rules.profitSplitPct.value ?? firm.profitSplitPct);
+  // 1. Profit Split — fail closed when the contract does not state one and no
+  // explicit override was supplied (never silently assume the 80% default).
+  const splitValue = rules.profitSplitPct.value;
+  const hasValidOverride =
+    overrideProfitSplitPct !== undefined &&
+    Number.isFinite(overrideProfitSplitPct) &&
+    overrideProfitSplitPct > 0;
+  const splitPct = hasValidOverride
+    ? overrideProfitSplitPct
+    : (splitValue ?? firm.profitSplitPct);
+  if (!hasValidOverride && (splitValue === null || rules.profitSplitPct.status === 'missing')) {
+    blockedReasons.push('Profit Split (%) ausente no contrato; saque não pode ser certificado.');
+  }
   const splitRatio = Math.max(0, Math.min(100, splitPct)) / 100;
 
   // 2. Profit Buffer
@@ -583,9 +627,11 @@ export function evaluatePayoutEligibility(
     );
   }
 
-  // 4. Payout Cycle Days
+  // 4. Payout Cycle Days — fail closed when the cycle is not stated in the contract
   const cycleDays = rules.payoutCycleDays.value;
-  if (cycleDays !== null && cycleDays > 0 && fundedSteps.length < cycleDays) {
+  if (rules.payoutCycleDays.status === 'missing' || cycleDays === null) {
+    blockedReasons.push('Ciclo mínimo de payout ausente no contrato.');
+  } else if (cycleDays > 0 && fundedSteps.length < cycleDays) {
     blockedReasons.push(
       `Ciclo mínimo da conta Funded não cumprido: ${fundedSteps.length}/${cycleDays} dia(s).`
     );
@@ -636,7 +682,15 @@ export function evaluatePayoutEligibility(
     );
   }
 
-  // 7. Withdrawal Caps & Minimum Withdrawal
+  // 7. Withdrawal Caps & Minimum Withdrawal — missing caps fail closed instead
+  // of silently behaving as "no cap"; an explicit verified null still means
+  // "sem teto" (no contractual cap).
+  if (rules.maxWithdrawalPct.status === 'missing') {
+    blockedReasons.push('Percentual máximo de saque ausente no contrato.');
+  }
+  if (rules.maxPayoutUsd.status === 'missing') {
+    blockedReasons.push('Teto de payout ausente no contrato.');
+  }
   const withdrawableAboveBufferUsd = roundCurrency(Math.max(0, currentProfitUsd - requiredBufferUsd));
   const maxPct =
     rules.maxWithdrawalPct.value !== null && rules.maxWithdrawalPct.value > 0
@@ -775,12 +829,15 @@ export function runDailySimulation(
   firm: PropFirmPreset,
   arbitrageInputs: ArbitrageInputs,
   hedgeFactor: number,
-  hedgeDuringFunded = false,
+  hedgeDuringFunded = true,
   funded101?: Funded101StageConfig,
   protectDoubleLoss = true,
   requireHedgeCoverageForPayout = false
 ): DailySimulationSummary {
   const contractValidation = validateFirmContract(firm);
+  if (!contractValidation.isCompleteForSimulation) {
+    throw new ContractIncompleteError(contractValidation.missingCriticalFields);
+  }
   const isFeeOnly = (arbitrageInputs.hedgeFactorMode ?? 'include_dd') === 'fee_only';
   const evalFeeUsd = isFiniteNonNegative(arbitrageInputs.evaluationFeeUsd)
     ? roundCurrency(arbitrageInputs.evaluationFeeUsd)
@@ -834,6 +891,9 @@ export function runDailySimulation(
   let feeRefundReceivedUsd = 0;
   let failureReason: string | undefined;
   let payoutEligibility: PayoutEligibilityResult | null = null;
+  // Dynamic F actually applied on the most recent Funded day — reused by the
+  // post-loop eligibility recompute so both always see the same hedge factor.
+  let lastFundedAppliedHedgeFactor: number | null = null;
   const transitions: PhaseTransitionEvent[] = [];
 
   const getActiveRulesForPhase = (phase: JourneyPhase) => {
@@ -901,6 +961,9 @@ export function runDailySimulation(
       } else {
         appliedHedgeFactor = hedgeFactor;
       }
+    }
+    if (activePhase === 'Funded') {
+      lastFundedAppliedHedgeFactor = appliedHedgeFactor;
     }
 
     const commissionAndFeesUsd = isFiniteNonNegative(entry.commissionAndFeesUsd ?? 0)
@@ -1197,7 +1260,8 @@ export function runDailySimulation(
           payoutsReceivedCumulativeUsd: payoutsReceivedTotalUsd,
           requireHedgeCoverage: requireHedgeCoverageForPayout,
           hedgeDuringFunded,
-          effectiveFundedHedgeFactor: hedgeDuringFunded ? hedgeFactor : 0,
+          effectiveFundedHedgeFactor:
+            lastFundedAppliedHedgeFactor ?? (hedgeDuringFunded ? hedgeFactor : 0),
         }
       );
     }
@@ -1385,7 +1449,7 @@ export function generateApprovalTrajectory(
   // (incluindo múltiplos ciclos de saque) até runDailySimulation encerrar positivo.
   if (options?.requireHedgeCoverageForPayout) {
     const fEst = options.hedgeFactor ?? calculateArbitrage(arbitrageInputs).hedgeFactor;
-    const hedgeInFunded = options.hedgeDuringFunded ?? false;
+    const hedgeInFunded = options.hedgeDuringFunded ?? true;
     const protect = options.protectDoubleLoss ?? true;
     const dailyTp = funded101?.enabled
       ? Math.max(50, Math.round(funded101.shortTargetUsd), minDaily)
@@ -1538,7 +1602,7 @@ export function generateRandomTrajectory(
   const ddMax = Math.max(50, arbitrageInputs.drawdownUsd);
   const fallbackRisk = Math.max(50, Math.round(ddMax * 0.2));
   const baseRisk = Math.max(25, options.baseRiskUsd ?? fallbackRisk);
-  const hedgeDuringFunded = options.hedgeDuringFunded ?? false;
+  const hedgeDuringFunded = options.hedgeDuringFunded ?? true;
   const protectDoubleLoss = options.protectDoubleLoss ?? true;
   const requireHedgeCoverageForPayout = options.requireHedgeCoverageForPayout ?? false;
 
@@ -1657,7 +1721,8 @@ export function generateRandomTrajectory(
       hedgeFactor,
       hedgeDuringFunded,
       funded101Config,
-      protectDoubleLoss
+      protectDoubleLoss,
+      requireHedgeCoverageForPayout
     );
     if (nextSim.status !== 'Em Andamento') {
       break;
@@ -1813,6 +1878,10 @@ export function runMonteCarloSimulation(
   hedgeFactor: number,
   options: MonteCarloOptions = {}
 ): MonteCarloSummary {
+  const contractValidation = validateFirmContract(firm);
+  if (!contractValidation.isCompleteForSimulation) {
+    throw new ContractIncompleteError(contractValidation.missingCriticalFields);
+  }
   const { next: rand, seed: seedUsed } = createSeededPrng(options.seed);
   const numRuns = Math.max(100, Math.min(10000, Math.round(options.numRuns ?? 1000)));
   const requireHedgeCoverageForPayout = options.requireHedgeCoverageForPayout ?? false;
@@ -1994,7 +2063,15 @@ export function runMonteCarloSimulation(
         ? Math.round(tpUsd * (0.05 + rand() * 0.15))
         : 0;
 
-      const brokerDailyPnl = isHedgeActiveToday ? -mesaPnlUsd * appliedHedgeFactor : 0;
+      // Same hedge mirror as runDailySimulation: on losing days the broker TP
+      // executes at most at the day's stop/liquidation limit (slRiskDenominator),
+      // so a loss that gaps through the daily-loss limit cannot double-count
+      // hedge gains in the consolidated outcome.
+      const mirroredMesaPnlForBroker =
+        mesaPnlUsd < 0 ? -Math.min(-mesaPnlUsd, slRiskDenominator) : mesaPnlUsd;
+      const brokerDailyPnl = isHedgeActiveToday
+        ? roundCurrency(-mirroredMesaPnlForBroker * appliedHedgeFactor)
+        : 0;
       brokerCumulativePnl += brokerDailyPnl;
       maxBrokerOutlayUsd = Math.max(
         maxBrokerOutlayUsd,

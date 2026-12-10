@@ -30,11 +30,13 @@ import {
   formatUsd,
   RandomSimulationOptions,
 } from '../utils/quantEngine';
+import { validateFirmContract } from '../utils/contractual';
 
 interface DailySimulationModuleProps {
   firm: PropFirmPreset;
   entries: DailyTradeEntry[];
-  summary: DailySimulationSummary;
+  /** `null` quando o contrato está incompleto — fail-closed, sem simulação. */
+  summary: DailySimulationSummary | null;
   arbitrageInputs: ArbitrageInputs;
   hedgeFactor: number;
   drawdownUsd: number;
@@ -106,6 +108,27 @@ export function DailySimulationModule({
   useEffect(() => {
     setMinDaysDivisor(Math.max(1, firm.minTradingDays));
   }, [firm.id, firm.minTradingDays]);
+
+  // Fail-closed: sem contrato completo não há simulação para renderizar.
+  // (Todos os hooks já executaram acima — retorno seguro aqui.)
+  if (!summary) {
+    const missing = validateFirmContract(firm).missingCriticalFields;
+    return (
+      <div className="space-y-6">
+        <div
+          role="alert"
+          className="rounded-xl border border-red-500/40 bg-red-500/10 px-5 py-4 text-sm text-red-700 dark:text-red-300 flex items-start gap-3"
+        >
+          <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" />
+          <div>
+            <span className="font-semibold">Simulação bloqueada — contrato incompleto (fail-closed):</span>{' '}
+            {missing.join(' · ') || 'Campos críticos do contrato ausentes.'} Complete os dados
+            contratuais para habilitar a simulação diária.
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   const selectedSpec =
     INSTRUMENT_SPECS.find((s) => s.id === instrumentId) ?? INSTRUMENT_SPECS[0];

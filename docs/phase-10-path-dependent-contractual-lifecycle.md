@@ -27,7 +27,7 @@ Advance from Phase 2's pure one-step payoff evaluator to a deterministic chronol
 - Intraday peak/adverse values are P&L excursions relative to that day's opening balance/equity.
 - Trailing EOD uses the prior high-water mark and ratchets it at a non-breaching close.
 - Trailing intraday tests the supplied adverse equity excursion against the floor derived from the larger of the stored high-water mark and supplied intraday peak.
-- Locked trailing methods lock the floor at initial account balance once the high-water mark reaches initial balance + `lockOffsetUsd`.
+- Locked trailing methods cap the floor at initial account balance + `lockOffsetUsd`: the floor trails `high-water mark − drawdown` but can never rise above that lock cap. The formula is delegated to the shared `computePhaseDrawdownFloor` in `src/utils/quantEngine.ts`, so this engine and the day-by-day simulator (Modules 4/5) always breach at the same equity level.
 - A new `sessionId` resets daily-loss baselines. The caller must derive IDs using the contract's `resetTime` and IANA `timezone`; this engine does not parse local session clocks.
 - A realized payout is an explicit already-received amount. It reduces account balance/equity, resets the payout-cycle elapsed-day counter, and is checked again against the post-withdrawal drawdown floor. Contractual payout opportunity is never automatically treated as cash.
 - The scenario's `outcome.grossPnlUsd` must match `path.dailyPnlUsd`; the latter is the authoritative net daily result.
@@ -39,7 +39,7 @@ Advance from Phase 2's pure one-step payoff evaluator to a deterministic chronol
 - Scenario account-status failures are absorbing.
 - Contract terms are read from the supplied versioned `PropFirmPreset`; contract changes require a separate replay segment/configuration.
 - No tick-level path reconstruction, automatic timezone conversion, fee inference, subscription/reset billing, broker execution, hedge rebalancing, or stochastic scenario sampling is performed.
-- Locked trailing interpretation follows the explicit lock-offset convention above; it must be verified against each firm's official contract before using that preset.
+- Locked trailing interpretation follows the explicit lock-offset cap convention above (shared with the day-by-day simulator); it must be verified against each firm's official contract before using that preset.
 - This engine is a deterministic lifecycle component; it is not a guarantee of firm approval, withdrawal, or realized cash beyond explicitly supplied realized payout events.
 
 ## Validation status

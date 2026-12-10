@@ -30,7 +30,7 @@ interface MonteCarloModuleProps {
   onToggleFunded101: () => void;
   funded101Inputs: FundedMethod101Inputs;
   onChangeFunded101: (next: FundedMethod101Inputs) => void;
-  onSummaryChange?: (summary: MonteCarloSummary) => void;
+  onSummaryChange?: (summary: MonteCarloSummary | null) => void;
   onConsultIntent: (intent: ConsultIntent, prompt: string) => void;
 }
 
@@ -77,6 +77,9 @@ export function MonteCarloModule({
   }, [seedInput]);
 
   const summary = useMemo(() => {
+    // Fail-closed: o motor lança ContractIncompleteError para contrato
+    // incompleto — nunca chega a rodar sem os campos críticos.
+    if (!contractValidation.isCompleteForSimulation) return null;
     const effectiveSeed = parsedSeed !== undefined ? parsedSeed + (runNonce - 1) : undefined;
     return runMonteCarloSimulation(firm, arbitrageInputs, hedgeFactor, {
       numRuns,
@@ -96,6 +99,7 @@ export function MonteCarloModule({
       requireHedgeCoverageForPayout,
     });
   }, [
+    contractValidation,
     parsedSeed,
     runNonce,
     firm,
@@ -120,6 +124,26 @@ export function MonteCarloModule({
   useEffect(() => {
     onSummaryChange?.(summary);
   }, [summary, onSummaryChange]);
+
+  // Fail-closed: sem contrato completo não há resultado Monte Carlo.
+  // (Todos os hooks já executaram acima — retorno seguro aqui.)
+  if (!summary) {
+    return (
+      <div className="space-y-6">
+        <div
+          role="alert"
+          className="rounded-xl border border-red-500/40 bg-red-500/10 px-5 py-4 text-sm text-red-700 dark:text-red-300 flex items-start gap-3"
+        >
+          <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" />
+          <div>
+            <span className="font-semibold">Simulação Monte Carlo bloqueada — contrato incompleto (fail-closed):</span>{' '}
+            {contractValidation.missingCriticalFields.join(' · ') || 'Campos críticos do contrato ausentes.'} Complete os dados
+            contratuais para habilitar a simulação.
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   // SVG Fan Chart Geometry
   const fanW = 720;

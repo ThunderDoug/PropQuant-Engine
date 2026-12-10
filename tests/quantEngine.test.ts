@@ -5,8 +5,10 @@ import type { ArbitrageInputs, DailyTradeEntry, PropFirmPreset } from '../src/ty
 import {
   buildFirmPreset,
   makeConsistencyRule,
+  makeDailyLossRule,
   makeDrawdownRule,
   makeMissing,
+  makeVerified,
 } from '../src/utils/contractual.ts';
 import {
   calculateArbitrage,
@@ -17,10 +19,12 @@ import {
   calculateTradeSizing,
   calculateTradeSizingSensitivityMatrix,
   computePhaseDrawdownFloor,
+  ContractIncompleteError,
   evaluateConsistency,
   evaluatePayoutEligibility,
   exportSimulationsToCsv,
   generateApprovalTrajectory,
+  generateRandomTrajectory,
   roundCurrency,
   runDailySimulation,
   runMonteCarloSimulation,
@@ -208,7 +212,9 @@ describe('Quant Engine — Consistency & Drawdown Methodologies', () => {
 
     const eodRule = makeDrawdownRule(2000, 'trailing_eod', 'balance', null);
     assert.equal(computePhaseDrawdownFloor(50000, 2000, eodRule, 51000), 49000);
-    assert.equal(computePhaseDrawdownFloor(50000, 2000, eodRule, 54000), 50000);
+    // Unlocked trailing is PURE (hwm − dd), matching the Phase 10 lifecycle
+    // engine: it may legitimately rise above the initial balance.
+    assert.equal(computePhaseDrawdownFloor(50000, 2000, eodRule, 54000), 52000);
 
     const eodLocked100 = makeDrawdownRule(2000, 'trailing_eod_locked', 'balance', 100);
     assert.equal(computePhaseDrawdownFloor(50000, 2000, eodLocked100, 54000), 50100);
@@ -717,6 +723,231 @@ describe('Quant Engine — Consolidated Hedge Break-even & Payout Gating', () =>
     assert.equal(stopInCycle2.status, 'Reprovado (Stop)');
     assert.equal(stopInCycle2.payoutsCount, 1);
     assert.equal(stopInCycle2.finalNetOutcomeUsd, 150);
+  });
+});
+
+describe('Quant Engine — Fail-Closed Contract Guards & Cross-Engine Regressions', () => {
+  const gapArb: ArbitrageInputs = {
+    hedgeFactorMode: 'include_dd',
+    drawdownUsd: 10000,
+    evaluationFeeUsd: 0,
+    activationFeeUsd: 0,
+    additionalProfitUsd: 0,
+    totalTargetUsd: 5000,
+    payoutGrossProfitUsd: 1000,
+    profitSplitPct: 80,
+    refundOnFirstPayout: false,
+  };
+
+  function makeGapFirm(): PropFirmPreset {
+    return buildFirmPreset({
+      id: 'gap-test',
+      firmId: 'gap',
+      planId: 'gap',
+      name: 'Gap Test',
+      model: 'T',
+      category: 'CFD / Forex',
+      evaluationType: '1-Step',
+      accountSize: 100000,
+      pricing: {
+        currency: 'USD',
+        evaluationFee: makeVerified(0),
+        activationFee: makeVerified(0),
+        resetFee: makeVerified(0),
+        monthlySubscription: makeVerified(0),
+      },
+      evaluationRules: {
+        phase1TargetUsd: makeVerified(5000),
+        phase2TargetUsd: makeVerified(0),
+        dailyLossLimit: makeDailyLossRule(5000, 'balance_based'),
+        maxDrawdown: makeDrawdownRule(10000, 'static', 'balance', null),
+        minTradingDays: makeVerified(0),
+        maxTradingDays: makeVerified(null),
+        consistency: makeConsistencyRule(null, 'none'),
+        permittedStrategies: [],
+        newsTradingRestricted: false,
+        weekendHoldingRestricted: false,
+      },
+      fundedRules: {
+        dailyLossLimit: makeDailyLossRule(5000, 'balance_based'),
+        maxDrawdown: makeDrawdownRule(10000, 'static', 'balance', null),
+        consistency: makeConsistencyRule(null, 'none'),
+        profitBufferUsd: makeVerified(0),
+        minProfitableDays: makeVerified(1),
+        minDailyProfitUsd: makeVerified(0),
+        minWithdrawalUsd: makeVerified(100),
+        maxPayoutUsd: makeVerified(null),
+        maxWithdrawalPct: makeVerified(null),
+        payoutFrequency: 'x',
+        payoutCycleDays: makeVerified(1),
+        profitSplitPct: makeVerified(80),
+        refundOnFirstPayout: makeVerified(false),
+      },
+      viability: 'Ideal',
+      rulesSummary: '',
+    });
+  }
+
+  it('REGRESSION: Monte Carlo mirrors hedge TP at the day stop limit (no phantom hedge gains through the daily-loss gap)', () => {
+    const firm = makeGapFirm();
+    const summary = runMonteCarloSimulation(firm, gapArb, 1.0, {
+      numRuns: 100,
+      seed: 42,
+      winRatePct: 5, // 95% de perdas no dia 1
+      minDaysDivisor: 1,
+      funded101Enabled: false,
+      protectDoubleLoss: true,
+      requireHedgeCoverageForPayout: false,
+    });
+
+    // Dia 1 (perda): mesa −10.000 com limite diário de 5.000 e dd estático de 10.000.
+    // F dinâmico = (10.000 + 0) / min(restante 10.000, diário 5.000) = 2.0.
+    // Com espelho (correto): broker = min(10.000, 5.000) · 2 = 10.000
+    //   → combined = 10.000 (broker) − 10.000 (dd books) = 0.
+    // Sem espelho (bug antigo): broker = 10.000 · 2 = 20.000 → combined = 10.000.
+    assert.equal(summary.percentilesByDay[0].p50, 0);
+  });
+
+  it('fail-closed: runDailySimulation and runMonteCarloSimulation throw ContractIncompleteError', () => {
+    const base = makeTestFirm();
+    const arb: ArbitrageInputs = {
+      hedgeFactorMode: 'include_dd',
+      drawdownUsd: 2000,
+      evaluationFeeUsd: 98,
+      activationFeeUsd: 0,
+      additionalProfitUsd: 150,
+      totalTargetUsd: 3000,
+      payoutGrossProfitUsd: 2000,
+      profitSplitPct: 90,
+      refundOnFirstPayout: false,
+    };
+
+    // Profit Split ausente é campo CRÍTICO → ambos os motores devem lançar.
+    const noSplit = makeTestFirm({
+      fundedRules: { ...base.fundedRules, profitSplitPct: makeMissing('Split ausente') },
+    });
+    assert.throws(
+      () => runDailySimulation([], noSplit, arb, 1.0),
+      (err: unknown) =>
+        err instanceof ContractIncompleteError &&
+        err.missingCriticalFields.some((f) => f.includes('Profit Split'))
+    );
+    assert.throws(
+      () => runMonteCarloSimulation(noSplit, arb, 1.0),
+      (err: unknown) => err instanceof ContractIncompleteError
+    );
+
+    // Metodologia de Daily Loss desconhecida é crítica (nunca vira regra irrestrita).
+    const unknownDaily = makeTestFirm({
+      evaluationRules: {
+        ...base.evaluationRules,
+        dailyLossLimit: makeDailyLossRule(null, 'unknown', 'missing'),
+      },
+    });
+    assert.throws(
+      () => runDailySimulation([], unknownDaily, arb, 1.0),
+      (err: unknown) =>
+        err instanceof ContractIncompleteError &&
+        err.missingCriticalFields.some((f) => f.includes('Daily Loss na Avaliação'))
+    );
+
+    // Campos apenas NÃO críticos (warnings) continuam permitindo simulação.
+    const warnOnly = makeTestFirm({
+      fundedRules: { ...base.fundedRules, profitBufferUsd: makeMissing('N/C') },
+    });
+    assert.doesNotThrow(() => runDailySimulation([], warnOnly, arb, 1.0));
+  });
+
+  it('payout eligibility fails closed on missing contract fields instead of assuming defaults', () => {
+    const firm = makeTestFirm();
+    const steps = Array.from({ length: 10 }, () => ({ netMesaPnlUsd: 300 }));
+    const hedgeContext = {
+      brokerCumulativePnlUsd: 0,
+      feesPaidCumulativeUsd: 100,
+      feeRefundUsd: 0,
+      payoutsReceivedCumulativeUsd: 0,
+      requireHedgeCoverage: false,
+    };
+
+    // Profit Split ausente e sem override → bloqueia (nunca assume 80%).
+    const noSplit = makeTestFirm({
+      fundedRules: { ...firm.fundedRules, profitSplitPct: makeMissing('Split ausente') },
+    });
+    const r1 = evaluatePayoutEligibility(53000, steps, noSplit, undefined, undefined, hedgeContext);
+    assert.ok(r1.blockedReasons.some((r) => r.includes('Profit Split')));
+    assert.equal(r1.isEligible, false);
+
+    // Tetos/ciclo ausentes → bloqueia; verified-null (sem teto) → NÃO bloqueia.
+    const noCaps = makeTestFirm({
+      fundedRules: {
+        ...firm.fundedRules,
+        maxWithdrawalPct: { value: null, status: 'missing', effectiveDate: '2026-11-01' },
+        maxPayoutUsd: { value: null, status: 'missing', effectiveDate: '2026-11-01' },
+        payoutCycleDays: { value: null, status: 'missing', effectiveDate: '2026-11-01' },
+      },
+    });
+    const r2 = evaluatePayoutEligibility(53000, steps, noCaps, 90, undefined, hedgeContext);
+    assert.ok(r2.blockedReasons.some((r) => r.includes('Percentual máximo de saque ausente')));
+    assert.ok(r2.blockedReasons.some((r) => r.includes('Teto de payout ausente')));
+    assert.ok(r2.blockedReasons.some((r) => r.includes('Ciclo mínimo de payout ausente')));
+
+    const uncapped = makeTestFirm({
+      fundedRules: {
+        ...firm.fundedRules,
+        maxPayoutUsd: { value: null, status: 'verified', effectiveDate: '2026-11-01' },
+      },
+    });
+    const r3 = evaluatePayoutEligibility(53000, steps, uncapped, 90, undefined, hedgeContext);
+    assert.ok(!r3.blockedReasons.some((r) => r.includes('Teto de payout')));
+  });
+
+  it('consistency fails closed when net profit is not positive', () => {
+    const rule = makeConsistencyRule(20, 'best_day_over_net_profit');
+    const negative = evaluateConsistency([500, 400], -50, 5000, rule);
+    assert.equal(negative.ratioPct, null);
+    assert.equal(negative.passed, false);
+    const zero = evaluateConsistency([500, 400], 0, 5000, rule);
+    assert.equal(zero.ratioPct, null);
+    assert.equal(zero.passed, false);
+  });
+
+  it('REGRESSION: random trajectory with coverage=true replays terminal or full-length (seeds 8/9/13/14/15)', () => {
+    const firm = DEFAULT_PROP_FIRMS_2026.find((f) => f.id === 'funding-pips-std-100k');
+    assert.ok(firm);
+    const arb: ArbitrageInputs = {
+      hedgeFactorMode: 'include_dd',
+      drawdownUsd: firm.maxDrawdownUsd,
+      evaluationFeeUsd: firm.evaluationFeeUsd,
+      activationFeeUsd: firm.activationFeeUsd,
+      additionalProfitUsd: 0,
+      totalTargetUsd: firm.phase1TargetUsd + firm.phase2TargetUsd,
+      payoutGrossProfitUsd: 1000,
+      profitSplitPct: firm.profitSplitPct,
+      refundOnFirstPayout: firm.refundOnFirstPayout,
+    };
+    const hedgeFactor = (arb.drawdownUsd + arb.evaluationFeeUsd) / arb.drawdownUsd;
+    // Deve espelhar EXATAMENTE o funded101Config interno do gerador.
+    const funded101Config = {
+      enabled: true,
+      activeDaysTarget: Math.max(5, firm.minTradingDays),
+      shortTargetUsd: 150,
+      stopMaxUsd: Math.max(50, Math.min(Math.max(50, arb.drawdownUsd), 150 * 10)),
+    };
+
+    for (const seed of [8, 9, 13, 14, 15]) {
+      const entries = generateRandomTrajectory(firm, arb, hedgeFactor, {
+        seed,
+        requireHedgeCoverageForPayout: true,
+        hedgeDuringFunded: true,
+        protectDoubleLoss: true,
+        funded101Enabled: true,
+      });
+      const replay = runDailySimulation(entries, firm, arb, hedgeFactor, true, funded101Config, true, true);
+      assert.ok(
+        replay.status !== 'Em Andamento' || entries.length === 90,
+        `seed ${seed}: replay terminou "${replay.status}" com ${entries.length} dias — gerador e replay divergem`
+      );
+    }
   });
 });
 

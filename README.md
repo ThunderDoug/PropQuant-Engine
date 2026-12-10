@@ -27,7 +27,8 @@ Dimensiona a equidade necessária na conta Hedge (`DD * F * 1.15` ou `Meta_Fase1
 
 ### 4. Simulador Diário, Máquina de Estados & Modo Funded 10:1 (`DailySimulationModule`)
 Executa simulação cronológica passo a passo com **máquina de estados explícita** (`evaluation_phase_1` → `evaluation_phase_2` → `evaluation_completed` → `funded_activation` → `funded_trading` → `payout_eligible` / `account_breached`), respeitando separadamente `evaluationRules` e `fundedRules`:
-- **Drawdown Engine:** `static`, `trailing_eod`, `trailing_eod_locked` (com trava `+$100`), `trailing_intraday` e `trailing_intraday_locked` (suportando mesas que trocam EOD na Avaliação para Intradiário na Funded, como MFFU Rapid e Take Profit Trader), além de perdas diárias, picos intradiários, excursões adversas e comissões.
+- **Drawdown Engine:** `static`, `trailing_eod`, `trailing_eod_locked` (com trava `+$100`), `trailing_intraday` e `trailing_intraday_locked` (suportando mesas que trocam EOD na Avaliação para Intradiário na Funded, como MFFU Rapid e Take Profit Trader), além de perdas diárias, picos intradiários, excursões adversas e comissões. O piso é calculado pela função compartilhada `computePhaseDrawdownFloor` (idêntica ao lifecycle Phase 10): `static → inicial − DD`, trailing puro `→ hwm − DD` e `_locked → min(inicial + lockOffsetUsd, hwm − DD)`.
+- **Livros vs. passo (por design):** no dia de breach, o passo registra o equity real da mesa, enquanto o resultado consolidado em caixa deduz o drawdown contratual integral (`ddLimit`) — é a contabilidade do custo de stop, não um bug de arredondamento.
 - **Consistency Engine Multi-Metodologia:** `none`, `best_day_over_net_profit`, `best_day_over_gross_positive`, `best_day_over_target` e bloqueio *fail-closed* para `unknown`.
 - **Payout Eligibility Engine:** avalia buffer de lucro retido, mínimo de dias lucrativos qualificados, lucro mínimo diário qualificado, ciclo de saque, consistência Funded, saque mínimo, percentual máximo de saque, teto nominal de payout e saldo/drawdown pós-saque — nunca aprova apenas por dias corridos.
 - **Proteção Anti-Loss Duplo (`F` Dinâmico):** recalcula `F` diariamente considerando `feesPaidCumulativeUsd` (incluindo taxa de ativação cobrada na transição para Funded), hedge acumulado e `+L_adic`.
@@ -39,6 +40,8 @@ Executa de **500 a 5.000 jornadas completas** usando gerador pseudoaleatório co
 ### 6. Modelo Contratual Normalizado & Histórico (`PropFirmsModule`)
 - Separação estruturada entre **Identificação/Preços** (`evaluationFee`, `activationFee`, `resetFee`, `monthlySubscription`), **Regras de Avaliação** e **Regras Funded**.
 - Rastreamento explícito de `VerificationStatus` (`verified`, `unverified`, `historical`, `missing`, `user_assumed`) com validação **fail-closed** (`validateFirmContract`): dados ausentes nunca são convertidos silenciosamente em `0` ou regra irrestrita.
+- **Bloqueio de simulação (fail-closed):** campos críticos ausentes (taxa de avaliação, meta, drawdowns, profit split, metodologia de Daily Loss desconhecida) tornam o contrato incompleto — `runDailySimulation` e `runMonteCarloSimulation` lançam `ContractIncompleteError` e a UI bloqueia os módulos Diário/Monte Carlo com o motivo. Campos `missing` de payout (buffer, tetos, ciclo) bloqueiam a elegibilidade de saque em vez de assumir padrões; um `verified-null` continua significando "sem teto".
+- **`viability` é um rótulo curatorial** de compatibilidade com arbitragem (permissão de hedge, metodologia de drawdown, consistência e razão taxa/DD avaliados em conjunto), com a justificativa em `operationalAlert` — **não** é derivado automaticamente do fator F; edite-o explicitamente quando o contrato mudar.
 - Migração segura de dados legados salvos em `localStorage` (`normalizePropFirmPreset`).
 - Exportação para **CSV** com proteção contra **CSV Formula Injection (CWE-1236)** e **JSON**.
 
@@ -50,7 +53,7 @@ Painel lateral com streaming via *Server-Sent Events* (SSE), cancelamento limpo 
 ## Stack Tecnológica
 
 - **Frontend:** React 19, TypeScript (`strict: true`), Vite 8, Tailwind CSS v4, Lucide React
-- **Backend:** Node.js 22+, Express 4, `tsx`
+- **Backend:** Node.js **≥ 22.18** (`engines` no `package.json` — o servidor usa *type-stripping* nativo de TypeScript), Express 4, `tsx`
 - **IA (Server-Side):** `@google/genai` via rota proxy `/api/quant/consult` (SSE)
 - **Testes Automatizados:** Node Test Runner (`tsx --test tests/*.test.ts`) + `node:assert/strict`
 
@@ -63,19 +66,23 @@ Painel lateral com streaming via *Server-Sent Events* (SSE), cancelamento limpo 
 ├── server.ts                        # Express + headers de segurança + CORS + rate limit + SSE /api/quant/consult + /api/health
 ├── vite.config.ts                   # Configuração do Vite e Tailwind CSS v4
 ├── tsconfig.json                    # TypeScript em modo strict
-├── tests/
-│   ├── quantEngine.test.ts          # Testes de regressão do motor financeiro, drawdown, consistência, payout e Monte Carlo
-│   ├── contractual.test.ts          # Testes de integridade contratual, fail-closed e migração de localStorage
-│   └── security.test.ts             # Testes de CSV injection, validação de payload, rate limiter e mapeamento de erros
+├── docs/                            # Especificações por fase (Phase 1–11) dos motores contratual/portfolio
+├── scripts/                         # Scripts de auditoria de dados/viabilidade (não fazem parte do build)
+├── tests/                           # 14 arquivos de teste (Node Test Runner)
+│   ├── quantEngine.test.ts          # Motor financeiro, drawdown, consistência, payout, Monte Carlo e regressões fail-closed
+│   ├── contractual*.test.ts         # Integridade contratual, lifecycle, payoff, otimização e migração
+│   ├── *Portfolio*.test.ts          # Survival, capital, pareto, unificado, path-dependent MC
+│   └── security.test.ts             # CSV injection, validação de payload, rate limiter e mapeamento de erros
 └── src/
     ├── App.tsx                      # Estado global, migração segura e orquestração dos módulos
     ├── types/quant.ts               # Interfaces contratuais, máquina de estados e tipos quantitativos
     ├── data/propFirms2026.ts        # Catálogo normalizado 2026 (Avaliação vs. Funded) e especificações de ativos
     ├── utils/
     │   ├── contractual.ts           # Builders contratuais, normalizePropFirmPreset e validateFirmContract
-    │   ├── quantEngine.ts           # Fonte única de verdade para todos os cálculos financeiros e simulações
-    │   └── security.ts              # Sanitização CSV/texto, validação de API, rate limiter e erro seguro
-    └── components/                  # Módulos da interface (Arbitrage, Sizing, Capital, Daily, MonteCarlo, PropFirms, Drawer)
+    │   ├── quantEngine.ts           # Fonte única de verdade para cálculos financeiros, simulações e ContractIncompleteError
+    │   ├── security.ts              # Sanitização CSV/texto, validação de API, rate limiter e erro seguro
+    │   └── *Engine.ts               # Motores Phase 1–11 (payoff, lifecycle, survival, capital, pareto, unificado…)
+    └── components/                  # Header, ContextToolbar e módulos (Arbitrage, Sizing, Capital, Daily, MonteCarlo, PropFirms, PortfolioQuant, Drawer)
 ```
 
 ---
@@ -103,7 +110,7 @@ APP_URL="http://localhost:3000"
 | `npm test` | Executa toda a suíte de testes automatizados de regressão (`tests/*.test.ts`) |
 | `npm run lint` | Executa checagem estrita de tipos TypeScript (`tsc --noEmit`) |
 | `npm run build` | Gera o bundle de produção em `dist/` |
-| `npm run start` | Inicia o servidor Node (`server.ts`) em produção |
+| `npm run start` | Inicia o servidor Node (`server.ts`) com `NODE_ENV=production`, servindo o `dist/` — execute antes `npm run build` |
 | `npm run clean` | Remove os artefatos de build (`dist/`) |
 
 ---
@@ -111,7 +118,7 @@ APP_URL="http://localhost:3000"
 ## API do Servidor
 
 ### `GET /api/health`
-Retorna o status operacional do servidor (`{ status: 'ok', aiConfigured: boolean, timestamp: string }`) sem expor chaves ou exceções internas.
+Retorna o status operacional do servidor (`{ ok: true, service: 'propquant-engine', geminiConfigured: boolean }`) sem expor chaves ou exceções internas.
 
 ### `POST /api/quant/consult`
 Endpoint em *Server-Sent Events* (`text/event-stream`) protegido por validação de payload, limite de 32 KB no snapshot do workspace, limite de 128 KB no corpo JSON, *rate limit* por IP e timeout/cancelamento via `AbortController`.

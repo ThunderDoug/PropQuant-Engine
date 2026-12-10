@@ -253,9 +253,14 @@ export default function App() {
     ]
   );
 
+  const contractValidation = useMemo(
+    () => (activeFirm ? validateFirmContract(activeFirm) : null),
+    [activeFirm]
+  );
+
   const dailySummary = useMemo(
     () =>
-      activeFirm
+      activeFirm && contractValidation?.isCompleteForSimulation
         ? runDailySimulation(
             dailyEntries,
             activeFirm,
@@ -270,6 +275,7 @@ export default function App() {
     [
       dailyEntries,
       activeFirm,
+      contractValidation,
       arbitrageInputs,
       arbitrageOutputs.hedgeFactor,
       hedgeDuringFunded,
@@ -299,11 +305,6 @@ export default function App() {
     ]
   );
 
-  const contractValidation = useMemo(
-    () => (activeFirm ? validateFirmContract(activeFirm) : null),
-    [activeFirm]
-  );
-
   const applyFirmToSimulation = (firm: PropFirmPreset) => {
     setSelectedFirmId(firm.id);
     const totalTarget = firm.phase1TargetUsd + firm.phase2TargetUsd;
@@ -327,21 +328,26 @@ export default function App() {
       remainingDrawdownUsd: Math.min(firm.maxDrawdownUsd, Math.max(100, prev.shortTargetUsd * 10)),
       activeDaysTarget: nextDays,
     }));
+    // Fail-closed: nunca gerar trajetória para contrato incompleto (os
+    // motores jogam ContractIncompleteError); começa sem trajetória até o
+    // contrato ser completado.
     setDailyEntries(
-      generateApprovalTrajectory(
-        firm,
-        nextArb,
-        {
-          enabled: funded101Enabled,
-          activeDaysTarget: nextDays,
-          shortTargetUsd: funded101Inputs.shortTargetUsd,
-        },
-        {
-          hedgeDuringFunded,
-          protectDoubleLoss,
-          requireHedgeCoverageForPayout,
-        }
-      )
+      validateFirmContract(firm).isCompleteForSimulation
+        ? generateApprovalTrajectory(
+            firm,
+            nextArb,
+            {
+              enabled: funded101Enabled,
+              activeDaysTarget: nextDays,
+              shortTargetUsd: funded101Inputs.shortTargetUsd,
+            },
+            {
+              hedgeDuringFunded,
+              protectDoubleLoss,
+              requireHedgeCoverageForPayout,
+            }
+          )
+        : []
     );
   };
 
@@ -624,7 +630,8 @@ export default function App() {
               onRemoveEntry={(id) =>
                 setDailyEntries((prev) => prev.filter((item) => item.id !== id))
               }
-              onRunRandomSimulation={(options) =>
+              onRunRandomSimulation={(options) => {
+                if (!contractValidation?.isCompleteForSimulation) return;
                 setDailyEntries(
                   generateRandomTrajectory(
                     activeFirm,
@@ -632,9 +639,10 @@ export default function App() {
                     arbitrageOutputs.hedgeFactor,
                     options
                   )
-                )
-              }
-              onLoadApprovalPreset={() =>
+                );
+              }}
+              onLoadApprovalPreset={() => {
+                if (!contractValidation?.isCompleteForSimulation) return;
                 setDailyEntries(
                   generateApprovalTrajectory(activeFirm, arbitrageInputs, funded101Config, {
                     hedgeFactor: arbitrageOutputs.hedgeFactor,
@@ -642,11 +650,12 @@ export default function App() {
                     protectDoubleLoss,
                     requireHedgeCoverageForPayout,
                   })
-                )
-              }
-              onLoadStopOutPreset={() =>
-                setDailyEntries(generateStopOutTrajectory(activeFirm, arbitrageInputs))
-              }
+                );
+              }}
+              onLoadStopOutPreset={() => {
+                if (!contractValidation?.isCompleteForSimulation) return;
+                setDailyEntries(generateStopOutTrajectory(activeFirm, arbitrageInputs));
+              }}
               onClearEntries={() => setDailyEntries([])}
               onConsultIntent={handleConsultIntent}
             />

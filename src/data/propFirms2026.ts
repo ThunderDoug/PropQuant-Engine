@@ -1,7 +1,4 @@
-import {
-  InstrumentSpec,
-  PropFirmPreset,
-} from '../types/quant.ts';
+import type { InstrumentSpec, PropFirmPreset } from '../types/quant.ts';
 import {
   buildFirmPreset,
   makeConsistencyRule,
@@ -1437,7 +1434,10 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       monthlySubscription: makeVerified(0, EFF_2026),
     },
     evaluationRules: {
-      phase1TargetUsd: makeVerified(1750, EFF_2026),
+      // Sem avaliação de meta — conta Instant real (sem passo de target).
+      // Os $1750 reportados são o alvo da PRIMEIRA SAQUE (meta de ciclo),
+      // não um alvo de avaliação.
+      phase1TargetUsd: makeVerified(0, EFF_2026),
       phase2TargetUsd: makeVerified(0, EFF_2026),
       dailyLossLimit: makeDailyLossRule(null, 'none', 'unverified'),
       maxDrawdown: makeDrawdownRule(3000, 'trailing_eod_locked', 'balance', 0, 'verified'),
