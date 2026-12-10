@@ -8,6 +8,7 @@
 
 import type { PropFirmPreset } from '../types/quant.ts';
 import {
+  evaluateConsistency,
   evaluatePayoutEligibility,
   roundCurrency,
 } from './quantEngine.ts';
@@ -85,56 +86,6 @@ export interface JointContractualPayoffSummary {
 
 function finiteNonNegative(value: number): boolean {
   return Number.isFinite(value) && value >= 0;
-}
-
-function evaluateConsistencyLocally(
-  positiveDays: number[],
-  netProfitUsd: number,
-  targetUsd: number,
-  rule: PropFirmPreset['fundedRules']['consistency']
-): { passed: boolean; ratioPct: number | null; limitPct: number | null } {
-  if (rule.methodology === 'none') {
-    return { passed: true, ratioPct: null, limitPct: null };
-  }
-
-  const limit = rule.pct.value;
-  if (
-    rule.methodology === 'unknown' ||
-    rule.pct.status === 'missing' ||
-    limit === null ||
-    !Number.isFinite(limit)
-  ) {
-    return { passed: false, ratioPct: null, limitPct: limit };
-  }
-
-  const positives = positiveDays.filter((value) => Number.isFinite(value) && value > 0);
-  const bestDay = positives.length ? Math.max(...positives) : 0;
-  let denominator = 0;
-
-  switch (rule.methodology) {
-    case 'best_day_over_gross_positive':
-      denominator = positives.reduce((sum, value) => sum + value, 0);
-      break;
-    case 'best_day_over_net_profit':
-      denominator = netProfitUsd;
-      break;
-    case 'best_day_over_target':
-      denominator = targetUsd > 0 ? targetUsd : Math.max(netProfitUsd, 1);
-      break;
-    default:
-      return { passed: false, ratioPct: null, limitPct: limit };
-  }
-
-  if (denominator <= 0 || positives.length === 0) {
-    return { passed: false, ratioPct: null, limitPct: limit };
-  }
-
-  const ratio = roundCurrency((bestDay / denominator) * 100);
-  return {
-    passed: ratio <= limit + 1e-6,
-    ratioPct: ratio,
-    limitPct: limit,
-  };
 }
 
 function blockedResult(
@@ -233,7 +184,10 @@ export function calculateContractualPayoff(
       scenarioOutcome.grossPnlUsd,
     ];
     const positiveDays = dailyPnl.filter((value) => value > 0);
-    const consistency = evaluateConsistencyLocally(
+    // Single consistency evaluator shared with the day-by-day simulator
+    // (quantEngine.evaluateConsistency): fail-closed when the rule or the
+    // net-profit denominator cannot certify compliance.
+    const consistency = evaluateConsistency(
       positiveDays,
       cumulativeProfit,
       targetValue ?? 0,

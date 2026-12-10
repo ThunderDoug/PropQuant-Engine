@@ -135,6 +135,12 @@ export interface PropFirmPreset {
   evaluationFeeUsd: number;
   activationFeeUsd: number;
   refundOnFirstPayout: boolean;
+  /**
+   * Curated holistic arbitragem-compatibility label (contract hedging permission,
+   * drawdown methodology, consistency constraints and fee/DD ratio together).
+   * It is NOT derived automatically from the hedge factor F — see operationalAlert
+   * for the per-preset rationale. Edit it explicitly when a contract changes.
+   */
   viability: ArbitrageViability;
   rulesSummary: string;
   operationalAlert?: string;
@@ -300,11 +306,8 @@ export type AccountLifecycleState =
   | 'funded_activation'
   | 'funded_trading'
   | 'payout_eligible'
-  | 'payout_requested'
   | 'payout_approved'
-  | 'payout_rejected'
-  | 'account_breached'
-  | 'account_terminated';
+  | 'account_breached';
 
 export interface PhaseTransitionEvent {
   dayIndex: number;

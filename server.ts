@@ -1,5 +1,7 @@
 import 'dotenv/config';
-import express, { NextFunction, Request, Response } from 'express';
+import express from 'express';
+import type { NextFunction, Request, Response } from 'express';
+import { existsSync } from 'fs';
 import path from 'path';
 import { GoogleGenAI, ThinkingLevel } from '@google/genai';
 import {
@@ -320,6 +322,11 @@ async function startServer() {
     });
   } else {
     const distPath = path.resolve(import.meta.dirname, 'dist');
+    if (!existsSync(path.join(distPath, 'index.html'))) {
+      logServerEvent('error', 'dist_missing', {
+        message: `Production build not found at ${distPath}. Run "npm run build" before "npm start".`,
+      });
+    }
     app.use(express.static(distPath));
     app.get('*', (_req, res) => {
       res.sendFile(path.join(distPath, 'index.html'));

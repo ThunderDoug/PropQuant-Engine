@@ -346,7 +346,6 @@ export function normalizePropFirmPreset(raw: Partial<PropFirmPreset> & { id: str
       ),
       maxDrawdown: makeDrawdownRule(dd, ddMethod, 'equity', null, status, today),
       minTradingDays: { value: minDays, status, effectiveDate: today },
-      maxTradingDays: makeConsistencyRule(null, 'none', status, today).pct,
       consistency: makeConsistencyRule(
         consistency,
         consistency ? 'best_day_over_net_profit' : 'none',
@@ -356,6 +355,7 @@ export function normalizePropFirmPreset(raw: Partial<PropFirmPreset> & { id: str
       permittedStrategies: ['Hedge / Arbitragem permitida sob confirmação contratual'],
       newsTradingRestricted: null,
       weekendHoldingRestricted: null,
+      maxTradingDays: { value: null, status, effectiveDate: today },
     },
     fundedRules: {
       dailyLossLimit: makeDailyLossRule(
@@ -429,10 +429,24 @@ export function validateFirmContract(firm: PropFirmPreset): ContractualValidatio
   inspect('Teto de Payout', firm.fundedRules.maxPayoutUsd, false);
 
   if (firm.evaluationRules.dailyLossLimit.methodology === 'unknown') {
-    unverifiedWarnings.push('Metodologia de Daily Loss na Avaliação desconhecida');
+    missingCriticalFields.push(
+      'Metodologia de Daily Loss na Avaliação desconhecida (regra não pode ser aplicada)'
+    );
+  } else if (
+    firm.evaluationRules.dailyLossLimit.methodology !== 'none' &&
+    firm.evaluationRules.dailyLossLimit.amountUsd.status === 'missing'
+  ) {
+    missingCriticalFields.push('Valor do Daily Loss na Avaliação ausente no contrato');
   }
   if (firm.fundedRules.dailyLossLimit.methodology === 'unknown') {
-    unverifiedWarnings.push('Metodologia de Daily Loss na Funded desconhecida');
+    missingCriticalFields.push(
+      'Metodologia de Daily Loss na Funded desconhecida (regra não pode ser aplicada)'
+    );
+  } else if (
+    firm.fundedRules.dailyLossLimit.methodology !== 'none' &&
+    firm.fundedRules.dailyLossLimit.amountUsd.status === 'missing'
+  ) {
+    missingCriticalFields.push('Valor do Daily Loss na Funded ausente no contrato');
   }
 
   return {

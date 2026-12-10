@@ -95,6 +95,17 @@ export interface UnifiedPortfolioSimulationResult {
   endingCashBalanceP05Usd: number;
   endingCashBalanceP50Usd: number;
   endingCashBalanceP95Usd: number;
+  /**
+   * Falhas agregadas — unidades mistas por definição (nomes preservados
+   * por compatibilidade com os testes/UI):
+   * - `accountLossLimit` / `accountStatusEvent`: **eventos por conta** somados
+   *   sobre todas as execuções (cada conta contribui no máximo 1 evento por
+   *   execução — contas estouradas são ignoradas nos períodos seguintes; uma
+   *   execução com várias contas estouradas conta mais de um evento).
+   * - `portfolioLossLimit` / `minimumActiveAccounts`: **execuções (runs)**
+   *   interrompidas por esse motivo — cada execução conta no máximo 1 por
+   *   tipo (o loop de períodos para no primeiro fracasso de portfólio).
+   */
   portfolioFailureCounts: {
     accountLossLimit: number;
     accountStatusEvent: number;

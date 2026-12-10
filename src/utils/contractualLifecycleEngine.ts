@@ -12,6 +12,7 @@ import {
   type ContractualAccountState,
   type ContractualPayoffPhase,
 } from './contractualPayoffEngine.ts';
+import { computePhaseDrawdownFloor } from './quantEngine.ts';
 import type { JointAccountOutcome } from './jointScenarioEngine.ts';
 
 export type LifecycleStatus = 'active' | 'breached' | 'restricted' | 'terminated';
@@ -200,15 +201,15 @@ function drawdownFloor(
 
   const intraday = drawdown.methodology.includes('intraday');
   const drawdownBasis = drawdown.basis === 'equity' ? runtime.equityUsd : runtime.balanceUsd;
+  // Intraday peak selection stays here (per-step peak injection); the floor
+  // formula itself is delegated to the shared single source of truth so this
+  // engine and the day-by-day simulator (Modules 4/5) always breach at the
+  // same equity level:
+  //   static → initial − dd | trailing → peak − dd | _locked → min(initial + lockOffsetUsd, peak − dd)
   const peak = intraday
     ? Math.max(runtime.highWaterMarkUsd, drawdownBasis + intradayPeakPnlUsd)
     : runtime.highWaterMarkUsd;
-  let floor = peak - drawdownUsd;
-  if (drawdown.methodology.endsWith('_locked')) {
-    const lockAt = initial + (drawdown.lockOffsetUsd as number);
-    if (peak >= lockAt) floor = Math.max(floor, initial);
-  }
-  return floor;
+  return computePhaseDrawdownFloor(initial, drawdownUsd, drawdown, peak);
 }
 
 function validate(config: ContractualLifecycleConfig): void {
