@@ -142,8 +142,11 @@ export interface EvaluationRules {
   maxTradingDays: ContractualValue<number>;
   consistency: ConsistencyRule;
   permittedStrategies: string[];
+  permittedStrategiesProvenance?: ContractualRuleProvenance;
   newsTradingRestricted: boolean | null;
+  newsTradingRestrictionProvenance?: ContractualRuleProvenance;
   weekendHoldingRestricted: boolean | null;
+  weekendHoldingRestrictionProvenance?: ContractualRuleProvenance;
 }
 
 export interface FundedAccountRules {
@@ -157,6 +160,7 @@ export interface FundedAccountRules {
   maxPayoutUsd: ContractualValue<number>;
   maxWithdrawalPct: ContractualValue<number>;
   payoutFrequency: string;
+  payoutFrequencyProvenance?: ContractualRuleProvenance;
   payoutCycleDays: ContractualValue<number>;
   profitSplitPct: ContractualValue<number>;
   refundOnFirstPayout: ContractualValue<boolean>;

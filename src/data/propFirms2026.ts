@@ -7,11 +7,13 @@ import {
   makeMissing,
   makeUnverified,
   makeVerified,
+  auditPropFirmCatalogue,
+  migratePropFirmCatalogue,
 } from '../utils/contractual.ts';
 
 const EFF_2026 = '2026-11-01';
 
-export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
+const RAW_DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
   buildFirmPreset({
     id: 'lucid-50k-flex',
     firmId: 'lucid-trading',
@@ -2549,6 +2551,9 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       'Preço promo não inclui eventual taxa de ativação/mensalidade da conta PA; valide o custo total.',
   }),
 ];
+
+export const PROP_FIRM_CATALOGUE_AUDIT = auditPropFirmCatalogue(RAW_DEFAULT_PROP_FIRMS_2026);
+export const DEFAULT_PROP_FIRMS_2026 = migratePropFirmCatalogue(RAW_DEFAULT_PROP_FIRMS_2026);
 
 export const INSTRUMENT_SPECS: InstrumentSpec[] = [
   {

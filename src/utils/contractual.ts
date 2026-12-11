@@ -2,6 +2,7 @@ import type {
   ArbitrageViability,
   ConsistencyMethodology,
   ConsistencyRule,
+  ContractEvidence,
   ContractualPricing,
   ContractualRuleOptions,
   ContractualValidationResult,
@@ -335,7 +336,7 @@ export function buildFirmPreset(spec: FirmSeedSpec): PropFirmPreset {
  */
 export function normalizePropFirmPreset(raw: Partial<PropFirmPreset> & { id: string; name: string; model: string }): PropFirmPreset {
   if (raw.pricing && raw.evaluationRules && raw.fundedRules) {
-    return raw as PropFirmPreset;
+    return migratePropFirmPresetProvenance(raw as PropFirmPreset);
   }
 
   const today = new Date().toISOString().slice(0, 10);
@@ -431,6 +432,327 @@ export function normalizePropFirmPreset(raw: Partial<PropFirmPreset> & { id: str
     operationalAlert: raw.operationalAlert,
     isCustom: raw.isCustom,
   });
+}
+
+/**
+ * Summary and sampled findings from a structured contractual catalogue audit.
+ */
+export interface ContractCatalogueAudit {
+  presetCount: number;
+  contractualValueCount: number;
+  verifiedValueCount: number;
+  unsupportedVerifiedValueCount: number;
+  unsupportedCompositeRuleCount: number;
+  nullValueCount: number;
+  nullWithoutMeaningCount: number;
+  nullUnknownMeaningCount: number;
+  programStatusCounts: Record<string, number>;
+  valueStatusCounts: Record<string, number>;
+  findingCount: number;
+  findings: string[];
+}
+
+type AuditedContractualValue = {
+  path: string;
+  value: ContractualValue<unknown>;
+};
+
+function isValidEvidenceDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const parsed = new Date(value + 'T00:00:00.000Z');
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+}
+
+function hasCompleteRuleEvidence(evidence?: ContractEvidence[]): boolean {
+  return Boolean(
+    evidence?.length &&
+      evidence.every((item) => {
+        let validSourceUrl = false;
+        try {
+          const source = new URL(item.sourceUrl);
+          validSourceUrl = source.protocol === 'https:' || source.protocol === 'http:';
+        } catch {
+          validSourceUrl = false;
+        }
+        return (
+          Boolean(item.id?.trim()) &&
+          validSourceUrl &&
+          Boolean(item.provision?.trim()) &&
+          isValidEvidenceDate(item.accessedAt) &&
+          isValidEvidenceDate(item.effectiveFrom) &&
+          Boolean(item.contractVersion?.trim())
+        );
+      })
+  );
+}
+
+function hasCompleteCompositeProvenance(
+  provenance: PropFirmPreset['evaluationRules']['dailyLossLimit']['provenance']
+): boolean {
+  return Boolean(
+    provenance &&
+      isValidEvidenceDate(provenance.effectiveFrom) &&
+      hasCompleteRuleEvidence(provenance.evidence)
+  );
+}
+
+function hasAdequateValueProvenance(field: ContractualValue<unknown>): boolean {
+  return (
+    hasCompleteRuleEvidence(field.evidence) &&
+    (field.value !== null || field.nullMeaning === 'no_limit' || field.nullMeaning === 'not_applicable')
+  );
+}
+
+function collectContractualValues(firm: PropFirmPreset): AuditedContractualValue[] {
+  const asUnknown = (value: ContractualValue<unknown> | ContractualValue<number> | ContractualValue<boolean>) =>
+    value as ContractualValue<unknown>;
+  return [
+    ...Object.entries(firm.pricing).filter(([key]) => key !== 'currency').map(([key, value]) => ({
+      path: 'pricing.' + key,
+      value: asUnknown(value as ContractualValue<number>),
+    })),
+    { path: 'evaluation.phase1TargetUsd', value: asUnknown(firm.evaluationRules.phase1TargetUsd) },
+    { path: 'evaluation.phase2TargetUsd', value: asUnknown(firm.evaluationRules.phase2TargetUsd) },
+    { path: 'evaluation.dailyLossLimit.amountUsd', value: asUnknown(firm.evaluationRules.dailyLossLimit.amountUsd) },
+    { path: 'evaluation.maxDrawdown.amountUsd', value: asUnknown(firm.evaluationRules.maxDrawdown.amountUsd) },
+    { path: 'evaluation.minTradingDays', value: asUnknown(firm.evaluationRules.minTradingDays) },
+    { path: 'evaluation.maxTradingDays', value: asUnknown(firm.evaluationRules.maxTradingDays) },
+    { path: 'evaluation.consistency.pct', value: asUnknown(firm.evaluationRules.consistency.pct) },
+    { path: 'funded.dailyLossLimit.amountUsd', value: asUnknown(firm.fundedRules.dailyLossLimit.amountUsd) },
+    { path: 'funded.maxDrawdown.amountUsd', value: asUnknown(firm.fundedRules.maxDrawdown.amountUsd) },
+    { path: 'funded.consistency.pct', value: asUnknown(firm.fundedRules.consistency.pct) },
+    { path: 'funded.profitBufferUsd', value: asUnknown(firm.fundedRules.profitBufferUsd) },
+    { path: 'funded.minProfitableDays', value: asUnknown(firm.fundedRules.minProfitableDays) },
+    { path: 'funded.minDailyProfitUsd', value: asUnknown(firm.fundedRules.minDailyProfitUsd) },
+    { path: 'funded.minWithdrawalUsd', value: asUnknown(firm.fundedRules.minWithdrawalUsd) },
+    { path: 'funded.maxPayoutUsd', value: asUnknown(firm.fundedRules.maxPayoutUsd) },
+    { path: 'funded.maxWithdrawalPct', value: asUnknown(firm.fundedRules.maxWithdrawalPct) },
+    { path: 'funded.payoutCycleDays', value: asUnknown(firm.fundedRules.payoutCycleDays) },
+    { path: 'funded.profitSplitPct', value: asUnknown(firm.fundedRules.profitSplitPct) },
+    { path: 'funded.refundOnFirstPayout', value: asUnknown(firm.fundedRules.refundOnFirstPayout) },
+  ];
+}
+
+function migrateContractualValue<T>(field: ContractualValue<T>): ContractualValue<T> {
+  const hasEvidence = hasAdequateValueProvenance(field as ContractualValue<unknown>);
+  return {
+    ...field,
+    status: field.status === 'verified' && !hasEvidence ? 'unverified' : field.status,
+    nullMeaning: field.value === null ? field.nullMeaning ?? 'unknown' : field.nullMeaning,
+  };
+}
+
+function migrateRuleProvenance(
+  provenance: PropFirmPreset['evaluationRules']['dailyLossLimit']['provenance'],
+  effectiveFrom: string
+): NonNullable<PropFirmPreset['evaluationRules']['dailyLossLimit']['provenance']> {
+  if (!provenance) {
+    return { status: 'unverified', evidence: [], effectiveFrom };
+  }
+  return {
+    ...provenance,
+    status:
+      provenance.status === 'verified' && !hasCompleteCompositeProvenance(provenance)
+        ? 'unverified'
+        : provenance.status,
+  };
+}
+
+export function migratePropFirmPresetProvenance(firm: PropFirmPreset): PropFirmPreset {
+  const pricing = {
+    ...firm.pricing,
+    evaluationFee: migrateContractualValue(firm.pricing.evaluationFee),
+    activationFee: migrateContractualValue(firm.pricing.activationFee),
+    resetFee: migrateContractualValue(firm.pricing.resetFee),
+    monthlySubscription: migrateContractualValue(firm.pricing.monthlySubscription),
+  };
+  const evaluationRules = {
+    ...firm.evaluationRules,
+    phase1TargetUsd: migrateContractualValue(firm.evaluationRules.phase1TargetUsd),
+    phase2TargetUsd: migrateContractualValue(firm.evaluationRules.phase2TargetUsd),
+    dailyLossLimit: {
+      ...firm.evaluationRules.dailyLossLimit,
+      amountUsd: migrateContractualValue(firm.evaluationRules.dailyLossLimit.amountUsd),
+      provenance: migrateRuleProvenance(
+        firm.evaluationRules.dailyLossLimit.provenance,
+        firm.evaluationRules.dailyLossLimit.amountUsd.effectiveDate
+      ),
+    },
+    maxDrawdown: {
+      ...firm.evaluationRules.maxDrawdown,
+      amountUsd: migrateContractualValue(firm.evaluationRules.maxDrawdown.amountUsd),
+      provenance: migrateRuleProvenance(
+        firm.evaluationRules.maxDrawdown.provenance,
+        firm.evaluationRules.maxDrawdown.amountUsd.effectiveDate
+      ),
+    },
+    minTradingDays: migrateContractualValue(firm.evaluationRules.minTradingDays),
+    maxTradingDays: migrateContractualValue(firm.evaluationRules.maxTradingDays),
+    consistency: {
+      ...firm.evaluationRules.consistency,
+      pct: migrateContractualValue(firm.evaluationRules.consistency.pct),
+      provenance: migrateRuleProvenance(
+        firm.evaluationRules.consistency.provenance,
+        firm.evaluationRules.consistency.pct.effectiveDate
+      ),
+    },
+    permittedStrategiesProvenance: migrateRuleProvenance(
+      firm.evaluationRules.permittedStrategiesProvenance,
+      firm.effectiveDate
+    ),
+    newsTradingRestrictionProvenance: migrateRuleProvenance(
+      firm.evaluationRules.newsTradingRestrictionProvenance,
+      firm.effectiveDate
+    ),
+    weekendHoldingRestrictionProvenance: migrateRuleProvenance(
+      firm.evaluationRules.weekendHoldingRestrictionProvenance,
+      firm.effectiveDate
+    ),
+  };
+  const fundedRules = {
+    ...firm.fundedRules,
+    dailyLossLimit: {
+      ...firm.fundedRules.dailyLossLimit,
+      amountUsd: migrateContractualValue(firm.fundedRules.dailyLossLimit.amountUsd),
+      provenance: migrateRuleProvenance(
+        firm.fundedRules.dailyLossLimit.provenance,
+        firm.fundedRules.dailyLossLimit.amountUsd.effectiveDate
+      ),
+    },
+    maxDrawdown: {
+      ...firm.fundedRules.maxDrawdown,
+      amountUsd: migrateContractualValue(firm.fundedRules.maxDrawdown.amountUsd),
+      provenance: migrateRuleProvenance(
+        firm.fundedRules.maxDrawdown.provenance,
+        firm.fundedRules.maxDrawdown.amountUsd.effectiveDate
+      ),
+    },
+    consistency: {
+      ...firm.fundedRules.consistency,
+      pct: migrateContractualValue(firm.fundedRules.consistency.pct),
+      provenance: migrateRuleProvenance(
+        firm.fundedRules.consistency.provenance,
+        firm.fundedRules.consistency.pct.effectiveDate
+      ),
+    },
+    profitBufferUsd: migrateContractualValue(firm.fundedRules.profitBufferUsd),
+    minProfitableDays: migrateContractualValue(firm.fundedRules.minProfitableDays),
+    minDailyProfitUsd: migrateContractualValue(firm.fundedRules.minDailyProfitUsd),
+    minWithdrawalUsd: migrateContractualValue(firm.fundedRules.minWithdrawalUsd),
+    maxPayoutUsd: migrateContractualValue(firm.fundedRules.maxPayoutUsd),
+    maxWithdrawalPct: migrateContractualValue(firm.fundedRules.maxWithdrawalPct),
+    payoutFrequencyProvenance: migrateRuleProvenance(
+      firm.fundedRules.payoutFrequencyProvenance,
+      firm.effectiveDate
+    ),
+    payoutCycleDays: migrateContractualValue(firm.fundedRules.payoutCycleDays),
+    profitSplitPct: migrateContractualValue(firm.fundedRules.profitSplitPct),
+    refundOnFirstPayout: migrateContractualValue(firm.fundedRules.refundOnFirstPayout),
+  };
+
+  const migrated: PropFirmPreset = { ...firm, pricing, evaluationRules, fundedRules };
+  const values = collectContractualValues(migrated);
+  const compositeProvenance = [
+    evaluationRules.dailyLossLimit.provenance,
+    evaluationRules.maxDrawdown.provenance,
+    evaluationRules.consistency.provenance,
+    evaluationRules.permittedStrategiesProvenance,
+    evaluationRules.newsTradingRestrictionProvenance,
+    evaluationRules.weekendHoldingRestrictionProvenance,
+    fundedRules.dailyLossLimit.provenance,
+    fundedRules.maxDrawdown.provenance,
+    fundedRules.consistency.provenance,
+    fundedRules.payoutFrequencyProvenance,
+  ];
+  const fullyEvidenceBacked =
+    values.every(({ value }) => value.status === 'verified' && hasAdequateValueProvenance(value)) &&
+    compositeProvenance.every(
+      (provenance) => provenance?.status === 'verified' && hasCompleteCompositeProvenance(provenance)
+    );
+
+  if (migrated.verificationStatus === 'verified' && !fullyEvidenceBacked) {
+    migrated.verificationStatus = 'unverified';
+  }
+  return migrated;
+}
+
+export function migratePropFirmCatalogue(firms: PropFirmPreset[]): PropFirmPreset[] {
+  return firms.map((firm) => migratePropFirmPresetProvenance(firm));
+}
+
+export function auditPropFirmCatalogue(firms: PropFirmPreset[]): ContractCatalogueAudit {
+  const programStatusCounts: Record<string, number> = {};
+  const valueStatusCounts: Record<string, number> = {};
+  const findings: string[] = [];
+  let contractualValueCount = 0;
+  let verifiedValueCount = 0;
+  let unsupportedVerifiedValueCount = 0;
+  let unsupportedCompositeRuleCount = 0;
+  let nullValueCount = 0;
+  let nullWithoutMeaningCount = 0;
+  let nullUnknownMeaningCount = 0;
+  let findingCount = 0;
+  const addFinding = (finding: string) => {
+    findingCount += 1;
+    if (findings.length < 50) findings.push(finding);
+  };
+
+  for (const firm of firms) {
+    programStatusCounts[firm.verificationStatus] = (programStatusCounts[firm.verificationStatus] ?? 0) + 1;
+    for (const { path, value } of collectContractualValues(firm)) {
+      contractualValueCount += 1;
+      valueStatusCounts[value.status] = (valueStatusCounts[value.status] ?? 0) + 1;
+      if (value.status === 'verified') {
+        verifiedValueCount += 1;
+        if (!hasAdequateValueProvenance(value)) {
+          unsupportedVerifiedValueCount += 1;
+          addFinding(firm.id + '.' + path + ': verified without complete rule-level evidence');
+        }
+      }
+      if (value.value === null) {
+        nullValueCount += 1;
+        if (!value.nullMeaning) {
+          nullWithoutMeaningCount += 1;
+          addFinding(firm.id + '.' + path + ': null meaning is not explicit');
+        } else if (value.nullMeaning === 'unknown') {
+          nullUnknownMeaningCount += 1;
+        }
+      }
+    }
+    const compositeRules = [
+      ['evaluation.dailyLossLimit', firm.evaluationRules.dailyLossLimit.provenance],
+      ['evaluation.maxDrawdown', firm.evaluationRules.maxDrawdown.provenance],
+      ['evaluation.consistency', firm.evaluationRules.consistency.provenance],
+      ['evaluation.permittedStrategies', firm.evaluationRules.permittedStrategiesProvenance],
+      ['evaluation.newsTradingRestriction', firm.evaluationRules.newsTradingRestrictionProvenance],
+      ['evaluation.weekendHoldingRestriction', firm.evaluationRules.weekendHoldingRestrictionProvenance],
+      ['funded.dailyLossLimit', firm.fundedRules.dailyLossLimit.provenance],
+      ['funded.maxDrawdown', firm.fundedRules.maxDrawdown.provenance],
+      ['funded.consistency', firm.fundedRules.consistency.provenance],
+      ['funded.payoutFrequency', firm.fundedRules.payoutFrequencyProvenance],
+    ] as const;
+    for (const [path, provenance] of compositeRules) {
+      if (!provenance || provenance.status !== 'verified' || !hasCompleteCompositeProvenance(provenance)) {
+        unsupportedCompositeRuleCount += 1;
+        addFinding(firm.id + '.' + path + ': composite rule lacks complete rule-level evidence');
+      }
+    }
+  }
+
+  return {
+    presetCount: firms.length,
+    contractualValueCount,
+    verifiedValueCount,
+    unsupportedVerifiedValueCount,
+    unsupportedCompositeRuleCount,
+    nullValueCount,
+    nullWithoutMeaningCount,
+    nullUnknownMeaningCount,
+    findingCount,
+    programStatusCounts,
+    valueStatusCounts,
+    findings,
+  };
 }
 
 /**
