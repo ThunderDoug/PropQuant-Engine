@@ -38,14 +38,64 @@ export type VerificationStatus =
   | 'missing'
   | 'user_assumed';
 
+export type NullMeaning = 'no_limit' | 'not_applicable' | 'unknown';
+
+/**
+ * A source record supporting one contractual value or a complete composite rule.
+ * effectiveFrom/effectiveTo describe when the cited provision applies;
+ * accessedAt describes when the source was checked.
+ */
+export interface ContractEvidence {
+  id: string;
+  sourceUrl: string;
+  sourceTitle?: string;
+  provision: string;
+  excerpt?: string;
+  accessedAt: string;
+  effectiveFrom: string;
+  effectiveTo?: string;
+  contractVersion: string;
+}
+
+export interface ContractualValueOptions {
+  evidence?: ContractEvidence[];
+  nullMeaning?: NullMeaning;
+  effectiveTo?: string;
+  lastVerifiedDate?: string;
+}
+
+/**
+ * Provenance for mechanics that are not represented by a single numeric value,
+ * such as reset time/timezone, drawdown basis/lock offset, or consistency method.
+ */
+export interface ContractualRuleProvenance {
+  status: VerificationStatus;
+  evidence: ContractEvidence[];
+  effectiveFrom: string;
+  effectiveTo?: string;
+  lastVerifiedDate?: string;
+}
+
+export interface ContractualRuleOptions {
+  amount?: ContractualValueOptions;
+  provenance?: ContractualRuleProvenance;
+}
+
 export type ArbitrageViability = 'Ideal' | 'Moderada' | 'Incompatível';
 
 export interface ContractualValue<T> {
   value: T | null;
   status: VerificationStatus;
   methodology?: string;
+  /** Applicability start date (legacy name retained for compatibility). */
   effectiveDate: string;
+  effectiveTo?: string;
+  /** Date the supporting evidence was last checked; never inferred from effectiveDate. */
   lastVerifiedDate?: string;
+  evidence?: ContractEvidence[];
+  /** Meaning of null; absent means unknown, never implicitly unlimited. */
+  nullMeaning?: NullMeaning;
+  /** Legacy single-source field retained for persisted records and adapters. */
   sourceUrl?: string;
   missingReason?: string;
 }
@@ -63,6 +113,8 @@ export interface DailyLossRule {
   methodology: DailyLossMethodology;
   resetTime: string;
   timezone: string;
+  /** Provenance for methodology, reset time and timezone as one composite rule. */
+  provenance?: ContractualRuleProvenance;
 }
 
 export interface DrawdownRule {
@@ -70,11 +122,15 @@ export interface DrawdownRule {
   methodology: DrawdownMethodology;
   basis: 'balance' | 'equity';
   lockOffsetUsd: number | null;
+  /** Provenance for methodology, basis and lock mechanics as one composite rule. */
+  provenance?: ContractualRuleProvenance;
 }
 
 export interface ConsistencyRule {
   pct: ContractualValue<number>;
   methodology: ConsistencyMethodology;
+  /** Provenance for the consistency calculation method as well as its threshold. */
+  provenance?: ContractualRuleProvenance;
 }
 
 export interface EvaluationRules {
@@ -117,7 +173,8 @@ export interface PropFirmPreset {
   accountSize: number;
   contractVersion: string;
   effectiveDate: string;
-  lastVerificationDate: string;
+  /** Program-level verification date; optional and distinct from effectiveDate. */
+  lastVerificationDate?: string;
   verificationStatus: VerificationStatus;
   sourceUrls: string[];
   pricing: ContractualPricing;

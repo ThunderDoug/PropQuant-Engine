@@ -3,8 +3,10 @@ import type {
   ConsistencyMethodology,
   ConsistencyRule,
   ContractualPricing,
+  ContractualRuleOptions,
   ContractualValidationResult,
   ContractualValue,
+  ContractualValueOptions,
   DailyLossMethodology,
   DailyLossRule,
   DrawdownMethodology,
@@ -22,26 +24,32 @@ export function makeVerified(
   value: null,
   effectiveDate?: string,
   methodology?: string,
-  sourceUrl?: string
+  sourceUrl?: string,
+  options?: ContractualValueOptions
 ): ContractualValue<never>;
 export function makeVerified<T>(
   value: T | null,
   effectiveDate?: string,
   methodology?: string,
-  sourceUrl?: string
+  sourceUrl?: string,
+  options?: ContractualValueOptions
 ): ContractualValue<NonNullable<T>>;
 export function makeVerified<T>(
   value: T | null,
   effectiveDate = '2026-11-01',
   methodology?: string,
-  sourceUrl?: string
+  sourceUrl?: string,
+  options?: ContractualValueOptions
 ): ContractualValue<NonNullable<T>> {
   return {
     value: value as NonNullable<T> | null,
     status: 'verified',
     methodology,
     effectiveDate,
-    lastVerifiedDate: effectiveDate,
+    effectiveTo: options?.effectiveTo,
+    lastVerifiedDate: options?.lastVerifiedDate,
+    evidence: options?.evidence,
+    nullMeaning: options?.nullMeaning,
     sourceUrl,
   };
 }
@@ -50,25 +58,32 @@ export function makeUnverified(
   value: null,
   effectiveDate?: string,
   missingReason?: string,
-  methodology?: string
+  methodology?: string,
+  options?: ContractualValueOptions
 ): ContractualValue<never>;
 export function makeUnverified<T>(
   value: T | null,
   effectiveDate?: string,
   missingReason?: string,
-  methodology?: string
+  methodology?: string,
+  options?: ContractualValueOptions
 ): ContractualValue<NonNullable<T>>;
 export function makeUnverified<T>(
   value: T | null,
   effectiveDate = '2026-11-01',
   missingReason?: string,
-  methodology?: string
+  methodology?: string,
+  options?: ContractualValueOptions
 ): ContractualValue<NonNullable<T>> {
   return {
     value: value as NonNullable<T> | null,
     status: 'unverified',
     methodology,
     effectiveDate,
+    effectiveTo: options?.effectiveTo,
+    lastVerifiedDate: options?.lastVerifiedDate,
+    evidence: options?.evidence,
+    nullMeaning: options?.nullMeaning,
     missingReason,
   };
 }
@@ -76,13 +91,18 @@ export function makeUnverified<T>(
 export function makeMissing<T = never>(
   missingReason: string,
   effectiveDate = '2026-11-01',
-  methodology?: string
+  methodology?: string,
+  options?: ContractualValueOptions
 ): ContractualValue<T> {
   return {
     value: null,
     status: 'missing',
     methodology,
     effectiveDate,
+    effectiveTo: options?.effectiveTo,
+    lastVerifiedDate: options?.lastVerifiedDate,
+    evidence: options?.evidence,
+    nullMeaning: options?.nullMeaning,
     missingReason,
   };
 }
@@ -90,23 +110,30 @@ export function makeMissing<T = never>(
 export function makeUserAssumed(
   value: null,
   methodology?: string,
-  effectiveDate?: string
+  effectiveDate?: string,
+  options?: ContractualValueOptions
 ): ContractualValue<never>;
 export function makeUserAssumed<T>(
   value: T | null,
   methodology?: string,
-  effectiveDate?: string
+  effectiveDate?: string,
+  options?: ContractualValueOptions
 ): ContractualValue<NonNullable<T>>;
 export function makeUserAssumed<T>(
   value: T | null,
   methodology?: string,
-  effectiveDate = new Date().toISOString().slice(0, 10)
+  effectiveDate = new Date().toISOString().slice(0, 10),
+  options?: ContractualValueOptions
 ): ContractualValue<NonNullable<T>> {
   return {
     value: value as NonNullable<T> | null,
     status: 'user_assumed',
     methodology,
     effectiveDate,
+    effectiveTo: options?.effectiveTo,
+    lastVerifiedDate: options?.lastVerifiedDate,
+    evidence: options?.evidence,
+    nullMeaning: options?.nullMeaning,
   };
 }
 
@@ -141,7 +168,8 @@ export function makeDailyLossRule(
   resetTime = '17:00',
   timezone = 'America/New_York',
   effectiveDate = '2026-11-01',
-  missingReason?: string
+  missingReason?: string,
+  options?: ContractualRuleOptions
 ): DailyLossRule {
   return {
     amountUsd: {
@@ -149,12 +177,16 @@ export function makeDailyLossRule(
       status,
       methodology,
       effectiveDate,
-      lastVerifiedDate: status === 'verified' ? effectiveDate : undefined,
+      effectiveTo: options?.amount?.effectiveTo,
+      lastVerifiedDate: options?.amount?.lastVerifiedDate,
+      evidence: options?.amount?.evidence,
+      nullMeaning: options?.amount?.nullMeaning,
       missingReason,
     },
     methodology,
     resetTime,
     timezone,
+    provenance: options?.provenance,
   };
 }
 
@@ -165,7 +197,8 @@ export function makeDrawdownRule(
   lockOffsetUsd: number | null = null,
   status: VerificationStatus = 'verified',
   effectiveDate = '2026-11-01',
-  missingReason?: string
+  missingReason?: string,
+  options?: ContractualRuleOptions
 ): DrawdownRule {
   return {
     amountUsd: {
@@ -173,12 +206,16 @@ export function makeDrawdownRule(
       status,
       methodology,
       effectiveDate,
-      lastVerifiedDate: status === 'verified' ? effectiveDate : undefined,
+      effectiveTo: options?.amount?.effectiveTo,
+      lastVerifiedDate: options?.amount?.lastVerifiedDate,
+      evidence: options?.amount?.evidence,
+      nullMeaning: options?.amount?.nullMeaning,
       missingReason,
     },
     methodology,
     basis,
     lockOffsetUsd,
+    provenance: options?.provenance,
   };
 }
 
@@ -187,7 +224,8 @@ export function makeConsistencyRule(
   methodology: ConsistencyMethodology,
   status: VerificationStatus = 'verified',
   effectiveDate = '2026-11-01',
-  missingReason?: string
+  missingReason?: string,
+  options?: ContractualRuleOptions
 ): ConsistencyRule {
   return {
     pct: {
@@ -195,10 +233,14 @@ export function makeConsistencyRule(
       status,
       methodology,
       effectiveDate,
-      lastVerifiedDate: status === 'verified' ? effectiveDate : undefined,
+      effectiveTo: options?.amount?.effectiveTo,
+      lastVerifiedDate: options?.amount?.lastVerifiedDate,
+      evidence: options?.amount?.evidence,
+      nullMeaning: options?.amount?.nullMeaning,
       missingReason,
     },
     methodology,
+    provenance: options?.provenance,
   };
 }
 
@@ -263,8 +305,8 @@ export function buildFirmPreset(spec: FirmSeedSpec): PropFirmPreset {
     accountSize: spec.accountSize,
     contractVersion: spec.contractVersion ?? '2026.11',
     effectiveDate,
-    lastVerificationDate: spec.lastVerificationDate ?? effectiveDate,
-    verificationStatus: spec.verificationStatus ?? 'verified',
+    lastVerificationDate: spec.lastVerificationDate,
+    verificationStatus: spec.verificationStatus ?? 'unverified',
     sourceUrls: spec.sourceUrls ?? [],
     pricing: spec.pricing,
     evaluationRules: spec.evaluationRules,
@@ -323,7 +365,7 @@ export function normalizePropFirmPreset(raw: Partial<PropFirmPreset> & { id: str
     accountSize,
     contractVersion: raw.contractVersion ?? 'legacy-migrated',
     effectiveDate: raw.effectiveDate ?? today,
-    lastVerificationDate: raw.lastVerificationDate ?? today,
+    lastVerificationDate: raw.lastVerificationDate,
     verificationStatus: raw.verificationStatus ?? status,
     sourceUrls: raw.sourceUrls ?? [],
     pricing: {
