@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { DEFAULT_PROP_FIRMS_2026 } from '../src/data/propFirms2026.ts';
 import {
+  makeMissing,
   normalizePropFirmPreset,
   validateFirmContract,
 } from '../src/utils/contractual.ts';
@@ -22,11 +23,12 @@ describe('Contractual Architecture & Dataset Integrity', () => {
   });
 
   it('preserves explicit missing contractual data instead of silently zeroing it out', () => {
+    // O catálogo 2026 tem todas as taxas pesquisadas (nenhuma 'missing');
+    // a invariante é autocontida: um campo 'missing' mantém value null e
+    // bloqueia a simulação em vez de ser zerado silenciosamente.
     const missingFeeFirms = DEFAULT_PROP_FIRMS_2026.filter(
       (f) => f.pricing.evaluationFee.status === 'missing'
     );
-    assert.ok(missingFeeFirms.length > 0);
-
     for (const firm of missingFeeFirms) {
       assert.equal(firm.pricing.evaluationFee.value, null);
       const validation = validateFirmContract(firm);
@@ -35,6 +37,16 @@ describe('Contractual Architecture & Dataset Integrity', () => {
         validation.missingCriticalFields.some((msg) => msg.includes('Taxa de Avaliação'))
       );
     }
+
+    const lucid = DEFAULT_PROP_FIRMS_2026.find((f) => f.id === 'lucid-50k-flex');
+    assert.ok(lucid);
+    const withMissingFee = structuredClone(lucid);
+    withMissingFee.pricing.evaluationFee = makeMissing('Taxa ausente (fixture de teste)');
+    const fixtureValidation = validateFirmContract(withMissingFee);
+    assert.equal(fixtureValidation.isCompleteForSimulation, false);
+    assert.ok(
+      fixtureValidation.missingCriticalFields.some((msg) => msg.includes('Taxa de Avaliação'))
+    );
   });
 
   it('validates complete verified firms as ready for simulation', () => {
