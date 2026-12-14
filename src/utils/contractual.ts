@@ -241,6 +241,8 @@ export interface FirmSeedSpec {
   positionLimits?: {
     maxMiniLots?: number | null;
     maxMicroLots?: number | null;
+    maxLots?: number | null;
+    notes?: string;
   };
 }
 

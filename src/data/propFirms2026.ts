@@ -59,6 +59,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       refundOnFirstPayout: makeVerified(false, EFF_2026),
     },
     viability: 'Ideal',
+    positionLimits: { maxMiniLots: 4, maxMicroLots: 40, notes: 'Eval cheio sem scaling; LucidFlex funded escala 2→3→4 por lucro' },
     rulesSummary:
       'Meta única de $3.000 com Drawdown Estático de $2.000 e taxa reduzida (~$98). Excelente relação DD/Taxa para arbitragem assimétrica.',
   }),
@@ -110,6 +111,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       refundOnFirstPayout: makeVerified(true, EFF_2026),
     },
     viability: 'Ideal',
+    positionLimits: { maxLots: 40, notes: 'Teto simultâneo por tamanho (help); cap por ordem na plataforma: 20 lots' },
     rulesSummary:
       'Metas 8% / 5%, perda diária de 5% (reset 17:00 EST), Drawdown Estático de 10%, 0 dias mínimos e split de 80% a 100%.',
   }),
@@ -161,6 +163,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       refundOnFirstPayout: makeVerified(true, EFF_2026),
     },
     viability: 'Ideal',
+    positionLimits: { maxLots: 40, notes: 'Teto simultâneo por tamanho (help); cap por ordem na plataforma: 20 lots' },
     rulesSummary:
       'Metas 8% / 5%, perda diária mais restrita (3%), Drawdown Estático de 6% e mínimo de 2 dias operados.',
   }),
@@ -263,6 +266,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       refundOnFirstPayout: makeVerified(true, EFF_2026),
     },
     viability: 'Moderada',
+    positionLimits: { maxLots: null, notes: 'Help oficial: sem teto fixo de lote (Stellar Challenge/FundedNext); margem excessiva = flagged' },
     rulesSummary:
       'Metas 8% / 5%, Daily Loss baseado em saldo (5%), Drawdown Estático de 10%, 5 dias mínimos e regra de consistência de 30%.',
     operationalAlert:
@@ -367,6 +371,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       refundOnFirstPayout: makeVerified(false, EFF_2026),
     },
     viability: 'Moderada',
+    positionLimits: { maxMiniLots: 5, maxMicroLots: 50, notes: 'Combine $50K: 5 mini / 50 micro (pool 10:1); XFA/Pro escalam 2–5 minis por saldo' },
     rulesSummary:
       'Meta de $3.000, perda diária de $1.000, Trailing EOD de $2.000 e regra de consistência de 50% (nenhum dia > 50% da meta).',
     operationalAlert:
@@ -420,6 +425,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       refundOnFirstPayout: makeVerified(false, EFF_2026),
     },
     viability: 'Incompatível',
+    positionLimits: { maxMiniLots: 6, maxMicroLots: 60, notes: 'Eval pós-01/Mar/2026; ordens acima do teto são rejeitadas (não violação)' },
     rulesSummary:
       'Trailing Drawdown Intradiário em tempo real baseado em picos de equity flutuante (high-water mark).',
     operationalAlert:
@@ -473,6 +479,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       refundOnFirstPayout: makeVerified(false, EFF_2026),
     },
     viability: 'Moderada',
+    positionLimits: { maxMiniLots: 4, maxMicroLots: 40, notes: 'Eval no teto cheio; Select funded escala EOD (50K: 2→3→4)' },
     rulesSummary:
       'Rank #1 (Nota 84). Meta $3.000, DD $2.000 EOD Trailing, avaliação mín. 3 dias, consistência 40% na eval (nenhuma na funded), sem taxa de ativação, sem buffer. Saque após 5 dias >=$150 (cap $2.500, até 50% do lucro).',
     operationalAlert:
@@ -525,6 +532,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       refundOnFirstPayout: makeVerified(false, EFF_2026),
     },
     viability: 'Ideal',
+    positionLimits: { maxMiniLots: 4, maxMicroLots: 40, notes: 'Eval cheio sem scaling; funded escala 2→3→4 por lucro' },
     rulesSummary:
       'Rank #2 (Nota 81.9). Meta $3.000, DD $2.000 EOD Trailing (trava +$100), consistência 50% na eval (nenhuma na funded), split 90%, sem buffer e sem taxa de ativação.',
     operationalAlert:
@@ -577,6 +585,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       refundOnFirstPayout: makeVerified(false, EFF_2026),
     },
     viability: 'Moderada',
+    positionLimits: { maxMiniLots: 5, maxMicroLots: 50, notes: 'Mesmo teto do Combine $50K; XFA escala 2–5 minis por saldo' },
     rulesSummary:
       'Rank #3 (Nota 81). Avaliação $49 + Ativação XFA $149 (custo total $198 se aprovado). Meta $3.000, DD $2.000 EOD Trailing, consistência 55% do alvo na eval e 40% na XFA funded. Payout até 50% do saldo (cap $3.000, mín. $125).',
     operationalAlert:
@@ -629,6 +638,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       refundOnFirstPayout: makeVerified(false, EFF_2026),
     },
     viability: 'Moderada',
+    positionLimits: { maxMiniLots: 4, maxMicroLots: 40, notes: 'Eval no teto cheio; Select funded escala EOD (50K: 2→3→4)' },
     rulesSummary:
       'Rank #4 (Nota 77.9). Meta $3.000, DD $2.000 EOD Trailing, consistência 40% eval (nenhuma na funded), promo $115,50 sem ativação. Payout diário após buffer de $2.100.',
     operationalAlert:
@@ -681,6 +691,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       refundOnFirstPayout: makeVerified(false, EFF_2026),
     },
     viability: 'Incompatível',
+    positionLimits: { maxMiniLots: 5, maxMicroLots: 50, notes: 'Compras ≥08/Dez/2026: 4/40 (antes: 5/50); sem scaling por lucro' },
     rulesSummary:
       'Rank #5 (Nota 77.8). Avaliação exige 2 dias mín., meta $3.000, EOD $2.000 e consistência 50% (sem ativação). Funded muda para Trailing Intradiário (trava +$100), buffer $2.100 e saque mín. $500.',
     operationalAlert:
@@ -733,6 +744,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       refundOnFirstPayout: makeVerified(false, EFF_2026),
     },
     viability: 'Moderada',
+    positionLimits: { maxMiniLots: 3, maxMicroLots: 30, notes: 'Zero eval cheio; Qualified (Zero/Standard) escala 1→3 por lucro' },
     rulesSummary:
       'Rank #6 (Nota 77.8). Meta $3.000, DD $2.000 EOD Trailing, sem consistência na eval e 40% na Zero Qualified (reinicia entre saques), 5 dias >=$200 p/ payout, cap $1.500, split 90%.',
     operationalAlert:
@@ -785,6 +797,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       refundOnFirstPayout: makeVerified(false, EFF_2026),
     },
     viability: 'Moderada',
+    positionLimits: { maxMiniLots: 4, maxMicroLots: 40, notes: 'Compra ≥09/Set/2026: teto fixo; antes: scaling até 5/50' },
     rulesSummary:
       'Rank #7 (Nota 77.4). Meta $3.000, DD $1.500 (EOD ou Intraday), sem consistência na eval e 40% na funded, 5 dias p/ 1º saque, cap $2.000 (50% lucro), split 90%.',
     operationalAlert:
@@ -837,6 +850,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       refundOnFirstPayout: makeVerified(false, EFF_2026),
     },
     viability: 'Moderada',
+    positionLimits: { maxMiniLots: 4, maxMicroLots: 40, notes: 'Plano Included; variante Prime Max = 5/50; funded escala por lucro' },
     rulesSummary:
       'Rank #8 (Nota 76.4). Meta $3.000, DD $2.000 EOD, consistência 40% por ciclo, 3 dias p/ 1º saque, buffer $2.100, cap $2.000 no 1º saque, split 90%.',
     operationalAlert:
@@ -850,7 +864,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
     name: 'Goat Funded Futures',
     model: 'Daily Payouts 50K (Nov/2026)',
     category: 'Futuros',
-    positionLimits: { maxMiniLots: 4, maxMicroLots: 40 },
+    positionLimits: { maxMiniLots: 4, maxMicroLots: 40, notes: 'Help oficial goat (03/Dez/2026)' },
     evaluationType: '1-Step',
     accountSize: 50000,
     effectiveDate: EFF_2026,
@@ -942,6 +956,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       refundOnFirstPayout: makeVerified(false, EFF_2026),
     },
     viability: 'Moderada',
+    positionLimits: { maxMiniLots: 4, maxMicroLots: 40, notes: 'Opção EOD (drawdown do preset); opção trailing = 7/70' },
     rulesSummary:
       'Rank #10 (Nota 73). Meta $3.000, DD $2.000 (opção EOD ou Intraday), sem consistência na eval e 35% na funded, 5 dias p/ 1º saque, cap $1.500 (1º) / $3.000 (4º+), split 90%.',
     operationalAlert:
@@ -994,6 +1009,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       refundOnFirstPayout: makeVerified(false, EFF_2026),
     },
     viability: 'Ideal',
+    positionLimits: { maxMiniLots: 4, maxMicroLots: 40, notes: 'Fixo na criação; excesso de contratos = lucro deduzido' },
     rulesSummary:
       'Rank #11 (Nota 73). Meta $3.000, DD $2.000 EOD Trailing, sem regra de consistência, 1 dia p/ saque com buffer $2.100 e cap $1.200, split 90%.',
     operationalAlert:
@@ -1046,6 +1062,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       refundOnFirstPayout: makeVerified(false, EFF_2026),
     },
     viability: 'Moderada',
+    positionLimits: { maxMiniLots: 5, maxMicroLots: 50, notes: 'Quick Pay eval=funded; teto absoluto 50 micros; Fast Pass funded começa 2/20' },
     rulesSummary:
       'Rank #12 (Nota 72.9). Meta $3.000, DD $2.000 (EOD ou Intraday), consistência 30% eval (none funded), promo $62,50 (lista $104), split 90%.',
     operationalAlert:
@@ -1098,6 +1115,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       refundOnFirstPayout: makeVerified(false, EFF_2026),
     },
     viability: 'Moderada',
+    positionLimits: { maxMiniLots: 3, maxMicroLots: 30, notes: 'DAY 2.0 eval; Live Virtual escala 2/20→6/60 por lucro' },
     rulesSummary:
       'Rank #13 (Nota 71.4). Avaliação $78 + Ativação $150 (total $228 se aprovado). Meta $3.000, DD $2.000 EOD, consistência 30% eval (none funded), 4 dias p/ saque, buffer SafetyNet, split 80%.',
     operationalAlert:
@@ -1150,6 +1168,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       refundOnFirstPayout: makeVerified(false, EFF_2026),
     },
     viability: 'Moderada',
+    positionLimits: { maxMiniLots: 6, maxMicroLots: 60, notes: 'Eval pós-01/Mar/2026; PA 50K escala 2→4 minis por lucro' },
     rulesSummary:
       'Rank #14 (Nota 70.3). Meta $3.000, DD $2.000 EOD Trailing, sem consistência na eval e 50% na funded, 5 dias p/ saque, buffer $2.100, cap $1.500 (escada 6 payouts), split 100%.',
     operationalAlert:
@@ -1202,6 +1221,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       refundOnFirstPayout: makeVerified(false, EFF_2026),
     },
     viability: 'Incompatível',
+    positionLimits: { maxMiniLots: 6, maxMicroLots: 60, notes: 'Estático, idêntico no Test e PRO, sem scaling' },
     rulesSummary:
       'Rank #15 (Nota 68.8). Avaliação $102 + Ativação $130. Meta $3.000, DD $2.000 (EOD na eval / Intraday na PRO), consistência 50% eval, buffer $2.000, split 80%.',
     operationalAlert:
@@ -1254,6 +1274,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       refundOnFirstPayout: makeVerified(false, EFF_2026),
     },
     viability: 'Moderada',
+    positionLimits: { maxMiniLots: 3, maxMicroLots: 30, notes: 'Mesmo teto no challenge e funded; fixo, sem scaling' },
     rulesSummary:
       'Rank #16 (Nota 68.6). Meta $2.500, DD $1.500 EOD Trailing (trava +$100), consistência 40% na eval e none na funded, 5 dias, buffer $500, cap 50% lucro (máx. $1.500), split 95%.',
     operationalAlert:
@@ -1358,6 +1379,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       refundOnFirstPayout: makeVerified(false, EFF_2026),
     },
     viability: 'Moderada',
+    positionLimits: { maxLots: null, notes: 'Help oficial: sem limite de lote; risco 2% por trade (funded)' },
     rulesSummary:
       'Rank #18 (Nota 63). Modalidade Lightning/Freedom CFD, regra Best Day por plano, 1 dia para saque, payout discricionário N/C, split 95%.',
     operationalAlert:
@@ -1410,6 +1432,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       refundOnFirstPayout: makeVerified(false, EFF_2026),
     },
     viability: 'Moderada',
+    positionLimits: { maxMiniLots: 5, maxMicroLots: 50, notes: 'Expert; MBT/MET 1:1 e SIL 1:5 (demais micros 1:10)' },
     rulesSummary:
       'Rank #19 (Nota 62.8). Meta $3.500, DD $2.500 EOD Trailing, consistência 40% eval e funded, 14 dias p/ 1º saque, buffer $1.000, libera 60% no 1º payout (cap total $5.000), split 90%.',
     operationalAlert:
@@ -1465,6 +1488,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       refundOnFirstPayout: makeVerified(false, EFF_2026),
     },
     viability: 'Moderada',
+    positionLimits: { maxLots: 20, notes: 'Instant Funding: teto rígido de 20 lots por trade (exceder = falha imediata)' },
     rulesSummary:
       'Rank #20 (Nota 60). Instant sem meta, DD $3.000 Trailing (trava no saldo inicial), daily 3% ($1.500), consistência 15% na funded, payout on demand a partir de 1 dia, split 90% (100% com add-on).',
     operationalAlert:
@@ -1518,6 +1542,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       refundOnPayoutNumber: makeVerified(3, EFF_2026, 'Reembolso da taxa com o 3º saque (regras oficiais)'),
     },
     viability: 'Moderada',
+    positionLimits: { maxLots: null, notes: 'Help oficial: sem teto fixo de lote; risco 3% por trade idea' },
     rulesSummary:
       'Rank #21 (Nota 57.5). Flash: meta 10% ($5.000), DD diário 4% ($2.000) / máx 6% ($3.000) static equity, ciclo de 14 dias, split 90%.',
     operationalAlert:
@@ -1570,6 +1595,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       refundOnFirstPayout: makeVerified(false, EFF_2026),
     },
     viability: 'Incompatível',
+    positionLimits: { maxMiniLots: 8, maxMicroLots: 80, notes: '1-Step Live Trailing 50K; micros = 10×; não empilhar minis + micros' },
     rulesSummary:
       'Rank #22 (Nota 53.2). Meta $3.000, DD $2.000 Trailing Intradiário, consistência 30% ATD na funded, 8 dias p/ saque, buffer $2.100, cap $250-$1.000 (1º), split 100%.',
     operationalAlert:
@@ -1775,6 +1801,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       refundOnFirstPayout: makeVerified(true, EFF_2026),
     },
     viability: 'Ideal',
+    positionLimits: { maxLots: null, notes: 'Sem teto publicado para $5–10K (help)' },
     rulesSummary:
       'Conta $10K: metas 8% ($800) / 5% ($500), perda diária 5% ($500), Drawdown Estático 10% ($1.000), 0 dias mínimos e taxa de entrada acessível.',
   }),
@@ -1825,6 +1852,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       refundOnFirstPayout: makeVerified(true, EFF_2026),
     },
     viability: 'Ideal',
+    positionLimits: { maxLots: 10, notes: 'Teto simultâneo 10 lots (help); cap por ordem: 20 lots' },
     rulesSummary:
       'Conta $25K: metas 8% ($2.000) / 5% ($1.250), perda diária 5% ($1.250), Drawdown Estático 10% ($2.500), 0 dias mínimos e reembolso no 1º saque.',
   }),
@@ -1875,6 +1903,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       refundOnFirstPayout: makeVerified(true, EFF_2026),
     },
     viability: 'Ideal',
+    positionLimits: { maxLots: null, notes: 'Sem teto publicado para $5–10K (help)' },
     rulesSummary:
       'Conta $10K Pro: metas 8% ($800) / 5% ($500), perda diária 3% ($300), Drawdown Estático 6% ($600) e mínimo de 2 dias.',
   }),
@@ -1925,6 +1954,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       refundOnFirstPayout: makeVerified(true, EFF_2026),
     },
     viability: 'Moderada',
+    positionLimits: { maxLots: null, notes: 'Help oficial: sem teto fixo de lote (Stellar Challenge/FundedNext); margem excessiva = flagged' },
     rulesSummary:
       'Conta $15K: metas 8% ($1.200) / 5% ($750), Daily Loss 5% ($750), Drawdown Estático 10% ($1.500), 5 dias mínimos e consistência de 30%.',
     operationalAlert:
@@ -1977,6 +2007,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       refundOnFirstPayout: makeVerified(true, EFF_2026),
     },
     viability: 'Moderada',
+    positionLimits: { maxLots: null, notes: 'Help oficial: sem teto fixo de lote (Stellar Challenge/FundedNext); margem excessiva = flagged' },
     rulesSummary:
       'Conta $25K: metas 8% ($2.000) / 5% ($1.250), Daily Loss 5% ($1.250), Drawdown Estático 10% ($2.500), 5 dias mínimos e consistência de 30%.',
     operationalAlert:
@@ -2129,6 +2160,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       refundOnFirstPayout: makeVerified(false, EFF_2026),
     },
     viability: 'Moderada',
+    positionLimits: { maxLots: null, notes: 'Help oficial: sem teto fixo de lote; risco 3% por trade idea' },
     rulesSummary:
       'Conta $10K 1-Step: DD 4% diário ($400) / 8% máx ($800), ciclo de 14 dias e split 90%.',
     operationalAlert:
@@ -2181,6 +2213,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       refundOnFirstPayout: makeVerified(false, EFF_2026),
     },
     viability: 'Moderada',
+    positionLimits: { maxLots: null, notes: 'Help oficial: sem teto fixo de lote; risco 3% por trade idea' },
     rulesSummary:
       'Conta $25K 1-Step: DD 4% diário ($1.000) / 8% máx ($2.000), ciclo de 14 dias e split 90%.',
     operationalAlert:
@@ -2233,6 +2266,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       refundOnFirstPayout: makeVerified(false, EFF_2026),
     },
     viability: 'Ideal',
+    positionLimits: { maxMiniLots: 2, maxMicroLots: 20, notes: 'Eval 25K cheio sem scaling' },
     rulesSummary:
       'Conta Futuros $25K: meta $1.250, DD $1.000 EOD Trailing, consistência 50% eval (none funded), split 90% e sem taxa de ativação.',
     operationalAlert:
@@ -2285,6 +2319,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       refundOnFirstPayout: makeVerified(false, EFF_2026),
     },
     viability: 'Moderada',
+    positionLimits: { maxMiniLots: 2, maxMicroLots: 20, notes: 'Eval 25K; Select funded começa 1/10 e escala p/ 2/20' },
     rulesSummary:
       'Conta Futuros $25K: meta $1.500, DD $1.000 EOD Trailing, consistência 40% eval (none funded), 3 dias mín. e split 90%.',
     operationalAlert:
@@ -2337,6 +2372,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       refundOnFirstPayout: makeVerified(false, EFF_2026),
     },
     viability: 'Moderada',
+    positionLimits: { maxMiniLots: 2, maxMicroLots: 20, notes: '25K não existe no Flex atual; valor do Legacy 25K (challenge 2/20, funded 3/30)' },
     rulesSummary:
       'Conta Futuros $25K: meta $1.500, DD $1.000 EOD Trailing, consistência 40% eval (none funded), 5 dias e split 95%.',
     operationalAlert:
@@ -2389,6 +2425,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       refundOnFirstPayout: makeVerified(false, EFF_2026),
     },
     viability: 'Moderada',
+    positionLimits: { maxMiniLots: 2, maxMicroLots: 20, notes: 'Opção EOD (drawdown do preset); opção trailing = 3/30' },
     rulesSummary:
       'Conta Futuros $25K: meta $1.500, DD $1.500 (escolher EOD), consistência 35% na funded, 5 dias e split 90%.',
     operationalAlert:
@@ -2441,6 +2478,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       refundOnFirstPayout: makeVerified(false, EFF_2026),
     },
     viability: 'Moderada',
+    positionLimits: { maxMiniLots: 3, maxMicroLots: 20, notes: 'Programa legado 25K (linha atual DAY 2.0: 10/50/100/150K)' },
     rulesSummary:
       'Conta Futuros $25K: meta $1.500, DD $1.500 EOD, consistência 30% eval (none funded), 4 dias mínimos e split 80%.',
     operationalAlert:
@@ -2493,6 +2531,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       refundOnFirstPayout: makeVerified(false, EFF_2026),
     },
     viability: 'Incompatível',
+    positionLimits: { maxMiniLots: 3, maxMicroLots: 30, notes: 'Estático, idêntico no Test e PRO, sem scaling' },
     rulesSummary:
       'Conta Futuros $25K: meta $1.500, DD $1.500 (EOD na avaliação / Trailing Intradiário na conta PRO), consistência 50% eval e split 80%.',
     operationalAlert:
@@ -2545,6 +2584,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       refundOnFirstPayout: makeVerified(false, EFF_2026),
     },
     viability: 'Moderada',
+    positionLimits: { maxMiniLots: 4, maxMicroLots: 40, notes: 'Eval 25K pós-01/Mar/2026; ordens acima do teto são rejeitadas' },
     rulesSummary:
       'Conta Futuros $25K: meta $1.500, DD $1.500 EOD Trailing, consistência 50% na funded, 5 dias e split 100%.',
     operationalAlert:

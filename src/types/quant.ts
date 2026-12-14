@@ -147,10 +147,14 @@ export interface PropFirmPreset {
   evaluationFeeUsd: number;
   activationFeeUsd: number;
   refundOnFirstPayout: boolean;
-  /** Limites operacionais de contrato do firmante (ex.: goat 4 mini / 40 micro). */
+  /** Limites operacionais de contrato do firmante (ex.: goat 4 mini / 40 micro;
+   *  firmantes CFD/forex publicam maxLots em lotes padrão). notes = proveniência.
+   *  Semântica: maxLots: null = fonte oficial afirma NÃO haver teto; campo ausente = não publicado. */
   positionLimits?: {
     maxMiniLots?: number | null;
     maxMicroLots?: number | null;
+    maxLots?: number | null;
+    notes?: string;
   };
   /**
    * Curated holistic arbitragem-compatibility label (contract hedging permission,
