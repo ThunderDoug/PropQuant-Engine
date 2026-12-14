@@ -1,4 +1,4 @@
-import { ArbitrageOutputs } from '../../types/quant';
+import { ArbitrageOutputs, ContractualValidationResult } from '../../types/quant';
 import { formatUsd } from '../../utils/quantEngine';
 
 /**
@@ -54,6 +54,37 @@ export function buildArbitrageScenarioDisplay(
       firstPayoutNetIsNegative: outputs.scenarioB.firstPayoutNet < 0,
       subsequentPayoutNet: formatUsd(outputs.scenarioB.subsequentPayoutNet, true),
       breakEvenProfitNeeded: formatUsd(outputs.scenarioB.breakEvenProfitNeeded),
+    },
+  };
+}
+
+export interface ArbitrageContractNotices {
+  /** Banner de campos críticos ausentes (condição: contrato incompleto). */
+  missing: { show: boolean; message: string };
+  /** Banner de insumos não verificados (condição: warnings > 0). */
+  unverified: { show: boolean; message: string };
+}
+
+/** Flags de contrato → os dois banners do topo do ArbitrageModule. */
+export function buildArbitrageContractNotices(
+  validation?: ContractualValidationResult | null
+): ArbitrageContractNotices {
+  const missingFields = validation?.missingCriticalFields ?? [];
+  const warnings = validation?.unverifiedWarnings ?? [];
+  const missingShow = Boolean(validation) && !validation!.isCompleteForSimulation;
+  const unverifiedShow = warnings.length > 0;
+  return {
+    missing: {
+      show: missingShow,
+      message: missingShow
+        ? `${missingFields.join(' · ')}. Revise os valores manualmente ou cadastre premissas em Mesas & Histórico.`
+        : '',
+    },
+    unverified: {
+      show: unverifiedShow,
+      message: unverifiedShow
+        ? `${warnings.join(' · ')}. Os resultados são estimativas — confirme as regras no site do firmante antes de operar.`
+        : '',
     },
   };
 }

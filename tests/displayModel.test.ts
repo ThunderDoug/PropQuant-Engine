@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { buildArbitrageScenarioDisplay } from '../src/components/arbitrage/displayModel.ts';
+import {
+  buildArbitrageContractNotices,
+  buildArbitrageScenarioDisplay,
+} from '../src/components/arbitrage/displayModel.ts';
 import {
   buildContractWarningDisplay,
   buildMonteCarloKpiDisplay,
@@ -9,7 +12,11 @@ import { DEFAULT_PROP_FIRMS_2026 } from '../src/data/propFirms2026.ts';
 import {
   ArbitrageInputs,
 } from '../src/types/quant.ts';
-import { validateFirmContract } from '../src/utils/contractual.ts';
+import {
+  buildFirmPreset,
+  makeDailyLossRule,
+  validateFirmContract,
+} from '../src/utils/contractual.ts';
 import {
   calculateArbitrage,
   formatUsd,
@@ -133,5 +140,43 @@ describe('B-07 · Arbitrage displayModel (puro)', () => {
       d.scenarioB.firstPayoutNet,
       formatUsd(outputs.scenarioB.firstPayoutNet, true)
     );
+  });
+});
+
+describe('B-07 · Arbitrage notices (flags de contrato → banners)', () => {
+  it('validação ausente/incompleta/verificável vira o banner correto', () => {
+    // Sem validação → nenhum banner (não há JSX fantasma).
+    const none = buildArbitrageContractNotices(null);
+    assert.equal(none.missing.show, false);
+    assert.equal(none.missing.message, '');
+    assert.equal(none.unverified.show, false);
+    assert.equal(none.unverified.message, '');
+
+    // Contrato incompleto (buffer ausente, fail-closed) → banner vermelho/âmbar.
+    const base = DEFAULT_PROP_FIRMS_2026.find((f) => f.id === 'lucid-50k-flex');
+    assert.ok(base);
+    const incomplete = buildFirmPreset({
+      ...base,
+      evaluationRules: {
+        ...base.evaluationRules,
+        dailyLossLimit: makeDailyLossRule(null, 'unknown', 'missing'),
+      },
+    });
+    const missing = buildArbitrageContractNotices(validateFirmContract(incomplete));
+    assert.equal(missing.missing.show, true);
+    assert.ok(missing.missing.message.includes('Daily Loss na Avaliação'));
+    assert.ok(missing.missing.message.includes('Revise os valores manualmente'));
+
+    // Contrato completo mas com warnings (fxify, B-04) → banner de estimativas.
+    const fxify = DEFAULT_PROP_FIRMS_2026.find((f) => f.id === 'fxify-futures-expert-50k');
+    assert.ok(fxify);
+    const unverified = buildArbitrageContractNotices(validateFirmContract(fxify));
+    assert.equal(unverified.unverified.show, true);
+    assert.ok(
+      unverified.unverified.message.endsWith(
+        'confirme as regras no site do firmante antes de operar.'
+      )
+    );
+    assert.equal(unverified.missing.show, false, 'fxify não tem campos críticos ausentes');
   });
 });

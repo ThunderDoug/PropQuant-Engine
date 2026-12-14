@@ -11,7 +11,7 @@ import {
   formatFactor,
   formatUsd,
 } from '../utils/quantEngine';
-import { buildArbitrageScenarioDisplay } from './arbitrage/displayModel';
+import { buildArbitrageContractNotices, buildArbitrageScenarioDisplay } from './arbitrage/displayModel';
 
 interface ArbitrageModuleProps {
   inputs: ArbitrageInputs;
@@ -37,6 +37,7 @@ export function ArbitrageModule({
   const f = outputs.isValid ? outputs.hedgeFactor : 1;
   const isFeeOnly = (inputs.hedgeFactorMode ?? 'include_dd') === 'fee_only';
   const scenario = buildArbitrageScenarioDisplay(outputs, isFeeOnly);
+  const contractNotices = buildArbitrageContractNotices(contractValidation);
   const xMin = -dd;
   const xMax = target;
 
@@ -97,7 +98,7 @@ export function ArbitrageModule({
         </div>
       )}
 
-      {contractValidation && !contractValidation.isCompleteForSimulation && (
+      {contractNotices.missing.show && (
         <div
           role="alert"
           className="flex items-start gap-2.5 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs text-amber-800 dark:text-amber-200"
@@ -105,12 +106,12 @@ export function ArbitrageModule({
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
           <div>
             <span className="font-semibold">Contrato com campos críticos ausentes:</span>{' '}
-            {contractValidation.missingCriticalFields.join(' · ')}. Revise os valores manualmente ou cadastre premissas em Mesas &amp; Histórico.
+            {contractNotices.missing.message}
           </div>
         </div>
       )}
 
-      {contractValidation && contractValidation.unverifiedWarnings.length > 0 && (
+      {contractNotices.unverified.show && (
         <div
           role="status"
           className="flex items-start gap-2.5 rounded-xl border border-dashed border-amber-500/50 bg-amber-500/5 px-4 py-3 text-xs text-amber-800 dark:text-amber-200"
@@ -118,7 +119,7 @@ export function ArbitrageModule({
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
           <div>
             <span className="font-semibold">Insumos não verificados oficialmente:</span>{' '}
-            {contractValidation.unverifiedWarnings.join(' · ')}. Os resultados são estimativas — confirme as regras no site do firmante antes de operar.
+            {contractNotices.unverified.message}
           </div>
         </div>
       )}
