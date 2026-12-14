@@ -63,6 +63,15 @@ export interface DailyLossRule {
   methodology: DailyLossMethodology;
   resetTime: string;
   timezone: string;
+  /** 'hard' (default): estourar o daily loss reprova a conta. 'soft': a conta
+   *  sobrevive ao breach (pausa/sessão) e só reprova ao atingir maxOccurrences
+   *  dentro da janela windowDays (ex.: goat 3 em 30 dias); sem maxOccurrences,
+   *  nunca reprova por daily loss (ex.: blue-guardian). */
+  breachMode?: 'hard' | 'soft';
+  softBreach?: {
+    maxOccurrences?: number | null;
+    windowDays?: number | null;
+  };
 }
 
 export interface DrawdownRule {
@@ -104,6 +113,9 @@ export interface FundedAccountRules {
   payoutCycleDays: ContractualValue<number>;
   profitSplitPct: ContractualValue<number>;
   refundOnFirstPayout: ContractualValue<boolean>;
+  /** Reembolso da taxa na N-esima retirada (ex.: onefunded = 3). Ausente/invalido
+   *  cai no comportamento do refundOnFirstPayout. */
+  refundOnPayoutNumber?: ContractualValue<number>;
 }
 
 export interface PropFirmPreset {
@@ -135,6 +147,11 @@ export interface PropFirmPreset {
   evaluationFeeUsd: number;
   activationFeeUsd: number;
   refundOnFirstPayout: boolean;
+  /** Limites operacionais de contrato do firmante (ex.: goat 4 mini / 40 micro). */
+  positionLimits?: {
+    maxMiniLots?: number | null;
+    maxMicroLots?: number | null;
+  };
   /**
    * Curated holistic arbitragem-compatibility label (contract hedging permission,
    * drawdown methodology, consistency constraints and fee/DD ratio together).
@@ -178,6 +195,12 @@ export interface ArbitrageInputs {
   payoutGrossProfitUsd: number;
   profitSplitPct: number;
   refundOnFirstPayout: boolean;
+  /** Custo mensal da assinatura de avaliacao (planos por assinatura, ex.: elite $207/30d). */
+  monthlySubscriptionUsd?: number;
+  /** Ciclos de cobranca de 30 dias ate passar (default 1 = taxa unica). */
+  evaluationCycles?: number;
+  /** Reembolso na N-esima retirada; sobrescreve o refundOnFirstPayout quando presente. */
+  refundOnPayoutNumber?: number | null;
 }
 
 export interface ArbitrageOutputs {
@@ -193,6 +216,8 @@ export interface ArbitrageOutputs {
   scenarioB: {
     accumulatedHedgeLoss: number;
     evaluationFeePaid: number;
+    /** Custos de assinatura ja incorridos (ciclos alem do 1º; nao reembolsaveis). */
+    subscriptionFeePaid?: number;
     activationFeePaid: number;
     grossPayout: number;
     feeRefund: number;
@@ -282,6 +307,8 @@ export interface SavedSimulation {
   requiredEquityUsd: number;
   realDepositUsd: number;
   bonusPct: number;
+  /** Quantidade de insumos 'unverified' do contrato no momento de salvar. */
+  unverifiedWarningCount?: number;
 }
 
 export type ConsultIntent = 'A' | 'B' | 'C' | 'D' | 'E' | 'CUSTOM';
@@ -385,7 +412,14 @@ export interface DailySimulationStep {
   payoutExecutedUsd?: number;
   payoutNumber?: number;
   violationReason?: string;
+  /** Daily loss soft breach (conta sobreviveu ao estouro do limite no dia). */
+  softDailyBreach?: boolean;
   note?: string;
+}
+
+export interface SoftBreachEvent {
+  dayIndex: number;
+  phase: JourneyPhase;
 }
 
 export interface DailySimulationSummary {
@@ -410,6 +444,8 @@ export interface DailySimulationSummary {
   finalNetOutcomeUsd: number;
   payoutEligibility: PayoutEligibilityResult | null;
   contractValidation: ContractualValidationResult;
+  /** Estouros de daily loss em modo soft (conta sobreviveu). */
+  softBreachEvents?: SoftBreachEvent[];
   failureReason?: string;
 }
 

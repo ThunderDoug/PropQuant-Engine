@@ -850,6 +850,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
     name: 'Goat Funded Futures',
     model: 'Daily Payouts 50K (Nov/2026)',
     category: 'Futuros',
+    positionLimits: { maxMiniLots: 4, maxMicroLots: 40 },
     evaluationType: '1-Step',
     accountSize: 50000,
     effectiveDate: EFF_2026,
@@ -864,7 +865,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
     evaluationRules: {
       phase1TargetUsd: makeVerified(3000, EFF_2026),
       phase2TargetUsd: makeVerified(0, EFF_2026),
-      dailyLossLimit: makeDailyLossRule(1000, 'balance_based', 'unverified', '17:00', 'America/New_York', EFF_2026, '2% ($1.000) — FAQ oficial; opcional no checkout pós 18/Nov/2026'),
+      dailyLossLimit: makeDailyLossRule(1000, 'balance_based', 'unverified', '17:00', 'America/New_York', EFF_2026, '2% ($1.000) — FAQ oficial; opcional no checkout pós 18/Nov/2026', { mode: 'soft', maxOccurrences: 3, windowDays: 30 }),
       maxDrawdown: makeDrawdownRule(2000, 'trailing_eod', 'balance', null, 'unverified', EFF_2026, 'EOD trailing confirmado (FAQ oficial)'),
       minTradingDays: makeVerified(1, EFF_2026),
       maxTradingDays: makeVerified(null, EFF_2026),
@@ -874,7 +875,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       weekendHoldingRestricted: null,
     },
     fundedRules: {
-      dailyLossLimit: makeDailyLossRule(1000, 'balance_based', 'unverified', '17:00', 'America/New_York', EFF_2026, '2% ($1.000) — FAQ oficial (soft: 3 ocorrências em 30 dias fecham a conta)'),
+      dailyLossLimit: makeDailyLossRule(1000, 'balance_based', 'unverified', '17:00', 'America/New_York', EFF_2026, '2% ($1.000) — FAQ oficial (soft: 3 ocorrências em 30 dias fecham a conta)', { mode: 'soft', maxOccurrences: 3, windowDays: 30 }),
       maxDrawdown: makeDrawdownRule(2000, 'trailing_intraday_locked', 'balance', 100, 'unverified', EFF_2026, 'FAQ oficial: intraday na funded, trava em inicial + $100'),
       consistency: makeConsistencyRule(null, 'none', 'verified'),
       profitBufferUsd: makeUnverified(2100, EFF_2026, 'Buffer $2.100 (FAQ oficial)'),
@@ -1514,6 +1515,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       payoutCycleDays: makeVerified(14, EFF_2026),
       profitSplitPct: makeVerified(90, EFF_2026),
       refundOnFirstPayout: makeVerified(false, EFF_2026),
+      refundOnPayoutNumber: makeVerified(3, EFF_2026, 'Reembolso da taxa com o 3º saque (regras oficiais)'),
     },
     viability: 'Moderada',
     rulesSummary:
@@ -1538,7 +1540,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       evaluationFee: makeUnverified(207, EFF_2026, '1-Step 50K: $207 a cada 30 dias (site oficial Nov/2026) — assinatura até passar; reset $47; ativação $177 à parte'),
       activationFee: makeVerified(177, EFF_2026, 'Taxa de ativação confirmada'),
       resetFee: makeVerified(75, EFF_2026),
-      monthlySubscription: makeMissing('Mensalidade avaliação N/C', EFF_2026),
+      monthlySubscription: makeUnverified(207, EFF_2026, 'Renova a cada 30 dias até passar (site oficial Nov/2026)'),
     },
     evaluationRules: {
       phase1TargetUsd: makeVerified(3000, EFF_2026),
@@ -1595,7 +1597,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
     evaluationRules: {
       phase1TargetUsd: makeVerified(3000, EFF_2026),
       phase2TargetUsd: makeVerified(0, EFF_2026),
-      dailyLossLimit: makeDailyLossRule(1000, 'balance_based', 'unverified', '17:00', 'America/New_York', EFF_2026, 'Standard 50K: $1.000 soft (pausa até 17:00 NY) — FAQ/reviews Set-Out/2026'),
+      dailyLossLimit: makeDailyLossRule(1000, 'balance_based', 'unverified', '17:00', 'America/New_York', EFF_2026, 'Standard 50K: $1.000 soft (pausa até 17:00 NY) — FAQ/reviews Set-Out/2026', { mode: 'soft' }),
       maxDrawdown: makeDrawdownRule(2000, 'trailing_eod', 'balance', null, 'unverified', EFF_2026, 'EOD trailing $2.000 confirmado (FAQ oficial); relatório tinha campos conflitantes'),
       minTradingDays: makeVerified(0, EFF_2026),
       maxTradingDays: makeVerified(null, EFF_2026),
@@ -1605,7 +1607,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       weekendHoldingRestricted: null,
     },
     fundedRules: {
-      dailyLossLimit: makeDailyLossRule(1000, 'balance_based', 'unverified', '17:00', 'America/New_York', EFF_2026, 'Standard 50K funded: $1.000 soft — FAQ/reviews Set-Out/2026'),
+      dailyLossLimit: makeDailyLossRule(1000, 'balance_based', 'unverified', '17:00', 'America/New_York', EFF_2026, 'Standard 50K funded: $1.000 soft — FAQ/reviews Set-Out/2026', { mode: 'soft' }),
       maxDrawdown: makeDrawdownRule(2000, 'trailing_eod_locked', 'balance', 100, 'unverified', EFF_2026, 'Trava em inicial + $100 após 1º payout / ao atingir o lock (FAQ oficial)'),
       consistency: makeConsistencyRule(40, 'best_day_over_net_profit', 'unverified', EFF_2026, 'Standard funded: best day ≤ 40% do lucro no ciclo (FAQ oficial)'),
       profitBufferUsd: makeUnverified(2100, EFF_2026, 'Buffer $2.100 (saldo mínimo $52.100 para sacar) — FAQ oficial'),

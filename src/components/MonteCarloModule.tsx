@@ -199,6 +199,18 @@ export function MonteCarloModule({
 
   return (
     <div className="space-y-8">
+      {contractValidation.unverifiedWarnings.length > 0 && (
+        <div
+          role="status"
+          className="flex items-start gap-2.5 rounded-xl border border-dashed border-amber-500/50 bg-amber-500/5 px-4 py-3 text-xs text-amber-800 dark:text-amber-200"
+        >
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+          <div>
+            <span className="font-semibold">Insumos não verificados oficialmente:</span>{' '}
+            {contractValidation.unverifiedWarnings.join(' · ')}. Os resultados são estimativas — confirme as regras no site do firmante.
+          </div>
+        </div>
+      )}
       {/* Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>

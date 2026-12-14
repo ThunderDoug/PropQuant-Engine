@@ -316,6 +316,8 @@ export default function App() {
       totalTargetUsd: totalTarget,
       profitSplitPct: firm.profitSplitPct,
       refundOnFirstPayout: firm.refundOnFirstPayout,
+      monthlySubscriptionUsd: firm.pricing.monthlySubscription.value ?? 0,
+      refundOnPayoutNumber: firm.fundedRules.refundOnPayoutNumber?.value ?? null,
     };
     setArbitrageInputs(nextArb);
     setCapitalBonusInputs((prev) => ({
@@ -392,6 +394,7 @@ export default function App() {
       firmName: activeFirm.name,
       firmModel: activeFirm.model,
       contractVersion: activeFirm.contractVersion,
+      unverifiedWarningCount: contractValidation?.unverifiedWarnings.length ?? 0,
       arbitrageInputs: { ...arbitrageInputs },
       hedgeFactor: arbitrageOutputs.hedgeFactor,
       scenarioANet: arbitrageOutputs.scenarioA.netResult,

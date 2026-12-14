@@ -303,6 +303,35 @@ export function DailySimulationModule({
         </div>
       )}
 
+      {/* Aviso de insumos não verificados (simulação permitida, resultados estimados) */}
+      {summary.contractValidation.unverifiedWarnings.length > 0 && (
+        <div
+          role="status"
+          className="rounded-xl border border-dashed border-amber-500/50 bg-amber-500/5 px-5 py-3 text-xs text-amber-800 dark:text-amber-200 flex items-start gap-2.5"
+        >
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+          <div>
+            <span className="font-semibold">Insumos não verificados oficialmente:</span>{' '}
+            {summary.contractValidation.unverifiedWarnings.join(' · ')}. Os resultados são estimativas — confirme as regras no site do firmante.
+          </div>
+        </div>
+      )}
+
+      {/* Soft daily-loss breaches (conta sobreviveu aos estouros) */}
+      {(summary.softBreachEvents?.length ?? 0) > 0 && (
+        <div
+          role="status"
+          className="rounded-xl border border-sky-500/40 bg-sky-500/10 px-5 py-3 text-xs text-sky-800 dark:text-sky-200 flex items-start gap-2.5"
+        >
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+          <div>
+            <span className="font-semibold">Daily loss soft breach:</span>{' '}
+            {summary.softBreachEvents!.length} estouro(s) do limite diário sem encerrar a conta
+            (dias {summary.softBreachEvents!.map((event) => event.dayIndex).join(', ')}).
+          </div>
+        </div>
+      )}
+
       {/* Status Alert Banners */}
       {summary.status === 'Reprovado (Stop)' && (
         <div

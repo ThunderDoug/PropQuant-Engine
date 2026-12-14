@@ -94,3 +94,14 @@ describe('Contractual Architecture & Dataset Integrity', () => {
     assert.equal(migrated.fundedRules.maxPayoutUsd.status, 'missing');
   });
 });
+
+describe('Unverified-input surfacing', () => {
+  it('allows simulation while listing unverified warnings (goat)', () => {
+    const goat = DEFAULT_PROP_FIRMS_2026.find((f) => f.id === 'goat-funded-futures-daily-50k');
+    assert.ok(goat);
+    const validation = validateFirmContract(goat);
+    assert.equal(validation.isCompleteForSimulation, true);
+    assert.ok(validation.unverifiedWarnings.length > 0);
+    assert.ok(validation.unverifiedWarnings.some((w) => w.includes('Taxa de Avaliação')));
+  });
+});
