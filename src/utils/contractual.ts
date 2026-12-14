@@ -141,8 +141,14 @@ export function makeDailyLossRule(
   resetTime = '17:00',
   timezone = 'America/New_York',
   effectiveDate = '2026-11-01',
-  missingReason?: string
+  missingReason?: string,
+  breach?: {
+    mode: 'hard' | 'soft';
+    maxOccurrences?: number | null;
+    windowDays?: number | null;
+  }
 ): DailyLossRule {
+  const breachMode = breach?.mode ?? 'hard';
   return {
     amountUsd: {
       value: methodology === 'none' ? null : amountUsd,
@@ -155,6 +161,15 @@ export function makeDailyLossRule(
     methodology,
     resetTime,
     timezone,
+    breachMode,
+    ...(breachMode === 'soft'
+      ? {
+          softBreach: {
+            maxOccurrences: breach?.maxOccurrences ?? null,
+            windowDays: breach?.windowDays ?? null,
+          },
+        }
+      : {}),
   };
 }
 
@@ -223,6 +238,10 @@ export interface FirmSeedSpec {
   rulesSummary: string;
   operationalAlert?: string;
   isCustom?: boolean;
+  positionLimits?: {
+    maxMiniLots?: number | null;
+    maxMicroLots?: number | null;
+  };
 }
 
 export function buildFirmPreset(spec: FirmSeedSpec): PropFirmPreset {
@@ -280,6 +299,7 @@ export function buildFirmPreset(spec: FirmSeedSpec): PropFirmPreset {
     evaluationFeeUsd: evalFeeVal,
     activationFeeUsd: actFeeVal,
     refundOnFirstPayout: refundVal,
+    positionLimits: spec.positionLimits,
     viability: spec.viability,
     rulesSummary: spec.rulesSummary,
     operationalAlert: spec.operationalAlert,

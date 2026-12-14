@@ -951,3 +951,169 @@ describe('Quant Engine — Fail-Closed Contract Guards & Cross-Engine Regression
   });
 });
 
+
+describe('Soft daily-loss breaches (goat / blue-guardian semantics)', () => {
+  const baseArb: ArbitrageInputs = {
+    hedgeFactorMode: 'include_dd',
+    drawdownUsd: 5000,
+    evaluationFeeUsd: 100,
+    activationFeeUsd: 0,
+    additionalProfitUsd: 150,
+    totalTargetUsd: 3000,
+    payoutGrossProfitUsd: 4000,
+    profitSplitPct: 90,
+    refundOnFirstPayout: false,
+  };
+
+  function makeSoftFirm(
+    breach?: { mode: 'hard' | 'soft'; maxOccurrences?: number | null; windowDays?: number | null }
+  ): PropFirmPreset {
+    const base = DEFAULT_PROP_FIRMS_2026.find((f) => f.id === 'lucid-50k-flex');
+    assert.ok(base);
+    const daily = makeDailyLossRule(
+      1000,
+      'balance_based',
+      'verified',
+      '17:00',
+      'America/New_York',
+      '2026-11-01',
+      undefined,
+      breach
+    );
+    const dd = makeDrawdownRule(10000, 'static', 'equity', null, 'verified');
+    return {
+      ...base,
+      evaluationRules: { ...base.evaluationRules, dailyLossLimit: daily, maxDrawdown: dd },
+      fundedRules: { ...base.fundedRules, dailyLossLimit: daily, maxDrawdown: dd },
+    };
+  }
+
+  const hedge = calculateArbitrage(baseArb).hedgeFactor;
+  const run = (entries: DailyTradeEntry[], firm: PropFirmPreset) =>
+    runDailySimulation(entries, firm, baseArb, hedge, true, undefined, true);
+
+  it('blue-guardian style (unlimited soft): daily loss hit never kills the account', () => {
+    const firm = makeSoftFirm({ mode: 'soft' });
+    const sim = run(
+      [
+        { id: 'd1', mesaPnlUsd: -1100, intradayPeakOffsetUsd: 0 },
+        { id: 'd2', mesaPnlUsd: 50, intradayPeakOffsetUsd: 0 },
+      ],
+      firm
+    );
+    assert.notEqual(sim.status, 'Reprovado (Stop)');
+    assert.notEqual(sim.lifecycleState, 'account_breached');
+    assert.equal(sim.softBreachEvents?.length, 1);
+    assert.equal(sim.steps[0].softDailyBreach, true);
+    assert.equal(sim.steps[1].softDailyBreach, false);
+    assert.equal(sim.failureReason, undefined);
+  });
+
+  it('goat style (3x in 30 days): third soft breach terminates the account', () => {
+    const firm = makeSoftFirm({ mode: 'soft', maxOccurrences: 3, windowDays: 30 });
+    const sim = run(
+      [
+        { id: 'd1', mesaPnlUsd: -1100, intradayPeakOffsetUsd: 0 },
+        { id: 'd2', mesaPnlUsd: 50, intradayPeakOffsetUsd: 0 },
+        { id: 'd3', mesaPnlUsd: -1100, intradayPeakOffsetUsd: 0 },
+        { id: 'd4', mesaPnlUsd: 50, intradayPeakOffsetUsd: 0 },
+        { id: 'd5', mesaPnlUsd: -1100, intradayPeakOffsetUsd: 0 },
+      ],
+      firm
+    );
+    assert.equal(sim.status, 'Reprovado (Stop)');
+    assert.match(sim.failureReason ?? '', /soft breach 3x em 30 dias/);
+    assert.equal(sim.softBreachEvents?.length, 3);
+    assert.equal(sim.steps[0].softDailyBreach, true);
+    assert.equal(sim.steps[4].softDailyBreach, true);
+  });
+
+  it('goat style window: occurrences older than windowDays stop counting', () => {
+    const firm = makeSoftFirm({ mode: 'soft', maxOccurrences: 3, windowDays: 5 });
+    const filler = (id: string): DailyTradeEntry => ({ id, mesaPnlUsd: 0, intradayPeakOffsetUsd: 0 });
+    const sim = run(
+      [
+        { id: 'b1', mesaPnlUsd: -1100, intradayPeakOffsetUsd: 0 },
+        ...['f1', 'f2', 'f3', 'f4', 'f5', 'f6'].map(filler),
+        { id: 'b2', mesaPnlUsd: -1100, intradayPeakOffsetUsd: 0 },
+        ...['f7', 'f8', 'f9', 'f10', 'f11', 'f12'].map(filler),
+        { id: 'b3', mesaPnlUsd: -1100, intradayPeakOffsetUsd: 0 },
+      ],
+      firm
+    );
+    // Com janela de 5 dias, b1 (dia 1) e b2 (dia 8) expiram antes de b3 (dia 15):
+    // só 1 ocorrência na janela (< 3) → a conta sobrevive.
+    assert.notEqual(sim.status, 'Reprovado (Stop)');
+    assert.equal(sim.softBreachEvents?.length, 3);
+  });
+
+  it('hard breach (default) still stops the account on the first daily-loss hit', () => {
+    const firm = makeSoftFirm();
+    const sim = run([{ id: 'd1', mesaPnlUsd: -1100, intradayPeakOffsetUsd: 0 }], firm);
+    assert.equal(sim.status, 'Reprovado (Stop)');
+    assert.match(sim.failureReason ?? '', /Perda diária excedeu/);
+    assert.equal(sim.softBreachEvents?.length, 0);
+  });
+});
+
+describe('Subscription billing cycles & Nth-payout fee refund', () => {
+  const base: ArbitrageInputs = {
+    hedgeFactorMode: 'include_dd',
+    drawdownUsd: 2000,
+    evaluationFeeUsd: 207,
+    activationFeeUsd: 0,
+    additionalProfitUsd: 150,
+    totalTargetUsd: 3000,
+    payoutGrossProfitUsd: 4000,
+    profitSplitPct: 90,
+    refundOnFirstPayout: false,
+  };
+
+  it('extra 30-day billing cycles increase cost, hedge factor and break-even', () => {
+    const one = calculateArbitrage({ ...base, monthlySubscriptionUsd: 207, evaluationCycles: 1 });
+    const three = calculateArbitrage({ ...base, monthlySubscriptionUsd: 207, evaluationCycles: 3 });
+    assert.equal(one.scenarioB.subscriptionFeePaid, 0);
+    assert.equal(three.scenarioB.subscriptionFeePaid, 414);
+    assert.ok(three.hedgeFactor > one.hedgeFactor);
+    assert.ok(three.scenarioB.breakEvenProfitNeeded > one.scenarioB.breakEvenProfitNeeded);
+
+    // Reembolso (quando aplicável) devolve só a taxa base, nunca a assinatura.
+    const refunded = calculateArbitrage({
+      ...base,
+      monthlySubscriptionUsd: 207,
+      evaluationCycles: 3,
+      refundOnFirstPayout: true,
+    });
+    assert.equal(refunded.scenarioB.feeRefund, 207);
+    assert.equal(refunded.scenarioB.firstPayoutNet, three.scenarioB.firstPayoutNet + 207);
+  });
+
+  it('refundOnPayoutNumber controls which payout refunds the fee (onefunded = 3)', () => {
+    const first = calculateArbitrage({ ...base, refundOnPayoutNumber: 1 });
+    const third = calculateArbitrage({ ...base, refundOnPayoutNumber: 3 });
+    assert.equal(first.scenarioB.feeRefund, 207);
+    assert.equal(third.scenarioB.feeRefund, 0);
+
+    // Retrocompatibilidade do booleano refundOnFirstPayout.
+    const legacyTrue = calculateArbitrage({ ...base, refundOnFirstPayout: true });
+    const legacyFalse = calculateArbitrage({ ...base, refundOnFirstPayout: false });
+    assert.equal(legacyTrue.scenarioB.feeRefund, 207);
+    assert.equal(legacyFalse.scenarioB.feeRefund, 0);
+  });
+
+  it('daily simulation charges subscription cycles in cumulative fees', () => {
+    const firm = DEFAULT_PROP_FIRMS_2026.find((f) => f.id === 'lucid-50k-flex');
+    assert.ok(firm);
+    const sim = runDailySimulation(
+      [{ id: 'd1', mesaPnlUsd: 150, intradayPeakOffsetUsd: 0 }],
+      firm,
+      { ...base, evaluationFeeUsd: 100, monthlySubscriptionUsd: 50, evaluationCycles: 3 },
+      calculateArbitrage({ ...base, evaluationFeeUsd: 100 }).hedgeFactor,
+      true,
+      undefined,
+      true
+    );
+    // 100 (1ª taxa) + 50 × 2 ciclos extras = 200
+    assert.equal(sim.feesPaidTotalUsd, 200);
+  });
+});

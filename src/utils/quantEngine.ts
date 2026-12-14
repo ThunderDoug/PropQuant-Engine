@@ -26,6 +26,7 @@ import type {
   PropFirmPreset,
   RandomSizingMode,
   SavedSimulation,
+  SoftBreachEvent,
   StepPreviewOutputs,
   TradeSizingInputs,
   TradeSizingOutputs,
@@ -139,6 +140,9 @@ export function calculateArbitrage(inputs: ArbitrageInputs): ArbitrageOutputs {
     payoutGrossProfitUsd,
     profitSplitPct,
     refundOnFirstPayout,
+    monthlySubscriptionUsd = 0,
+    evaluationCycles = 1,
+    refundOnPayoutNumber,
   } = inputs;
 
   const emptyResult = (validationError: string): ArbitrageOutputs => ({
@@ -149,6 +153,7 @@ export function calculateArbitrage(inputs: ArbitrageInputs): ArbitrageOutputs {
     scenarioB: {
       accumulatedHedgeLoss: 0,
       evaluationFeePaid: 0,
+      subscriptionFeePaid: 0,
       activationFeePaid: 0,
       grossPayout: 0,
       feeRefund: 0,
@@ -164,6 +169,7 @@ export function calculateArbitrage(inputs: ArbitrageInputs): ArbitrageOutputs {
 
   if (
     !isFiniteNonNegative(evaluationFeeUsd) ||
+    !isFiniteNonNegative(monthlySubscriptionUsd) ||
     !isFiniteNonNegative(activationFeeUsd) ||
     !isFiniteNonNegative(additionalProfitUsd) ||
     !isFiniteNonNegative(totalTargetUsd) ||
@@ -177,17 +183,25 @@ export function calculateArbitrage(inputs: ArbitrageInputs): ArbitrageOutputs {
     );
   }
 
+  // Planos por assinatura: a taxa inicial cobre o 1º ciclo de 30 dias; ciclos
+  // adicionais sao cobrados ate passar (ex.: elite $207/30d). Ciclo extra nunca
+  // e reembolsavel — so a taxa base entra no feeRefund.
+  const billingCycles =
+    Number.isFinite(evaluationCycles) && evaluationCycles >= 1 ? Math.floor(evaluationCycles) : 1;
+  const subscriptionFeePaid = roundCurrency(monthlySubscriptionUsd * (billingCycles - 1));
+  const totalEvaluationCost = roundCurrency(evaluationFeeUsd + subscriptionFeePaid);
+
   // Modo 'include_dd': F = (DD + T_eval + L_adic) / DD
   // Modo 'fee_only': F = (T_eval + L_adic) / DD (DD da mesa é virtual; desembolso real na avaliação é apenas T_eval)
   const isFeeOnly = hedgeFactorMode === 'fee_only';
   const rawHedgeFactor = isFeeOnly
-    ? (evaluationFeeUsd + additionalProfitUsd) / drawdownUsd
-    : (drawdownUsd + evaluationFeeUsd + additionalProfitUsd) / drawdownUsd;
+    ? (totalEvaluationCost + additionalProfitUsd) / drawdownUsd
+    : (drawdownUsd + totalEvaluationCost + additionalProfitUsd) / drawdownUsd;
   const hedgeFactor = roundTo(rawHedgeFactor, 8);
 
   // Cenário A — Reprovação na Avaliação (Stop atingido antes de ativar Funded, sem taxa de ativação)
   const propFirmLoss = isFeeOnly ? 0 : roundCurrency(-drawdownUsd);
-  const feeCost = roundCurrency(-evaluationFeeUsd);
+  const feeCost = roundCurrency(-totalEvaluationCost);
   const brokerGain = roundCurrency(drawdownUsd * hedgeFactor);
   const scenarioANet = roundCurrency(propFirmLoss + feeCost + brokerGain);
 
@@ -197,14 +211,19 @@ export function calculateArbitrage(inputs: ArbitrageInputs): ArbitrageOutputs {
   const evaluationFeePaid = roundCurrency(evaluationFeeUsd);
   const activationFeePaid = roundCurrency(activationFeeUsd);
   const grossPayout = roundCurrency(payoutGrossProfitUsd * splitRatio);
-  const feeRefund = refundOnFirstPayout ? evaluationFeePaid : 0;
+  const refundAtPayout = refundOnPayoutNumber ?? (refundOnFirstPayout ? 1 : null);
+  const feeRefund = refundAtPayout === 1 ? evaluationFeePaid : 0;
   const firstPayoutNet = roundCurrency(
-    grossPayout + feeRefund - evaluationFeePaid - activationFeePaid - accumulatedHedgeLoss
+    grossPayout + feeRefund - evaluationFeePaid - subscriptionFeePaid - activationFeePaid - accumulatedHedgeLoss
   );
   const subsequentPayoutNet = roundCurrency(payoutGrossProfitUsd * splitRatio);
 
   const breakEvenProfitNeeded = roundCurrency(
-    Math.max(0, (accumulatedHedgeLoss + evaluationFeePaid + activationFeePaid - feeRefund) / splitRatio)
+    Math.max(
+      0,
+      (accumulatedHedgeLoss + evaluationFeePaid + subscriptionFeePaid + activationFeePaid - feeRefund) /
+        splitRatio
+    )
   );
 
   return {
@@ -219,6 +238,7 @@ export function calculateArbitrage(inputs: ArbitrageInputs): ArbitrageOutputs {
     scenarioB: {
       accumulatedHedgeLoss,
       evaluationFeePaid,
+      subscriptionFeePaid,
       activationFeePaid,
       grossPayout,
       feeRefund,
@@ -438,6 +458,7 @@ export function exportSimulationsToCsv(simulations: SavedSimulation[]): string {
     'Equidade_Necessaria_USD',
     'Deposito_Real_USD',
     'Bonus_Pct',
+    'Insumos_Nao_Verificados',
   ];
 
   const rows = simulations.map((sim) => [
@@ -460,6 +481,7 @@ export function exportSimulationsToCsv(simulations: SavedSimulation[]): string {
     sanitizeCsvCell(sim.requiredEquityUsd.toFixed(2)),
     sanitizeCsvCell(sim.realDepositUsd.toFixed(2)),
     sanitizeCsvCell(sim.bonusPct.toFixed(0)),
+    sanitizeCsvCell(String(sim.unverifiedWarningCount ?? 0)),
   ]);
 
   return [headers.map((h) => sanitizeCsvCell(h)).join(','), ...rows.map((r) => r.join(','))].join('\n');
@@ -885,7 +907,20 @@ export function runDailySimulation(
   let phasePositiveDays: number[] = [];
   let fundedPhaseSteps: Array<{ netMesaPnlUsd: number }> = [];
   let brokerCumulativePnl = 0;
-  let feesPaidCumulativeUsd = roundCurrency(evalFeeUsd + (isInstant ? activationFeeUsd : 0));
+  const refundAtPayoutNumber =
+    firm.fundedRules.refundOnPayoutNumber?.value ?? (arbitrageInputs.refundOnFirstPayout ? 1 : null);
+  const subscriptionCycles =
+    Number.isFinite(arbitrageInputs.evaluationCycles ?? 1) && (arbitrageInputs.evaluationCycles ?? 1) >= 1
+      ? Math.floor(arbitrageInputs.evaluationCycles ?? 1)
+      : 1;
+  const subscriptionFeeUsd = roundCurrency(
+    (isFiniteNonNegative(arbitrageInputs.monthlySubscriptionUsd ?? 0)
+      ? arbitrageInputs.monthlySubscriptionUsd ?? 0
+      : 0) * (subscriptionCycles - 1)
+  );
+  let feesPaidCumulativeUsd = roundCurrency(
+    evalFeeUsd + subscriptionFeeUsd + (isInstant ? activationFeeUsd : 0)
+  );
   let payoutsCount = 0;
   let payoutsReceivedTotalUsd = 0;
   let feeRefundReceivedUsd = 0;
@@ -902,6 +937,7 @@ export function runDailySimulation(
         ddLimit: fundedDdLimit,
         ddRule: firm.fundedRules.maxDrawdown,
         dailyLossLimit: firm.fundedRules.dailyLossLimit.amountUsd.value ?? 0,
+        dailyLossRule: firm.fundedRules.dailyLossLimit,
         consistencyRule: firm.fundedRules.consistency,
         minDays: fundedMinDaysTarget,
         targetUsd: fundedTargetUsd,
@@ -911,6 +947,7 @@ export function runDailySimulation(
       ddLimit: evalDdLimit,
       ddRule: firm.evaluationRules.maxDrawdown,
       dailyLossLimit: firm.evaluationRules.dailyLossLimit.amountUsd.value ?? 0,
+      dailyLossRule: firm.evaluationRules.dailyLossLimit,
       consistencyRule: firm.evaluationRules.consistency,
       minDays: evalMinDays,
       targetUsd: phase === 'Fase 1' ? phase1Target : phase2Target,
@@ -918,6 +955,7 @@ export function runDailySimulation(
   };
 
   const steps: DailySimulationStep[] = [];
+  const softBreachEvents: SoftBreachEvent[] = [];
 
   for (let i = 0; i < entries.length; i++) {
     if (status !== 'Em Andamento') break;
@@ -1023,10 +1061,37 @@ export function runDailySimulation(
     }
 
     let violationReason: string | undefined;
+    let softBreachToday = false;
     const worstDailyLoss = Math.min(netMesaPnlUsd, -(entry.intradayAdverseOffsetUsd ?? 0));
-    if (activeRules.dailyLossLimit > 0 && worstDailyLoss <= -activeRules.dailyLossLimit) {
-      violationReason = `Perda diária excedeu o limite de ${formatUsd(activeRules.dailyLossLimit)}.`;
-    } else if (nextEquity <= floorUsd || (isIntradayDd && intradayWorstEquity <= floorUsd)) {
+    const dailyLossBreached =
+      activeRules.dailyLossLimit > 0 && worstDailyLoss <= -activeRules.dailyLossLimit;
+    if (dailyLossBreached) {
+      const dailyRule = activeRules.dailyLossRule;
+      if (dailyRule.breachMode === 'soft') {
+        // Soft breach: a conta sobrevive ao estouro do limite diário e só é
+        // encerrada ao atingir maxOccurrences dentro da janela windowDays
+        // (ex.: goat 3x em 30 dias). Sem maxOccurrences (ex.: blue-guardian)
+        // nunca reprova por daily loss.
+        softBreachToday = true;
+        softBreachEvents.push({ dayIndex: i + 1, phase: activePhase });
+        const maxOccurrences = dailyRule.softBreach?.maxOccurrences ?? null;
+        const windowDays = dailyRule.softBreach?.windowDays ?? null;
+        if (maxOccurrences !== null && windowDays !== null && windowDays > 0) {
+          const inWindow = softBreachEvents.filter(
+            (event) => event.phase === activePhase && event.dayIndex > i + 1 - windowDays
+          );
+          if (inWindow.length >= maxOccurrences) {
+            violationReason = `Daily loss soft breach ${inWindow.length}x em ${windowDays} dias (limite ${maxOccurrences}x) — conta encerrada.`;
+          }
+        }
+      } else {
+        violationReason = `Perda diária excedeu o limite de ${formatUsd(activeRules.dailyLossLimit)}.`;
+      }
+    }
+    if (
+      !violationReason &&
+      (nextEquity <= floorUsd || (isIntradayDd && intradayWorstEquity <= floorUsd))
+    ) {
       violationReason =
         isIntradayDd && entry.intradayPeakOffsetUsd > 0
           ? `Trailing Intradiário violado após pico intradiário elevar o piso para ${formatUsd(floorUsd)}.`
@@ -1120,7 +1185,7 @@ export function runDailySimulation(
       } else {
         // Em Funded: usa exclusivamente o PayoutEligibilityEngine (nunca aprova apenas por dias corridos!)
         const pendingFeeRefund =
-          payoutsCount === 0 && arbitrageInputs.refundOnFirstPayout ? evalFeeUsd : 0;
+          refundAtPayoutNumber === payoutsCount + 1 ? evalFeeUsd : 0;
         const totalFeeRefundIfPayoutToday = roundCurrency(feeRefundReceivedUsd + pendingFeeRefund);
         const eligibility = evaluatePayoutEligibility(
           phaseEquity,
@@ -1231,6 +1296,7 @@ export function runDailySimulation(
       payoutExecutedUsd: stepPayoutExecutedUsd,
       payoutNumber: stepPayoutNumber,
       violationReason,
+      softDailyBreach: softBreachToday,
       note: entry.note,
     });
   }
@@ -1244,7 +1310,7 @@ export function runDailySimulation(
 
   if (currentPhase === 'Funded' && (!payoutEligibility || lastStep?.payoutExecutedUsd !== undefined)) {
     const pendingFeeRefund =
-      payoutsCount === 0 && arbitrageInputs.refundOnFirstPayout ? evalFeeUsd : 0;
+      refundAtPayoutNumber === payoutsCount + 1 ? evalFeeUsd : 0;
     const totalFeeRefundIfPayoutToday = roundCurrency(feeRefundReceivedUsd + pendingFeeRefund);
     if (status !== 'Aprovado para Saque') {
       payoutEligibility = evaluatePayoutEligibility(
@@ -1306,6 +1372,7 @@ export function runDailySimulation(
     finalNetOutcomeUsd,
     payoutEligibility,
     contractValidation,
+    softBreachEvents,
     failureReason,
   };
 }
@@ -1914,7 +1981,18 @@ export function runMonteCarloSimulation(
   const addProfit = isFiniteNonNegative(arbitrageInputs.additionalProfitUsd)
     ? arbitrageInputs.additionalProfitUsd
     : 0;
-  const feeRefundAmount = arbitrageInputs.refundOnFirstPayout ? evalFee : 0;
+  const refundAtPayoutNumber =
+    firm.fundedRules.refundOnPayoutNumber?.value ?? (arbitrageInputs.refundOnFirstPayout ? 1 : null);
+  const feeRefundAmount = evalFee;
+  const mcBillingCycles =
+    Number.isFinite(arbitrageInputs.evaluationCycles ?? 1) && (arbitrageInputs.evaluationCycles ?? 1) >= 1
+      ? Math.floor(arbitrageInputs.evaluationCycles ?? 1)
+      : 1;
+  const subscriptionFeeUsd = roundCurrency(
+    (isFiniteNonNegative(arbitrageInputs.monthlySubscriptionUsd ?? 0)
+      ? arbitrageInputs.monthlySubscriptionUsd ?? 0
+      : 0) * (mcBillingCycles - 1)
+  );
 
   const funded101Enabled = options.funded101Enabled ?? true;
   const fundedShortTarget = Math.max(50, options.fundedShortTargetUsd ?? 150);
@@ -1959,7 +2037,10 @@ export function runMonteCarloSimulation(
     let phasePositiveDays: number[] = [];
     let fundedSteps: Array<{ netMesaPnlUsd: number }> = [];
     let brokerCumulativePnl = 0;
-    let feesPaidCumulativeUsd = evalFee + (isInstant ? activationFee : 0);
+    let feesPaidCumulativeUsd =
+      evalFee +
+      subscriptionFeeUsd +
+      (isInstant ? activationFee : 0);
     let payoutsCount = 0;
     let payoutsReceivedTotalUsd = 0;
     let feeRefundReceivedUsd = 0;
@@ -2141,7 +2222,7 @@ export function runMonteCarloSimulation(
             fundedSteps = [];
           }
         } else {
-          const pendingFeeRefund = payoutsCount === 0 ? feeRefundAmount : 0;
+          const pendingFeeRefund = payoutsCount + 1 === refundAtPayoutNumber ? feeRefundAmount : 0;
           const totalFeeRefundIfPayoutToday = feeRefundReceivedUsd + pendingFeeRefund;
           const eligibility = evaluatePayoutEligibility(
             phaseEquity,

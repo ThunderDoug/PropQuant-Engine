@@ -131,6 +131,19 @@ export function ContextToolbar({
               <div className="font-mono text-sm font-semibold text-slate-900 dark:text-slate-50">
                 {formatLot(propFirmLot)}
               </div>
+              {activeFirm?.positionLimits?.maxMiniLots != null && (
+                <div
+                  className={
+                    propFirmLot > activeFirm.positionLimits.maxMiniLots
+                      ? 'text-[10px] font-semibold text-amber-600 dark:text-amber-400'
+                      : 'text-[10px] text-slate-400 dark:text-slate-500'
+                  }
+                >
+                  {propFirmLot > activeFirm.positionLimits.maxMiniLots
+                    ? `⚠ excede o limite de ${activeFirm.positionLimits.maxMiniLots} minis do firmante`
+                    : `limite do firmante: ${activeFirm.positionLimits.maxMiniLots} minis`}
+                </div>
+              )}
             </div>
             <div>
               <div className="text-xs text-slate-500 dark:text-slate-400">Lote Corretora (L_C)</div>
@@ -193,6 +206,47 @@ export function ContextToolbar({
               <strong className="font-semibold">{activeFirm.name}:</strong>{' '}
               {activeFirm.operationalAlert}
             </span>
+          </div>
+        </div>
+      )}
+
+      {activeFirm && (
+        <div className="border-t border-slate-200 px-4 py-2 sm:px-6 lg:px-8 dark:border-slate-800">
+          <div className="mx-auto flex max-w-[1440px] flex-wrap items-center gap-x-5 gap-y-1 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+            {activeFirm.evaluationRules.dailyLossLimit.methodology !== 'none' && (
+              <span>
+                <strong className="font-semibold text-slate-700 dark:text-slate-300">Janela daily loss (eval):</strong>{' '}
+                {activeFirm.evaluationRules.dailyLossLimit.resetTime} ({activeFirm.evaluationRules.dailyLossLimit.timezone})
+              </span>
+            )}
+            {activeFirm.fundedRules.dailyLossLimit.methodology !== 'none' && (
+              <span>
+                <strong className="font-semibold text-slate-700 dark:text-slate-300">Janela daily loss (funded):</strong>{' '}
+                {activeFirm.fundedRules.dailyLossLimit.resetTime} ({activeFirm.fundedRules.dailyLossLimit.timezone})
+              </span>
+            )}
+            {activeFirm.evaluationRules.dailyLossLimit.breachMode === 'soft' && (
+              <span className="text-sky-600 dark:text-sky-400">
+                <strong className="font-semibold">Soft breach (eval):</strong>{' '}
+                {activeFirm.evaluationRules.dailyLossLimit.softBreach?.maxOccurrences
+                  ? `${activeFirm.evaluationRules.dailyLossLimit.softBreach.maxOccurrences}× em ${activeFirm.evaluationRules.dailyLossLimit.softBreach.windowDays} dias encerram a conta`
+                  : 'nunca encerra a conta'}
+              </span>
+            )}
+            {activeFirm.fundedRules.dailyLossLimit.breachMode === 'soft' && (
+              <span className="text-sky-600 dark:text-sky-400">
+                <strong className="font-semibold">Soft breach (funded):</strong>{' '}
+                {activeFirm.fundedRules.dailyLossLimit.softBreach?.maxOccurrences
+                  ? `${activeFirm.fundedRules.dailyLossLimit.softBreach.maxOccurrences}× em ${activeFirm.fundedRules.dailyLossLimit.softBreach.windowDays} dias encerram a conta`
+                  : 'nunca encerra a conta'}
+              </span>
+            )}
+            {activeFirm.positionLimits && (
+              <span>
+                <strong className="font-semibold text-slate-700 dark:text-slate-300">Limite de contratos:</strong>{' '}
+                {activeFirm.positionLimits.maxMiniLots ?? '—'} mini / {activeFirm.positionLimits.maxMicroLots ?? '—'} micro
+              </span>
+            )}
           </div>
         </div>
       )}

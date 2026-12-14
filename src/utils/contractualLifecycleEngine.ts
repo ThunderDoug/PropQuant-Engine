@@ -146,6 +146,10 @@ interface RuntimeAccount {
   priorDailyPnlUsd: number[];
   priorTradingDays: number;
   realizedPayoutTotalUsd: number;
+  /** Dias processados (indice p/ janela de soft breach de daily loss). */
+  processedDays: number;
+  /** Dias em que houve soft breach de daily loss (conta sobreviveu). */
+  softBreachDays: number[];
 }
 
 const EPSILON = 1e-8;
@@ -287,6 +291,8 @@ export function runContractualLifecycleSimulation(
       priorDailyPnlUsd: [...(account.initialPriorDailyPnlUsd ?? [])],
       priorTradingDays: account.initialPriorTradingDays ?? 0,
       realizedPayoutTotalUsd: 0,
+      processedDays: 0,
+      softBreachDays: [],
     };
   }
 
@@ -344,7 +350,28 @@ export function runContractualLifecycleSimulation(
         ? (intradayDrawdown ? adverseEquity : candidateEquity)
         : (intradayDrawdown ? adverseBalance : candidateBalance);
       let violation: string | null = null;
-      if (dailyLossRemaining !== null && dailyLossRemaining <= EPSILON) violation = 'daily_loss_limit_breached';
+      if (dailyLossRemaining !== null && dailyLossRemaining <= EPSILON) {
+        const dailyRule = dailyRules.dailyLoss;
+        if (dailyRule.breachMode === 'soft') {
+          // Soft breach: a conta sobrevive ao estouro do limite diario e so e
+          // encerrada ao atingir maxOccurrences dentro da janela windowDays
+          // (dias processados; ex.: goat 3x em 30 dias). Sem maxOccurrences
+          // (ex.: blue-guardian) nunca reprova por daily loss.
+          state.softBreachDays.push(state.processedDays);
+          const maxOccurrences = dailyRule.softBreach?.maxOccurrences ?? null;
+          const windowDays = dailyRule.softBreach?.windowDays ?? null;
+          if (maxOccurrences !== null && windowDays !== null && windowDays > 0) {
+            const inWindow = state.softBreachDays.filter(
+              (day) => day > state.processedDays - windowDays
+            );
+            if (inWindow.length >= maxOccurrences) {
+              violation = 'daily_loss_limit_soft_exhausted';
+            }
+          }
+        } else {
+          violation = 'daily_loss_limit_breached';
+        }
+      }
       if (drawdownTestValue <= floor + EPSILON) violation = violation
         ? `${violation};max_drawdown_breached`
         : 'max_drawdown_breached';
@@ -369,6 +396,7 @@ export function runContractualLifecycleSimulation(
       state.cumulativeProfitUsd = nextCumulative;
       state.priorDailyPnlUsd.push(dailyPnl);
       state.priorTradingDays += 1;
+      state.processedDays += 1;
 
       if (violation) {
         state.status = outcome.accountStatus === 'restricted' || outcome.accountStatus === 'terminated' ? outcome.accountStatus : 'breached';
@@ -418,12 +446,14 @@ export function runContractualLifecycleSimulation(
           state.phase = 'evaluation_phase_2';
           state.priorDailyPnlUsd = [];
           state.priorTradingDays = 0;
+          state.softBreachDays = [];
           transitions.push({ scenarioId: scenario.scenarioId, accountId: id, from: 'evaluation_phase_1', to: 'evaluation_phase_2', reason: 'phase_1_target_days_and_consistency_satisfied' });
         } else if (state.phase === 'evaluation_phase_2') {
           state.phase = 'funded';
           state.priorDailyPnlUsd = [];
           state.priorTradingDays = 0;
           state.payoutCycleElapsedDays = 0;
+          state.softBreachDays = [];
           transitions.push({ scenarioId: scenario.scenarioId, accountId: id, from: 'evaluation_phase_2', to: 'funded', reason: 'phase_2_target_days_and_consistency_satisfied' });
         }
       }

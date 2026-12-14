@@ -124,3 +124,127 @@ test('fails closed when drawdown methodology is unknown', () => {
   };
   assert.throws(() => runContractualLifecycleSimulation({ accounts: [{ ...account, firm: unknownFirm }], scenarios: [scenario('x', 1)] }), /missing or invalid/);
 });
+
+test('soft daily-loss breach keeps the account alive until maxOccurrences within the window', () => {
+  const softFirm = {
+    ...firm,
+    evaluationRules: {
+      ...firm.evaluationRules,
+      dailyLossLimit: {
+        ...firm.evaluationRules.dailyLossLimit,
+        methodology: 'balance_based' as const,
+        amountUsd: { ...firm.evaluationRules.dailyLossLimit.amountUsd, value: 100, status: 'verified' as const },
+        breachMode: 'soft' as const,
+        softBreach: { maxOccurrences: 3, windowDays: 30 },
+      },
+    },
+  };
+
+  // 2 breaches dentro da janela → conta sobrevive.
+  const alive = runContractualLifecycleSimulation({
+    accounts: [{ ...account, firm: softFirm }],
+    scenarios: [
+      scenario('b1', -110, { sessionId: 's1' }),
+      scenario('ok1', 50, { sessionId: 's2' }),
+      scenario('b2', -110, { sessionId: 's3' }),
+    ],
+  });
+  assert.equal(alive.terminalAccounts['A-1'].status, 'active');
+  assert.equal(
+    alive.steps.some((step) => (step.violationReason ?? '').includes('daily_loss')),
+    false
+  );
+
+  // 3ª ocorrência dentro de 30 dias encerra a conta.
+  const dead = runContractualLifecycleSimulation({
+    accounts: [{ ...account, firm: softFirm }],
+    scenarios: [
+      scenario('b1', -110, { sessionId: 's1' }),
+      scenario('ok1', 50, { sessionId: 's2' }),
+      scenario('b2', -110, { sessionId: 's3' }),
+      scenario('ok2', 50, { sessionId: 's4' }),
+      scenario('b3', -110, { sessionId: 's5' }),
+    ],
+  });
+  assert.equal(dead.terminalAccounts['A-1'].status, 'breached');
+  assert.equal(
+    dead.transitions[dead.transitions.length - 1].reason,
+    'daily_loss_limit_soft_exhausted'
+  );
+});
+
+test('soft daily-loss window expires: breaches older than windowDays do not accumulate', () => {
+  const softFirm = {
+    ...firm,
+    evaluationRules: {
+      ...firm.evaluationRules,
+      dailyLossLimit: {
+        ...firm.evaluationRules.dailyLossLimit,
+        methodology: 'balance_based' as const,
+        amountUsd: { ...firm.evaluationRules.dailyLossLimit.amountUsd, value: 100, status: 'verified' as const },
+        breachMode: 'soft' as const,
+        softBreach: { maxOccurrences: 3, windowDays: 5 },
+      },
+    },
+  };
+  const filler = (prefix: string, count: number) =>
+    Array.from({ length: count }, (_, i) => scenario(`${prefix}-f${i}`, 0, { sessionId: `${prefix}-s${i}` }));
+  const result = runContractualLifecycleSimulation({
+    accounts: [{ ...account, firm: softFirm }],
+    scenarios: [
+      scenario('b1', -110, { sessionId: 's1' }),
+      ...filler('a', 6),
+      scenario('b2', -110, { sessionId: 's2' }),
+      ...filler('b', 6),
+      scenario('b3', -110, { sessionId: 's3' }),
+    ],
+  });
+  // Com janela de 5 dias, b1 (dia 0) e b2 (dia 7) expiram antes de b3 (dia 14):
+  // só 1 ocorrência na janela (< 3) → a conta sobrevive.
+  assert.equal(result.terminalAccounts['A-1'].status, 'active');
+});
+
+test('unlimited soft breach (blue-guardian style) never terminates the account', () => {
+  const blueFirm = {
+    ...firm,
+    evaluationRules: {
+      ...firm.evaluationRules,
+      dailyLossLimit: {
+        ...firm.evaluationRules.dailyLossLimit,
+        methodology: 'balance_based' as const,
+        amountUsd: { ...firm.evaluationRules.dailyLossLimit.amountUsd, value: 100, status: 'verified' as const },
+        breachMode: 'soft' as const,
+        softBreach: { maxOccurrences: null, windowDays: null },
+      },
+    },
+  };
+  const result = runContractualLifecycleSimulation({
+    accounts: [{ ...account, firm: blueFirm }],
+    scenarios: [
+      scenario('b1', -110, { sessionId: 's1' }),
+      scenario('b2', -110, { sessionId: 's2' }),
+      scenario('b3', -110, { sessionId: 's3' }),
+    ],
+  });
+  assert.equal(result.terminalAccounts['A-1'].status, 'active');
+});
+
+test('hard daily-loss breach (default) still terminates on the first hit', () => {
+  const hardFirm = {
+    ...firm,
+    evaluationRules: {
+      ...firm.evaluationRules,
+      dailyLossLimit: {
+        ...firm.evaluationRules.dailyLossLimit,
+        methodology: 'balance_based' as const,
+        amountUsd: { ...firm.evaluationRules.dailyLossLimit.amountUsd, value: 100, status: 'verified' as const },
+      },
+    },
+  };
+  const result = runContractualLifecycleSimulation({
+    accounts: [{ ...account, firm: hardFirm }],
+    scenarios: [scenario('b1', -110, { sessionId: 's1' })],
+  });
+  assert.equal(result.terminalAccounts['A-1'].status, 'breached');
+  assert.equal(result.transitions[0].reason, 'daily_loss_limit_breached');
+});

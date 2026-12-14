@@ -108,6 +108,19 @@ export function ArbitrageModule({
         </div>
       )}
 
+      {contractValidation && contractValidation.unverifiedWarnings.length > 0 && (
+        <div
+          role="status"
+          className="flex items-start gap-2.5 rounded-xl border border-dashed border-amber-500/50 bg-amber-500/5 px-4 py-3 text-xs text-amber-800 dark:text-amber-200"
+        >
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+          <div>
+            <span className="font-semibold">Insumos não verificados oficialmente:</span>{' '}
+            {contractValidation.unverifiedWarnings.join(' · ')}. Os resultados são estimativas — confirme as regras no site do firmante antes de operar.
+          </div>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
         {/* Input Parameters Column */}
         <div className="lg:col-span-5 rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-[#111827]">
@@ -216,6 +229,37 @@ export function ArbitrageModule({
                 />
               </div>
             </div>
+
+            {(inputs.monthlySubscriptionUsd ?? 0) > 0 && (
+              <div>
+                <label
+                  htmlFor="input-billing-cycles"
+                  className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+                >
+                  Ciclos de Cobrança (30d) até passar
+                </label>
+                <div className="relative mt-1.5">
+                  <input
+                    id="input-billing-cycles"
+                    type="number"
+                    min={1}
+                    step={1}
+                    value={inputs.evaluationCycles ?? 1}
+                    onChange={(e) =>
+                      updateField(
+                        'evaluationCycles',
+                        Math.max(1, Math.trunc(Number(e.target.value) || 1))
+                      )
+                    }
+                    className="h-10 w-full rounded-lg border border-slate-300 bg-slate-50 px-3 font-mono text-sm text-slate-900 focus:border-emerald-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-[#0B0F17] dark:text-slate-100"
+                  />
+                </div>
+                <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                  Assinatura {formatUsd(inputs.monthlySubscriptionUsd ?? 0)}/30d — ciclos extras
+                  somam ao custo total (não reembolsáveis).
+                </p>
+              </div>
+            )}
 
             <div>
               <label
