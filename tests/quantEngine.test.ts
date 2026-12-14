@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { DEFAULT_PROP_FIRMS_2026 } from '../src/data/propFirms2026.ts';
-import type { ArbitrageInputs, DailyTradeEntry, PropFirmPreset } from '../src/types/quant.ts';
+import type {
+  ArbitrageInputs,
+  DailyTradeEntry,
+  PropFirmPreset,
+  SoftBreachEvent,
+} from '../src/types/quant.ts';
 import {
   buildFirmPreset,
   makeConsistencyRule,
@@ -22,6 +27,7 @@ import {
   ContractIncompleteError,
   createSeededPrng,
   evaluateConsistency,
+  evaluateDailyBreach,
   evaluatePayoutEligibility,
   exportSimulationsToCsv,
   generateApprovalTrajectory,
@@ -1243,5 +1249,193 @@ describe('B-06 · Characterization: stop-out trajectories, PRNG, method101 guard
     assert.equal(run.avgMaxBrokerOutlayUsd, 4436.69);
     assert.equal(run.minNetUsd, -7908.11);
     assert.equal(run.maxNetUsd, 2645);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// B-01 (P0/Q-01) · Monte Carlo passa a obedecer breachMode soft via o helper
+// compartilhado evaluateDailyBreach (mesma semântica do runDailySimulation).
+// ---------------------------------------------------------------------------
+describe('B-01 · MC obeys breachMode soft via shared evaluateDailyBreach (Q-01)', () => {
+  const baseArb: ArbitrageInputs = {
+    hedgeFactorMode: 'include_dd',
+    drawdownUsd: 2000,
+    evaluationFeeUsd: 98,
+    activationFeeUsd: 0,
+    additionalProfitUsd: 150,
+    totalTargetUsd: 3000,
+    payoutGrossProfitUsd: 2000,
+    profitSplitPct: 90,
+    refundOnFirstPayout: false,
+  };
+
+  function makeDailyFirm(
+    breach?: { mode: 'hard' | 'soft'; maxOccurrences?: number | null; windowDays?: number | null }
+  ): PropFirmPreset {
+    const base = DEFAULT_PROP_FIRMS_2026.find((f) => f.id === 'lucid-50k-flex');
+    assert.ok(base);
+    const daily = makeDailyLossRule(
+      500,
+      'balance_based',
+      'verified',
+      '17:00',
+      'America/New_York',
+      '2026-11-01',
+      undefined,
+      breach
+    );
+    const dd = makeDrawdownRule(10000, 'static', 'equity', null, 'verified');
+    return {
+      ...base,
+      evaluationRules: { ...base.evaluationRules, dailyLossLimit: daily, maxDrawdown: dd },
+      fundedRules: { ...base.fundedRules, dailyLossLimit: daily, maxDrawdown: dd },
+    };
+  }
+
+  const hedge = calculateArbitrage(baseArb).hedgeFactor;
+  const mc = (breach?: { mode: 'hard' | 'soft'; maxOccurrences?: number | null; windowDays?: number | null }) =>
+    runMonteCarloSimulation(makeDailyFirm(breach), baseArb, hedge, {
+      numRuns: 200,
+      seed: 424242,
+      sizingMode: 'meta_dias_rr',
+      funded101Enabled: false,
+    });
+
+  it('evaluateDailyBreach: unit matrix hard/soft/window/phase', () => {
+    const rule = (
+      mode: 'hard' | 'soft' | undefined,
+      max: number | null,
+      win: number | null,
+      limit = 500
+    ) => ({ dailyLossLimitUsd: limit, breachMode: mode, maxOccurrences: max, windowDays: win });
+    const ev: SoftBreachEvent[] = [];
+
+    // Sem breach: acima do limite.
+    let r = evaluateDailyBreach({
+      dayIndex: 1,
+      worstDailyLossUsd: -400,
+      rule: rule('hard', null, null),
+      phase: 'Fase 1',
+      softBreachEvents: ev,
+    });
+    assert.deepEqual(r, {
+      softBreachToday: false,
+      isTerminalDailyBreach: false,
+      violationReason: undefined,
+    });
+
+    // Limite zerado = regra inexistente.
+    r = evaluateDailyBreach({
+      dayIndex: 1,
+      worstDailyLossUsd: -9999,
+      rule: rule('hard', null, null, 0),
+      phase: 'Fase 1',
+      softBreachEvents: ev,
+    });
+    assert.equal(r.isTerminalDailyBreach, false);
+
+    // Hard: primeira violação encerra.
+    r = evaluateDailyBreach({
+      dayIndex: 1,
+      worstDailyLossUsd: -600,
+      rule: rule('hard', null, null),
+      phase: 'Fase 1',
+      softBreachEvents: ev,
+    });
+    assert.equal(r.isTerminalDailyBreach, true);
+    assert.match(r.violationReason ?? '', /Perda diária excedeu/);
+
+    // Soft 1ª e 2ª ocorrência: sobrevive e registra.
+    r = evaluateDailyBreach({
+      dayIndex: 10,
+      worstDailyLossUsd: -600,
+      rule: rule('soft', 3, 30),
+      phase: 'Fase 1',
+      softBreachEvents: ev,
+    });
+    assert.equal(r.softBreachToday, true);
+    assert.equal(r.isTerminalDailyBreach, false);
+    r = evaluateDailyBreach({
+      dayIndex: 11,
+      worstDailyLossUsd: -600,
+      rule: rule('soft', 3, 30),
+      phase: 'Fase 1',
+      softBreachEvents: ev,
+    });
+    assert.equal(r.isTerminalDailyBreach, false);
+    // 3ª ocorrência na janela: encerra.
+    r = evaluateDailyBreach({
+      dayIndex: 12,
+      worstDailyLossUsd: -600,
+      rule: rule('soft', 3, 30),
+      phase: 'Fase 1',
+      softBreachEvents: ev,
+    });
+    assert.equal(r.isTerminalDailyBreach, true);
+    assert.match(r.violationReason ?? '', /soft breach 3x em 30 dias/);
+
+    // Janela expira: evento do dia 1 não conta no dia 8 com janela 5.
+    const ev2: SoftBreachEvent[] = [{ dayIndex: 1, phase: 'Fase 1' }];
+    r = evaluateDailyBreach({
+      dayIndex: 8,
+      worstDailyLossUsd: -600,
+      rule: rule('soft', 3, 5),
+      phase: 'Fase 1',
+      softBreachEvents: ev2,
+    });
+    assert.equal(r.isTerminalDailyBreach, false);
+    assert.equal(ev2.length, 2);
+
+    // Filtro por fase: eventos de eval não contam em funded.
+    const ev3: SoftBreachEvent[] = [
+      { dayIndex: 1, phase: 'Fase 1' },
+      { dayIndex: 2, phase: 'Fase 1' },
+      { dayIndex: 3, phase: 'Fase 1' },
+    ];
+    r = evaluateDailyBreach({
+      dayIndex: 4,
+      worstDailyLossUsd: -600,
+      rule: rule('soft', 3, 30),
+      phase: 'Funded',
+      softBreachEvents: ev3,
+    });
+    assert.equal(r.isTerminalDailyBreach, false);
+    assert.equal(ev3.length, 4);
+  });
+
+  it('MC same-seed: hard vs soft configs diverge as the contract requires', () => {
+    const stops = (breach?: { mode: 'hard' | 'soft'; maxOccurrences?: number | null; windowDays?: number | null }) => {
+      const r = mc(breach);
+      return {
+        eval: r.stopInEvalCount,
+        funded: r.stopInFundedCount,
+        total: r.stopInEvalCount + r.stopInFundedCount,
+        payout: r.payoutCount,
+        incomplete: r.incompleteCount,
+        evalPass: r.evalPassRatePct,
+      };
+    };
+
+    const hard = stops(undefined);
+    const soft3 = stops({ mode: 'soft', maxOccurrences: 3, windowDays: 30 });
+    const softInf = stops({ mode: 'soft' });
+
+    // Braço hard congelado — o fix não pode alterá-lo (regra de regressão).
+    assert.deepEqual(hard, {
+      eval: 80,
+      funded: 113,
+      total: 193,
+      payout: 7,
+      incomplete: 0,
+      evalPass: 60,
+    });
+    // Q-01: soft sobrevive mais que hard em ambos os presets de referência.
+    assert.ok(soft3.total < hard.total, `soft3 (${soft3.total}) deveria parar menos que hard (${hard.total})`);
+    assert.ok(softInf.total < hard.total, `soft∞ (${softInf.total}) deveria parar menos que hard (${hard.total})`);
+    // Regra mais permissiva nunca para MAIS que a restrita neste fixture.
+    assert.ok(softInf.total <= soft3.total, `soft∞ (${softInf.total}) não pode exceder soft3 (${soft3.total})`);
+    // Sobrevivência → mais saques aprovados.
+    assert.ok(soft3.payout > hard.payout);
+    assert.ok(softInf.payout >= soft3.payout);
   });
 });

@@ -846,6 +846,57 @@ export interface Funded101StageConfig {
   stopMaxUsd?: number;
 }
 
+/**
+ * Avaliação de daily-loss compartilhada entre `runDailySimulation` e
+ * `runMonteCarloSimulation` (B-01/Q-01): mesma semântica hard/soft em ambos os
+ * motores para eliminar deriva futura.
+ *
+ * - `hard` (ou ausente): primeira violação encerra a conta.
+ * - `soft`: conta sobrevive e o estouro é contabilizado; só encerra ao atingir
+ *   `maxOccurrences` dentro da janela `windowDays` (ex.: goat 3x em 30 dias).
+ *   Sem `maxOccurrences` (ex.: blue-guardian) nunca reprova por daily loss.
+ * A janela filtra por fase (eventos de eval não contam em funded e vice-versa).
+ */
+export function evaluateDailyBreach(args: {
+  dayIndex: number;
+  worstDailyLossUsd: number;
+  rule: {
+    dailyLossLimitUsd: number;
+    breachMode?: 'hard' | 'soft';
+    maxOccurrences: number | null;
+    windowDays: number | null;
+  };
+  phase: JourneyPhase;
+  softBreachEvents: SoftBreachEvent[];
+}): { softBreachToday: boolean; isTerminalDailyBreach: boolean; violationReason: string | undefined } {
+  const { dayIndex, worstDailyLossUsd, rule, phase, softBreachEvents } = args;
+  if (!(rule.dailyLossLimitUsd > 0) || !(worstDailyLossUsd <= -rule.dailyLossLimitUsd)) {
+    return { softBreachToday: false, isTerminalDailyBreach: false, violationReason: undefined };
+  }
+  if (rule.breachMode !== 'soft') {
+    return {
+      softBreachToday: false,
+      isTerminalDailyBreach: true,
+      violationReason: `Perda diária excedeu o limite de ${formatUsd(rule.dailyLossLimitUsd)}.`,
+    };
+  }
+  softBreachEvents.push({ dayIndex, phase });
+  const { maxOccurrences, windowDays } = rule;
+  if (maxOccurrences !== null && windowDays !== null && windowDays > 0) {
+    const inWindow = softBreachEvents.filter(
+      (event) => event.phase === phase && event.dayIndex > dayIndex - windowDays
+    );
+    if (inWindow.length >= maxOccurrences) {
+      return {
+        softBreachToday: true,
+        isTerminalDailyBreach: true,
+        violationReason: `Daily loss soft breach ${inWindow.length}x em ${windowDays} dias (limite ${maxOccurrences}x) — conta encerrada.`,
+      };
+    }
+  }
+  return { softBreachToday: true, isTerminalDailyBreach: false, violationReason: undefined };
+}
+
 export function runDailySimulation(
   entries: DailyTradeEntry[],
   firm: PropFirmPreset,
@@ -1063,31 +1114,21 @@ export function runDailySimulation(
     let violationReason: string | undefined;
     let softBreachToday = false;
     const worstDailyLoss = Math.min(netMesaPnlUsd, -(entry.intradayAdverseOffsetUsd ?? 0));
-    const dailyLossBreached =
-      activeRules.dailyLossLimit > 0 && worstDailyLoss <= -activeRules.dailyLossLimit;
-    if (dailyLossBreached) {
-      const dailyRule = activeRules.dailyLossRule;
-      if (dailyRule.breachMode === 'soft') {
-        // Soft breach: a conta sobrevive ao estouro do limite diário e só é
-        // encerrada ao atingir maxOccurrences dentro da janela windowDays
-        // (ex.: goat 3x em 30 dias). Sem maxOccurrences (ex.: blue-guardian)
-        // nunca reprova por daily loss.
-        softBreachToday = true;
-        softBreachEvents.push({ dayIndex: i + 1, phase: activePhase });
-        const maxOccurrences = dailyRule.softBreach?.maxOccurrences ?? null;
-        const windowDays = dailyRule.softBreach?.windowDays ?? null;
-        if (maxOccurrences !== null && windowDays !== null && windowDays > 0) {
-          const inWindow = softBreachEvents.filter(
-            (event) => event.phase === activePhase && event.dayIndex > i + 1 - windowDays
-          );
-          if (inWindow.length >= maxOccurrences) {
-            violationReason = `Daily loss soft breach ${inWindow.length}x em ${windowDays} dias (limite ${maxOccurrences}x) — conta encerrada.`;
-          }
-        }
-      } else {
-        violationReason = `Perda diária excedeu o limite de ${formatUsd(activeRules.dailyLossLimit)}.`;
-      }
-    }
+    const dailyRule = activeRules.dailyLossRule;
+    const dailyBreach = evaluateDailyBreach({
+      dayIndex: i + 1,
+      worstDailyLossUsd: worstDailyLoss,
+      rule: {
+        dailyLossLimitUsd: activeRules.dailyLossLimit,
+        breachMode: dailyRule.breachMode,
+        maxOccurrences: dailyRule.softBreach?.maxOccurrences ?? null,
+        windowDays: dailyRule.softBreach?.windowDays ?? null,
+      },
+      phase: activePhase,
+      softBreachEvents,
+    });
+    softBreachToday = dailyBreach.softBreachToday;
+    violationReason = dailyBreach.violationReason;
     if (
       !violationReason &&
       (nextEquity <= floorUsd || (isIntradayDd && intradayWorstEquity <= floorUsd))
@@ -2051,6 +2092,9 @@ export function runMonteCarloSimulation(
     let finalNetUsd = -feesPaidCumulativeUsd;
     let daysTaken = 0;
     const series: number[] = [];
+    // B-01: o MC agora obedece breachMode soft com a MESMA semântica do daily
+    // (helper compartilhado evaluateDailyBreach) — eventos rastreados por fase.
+    const softBreachEvents: SoftBreachEvent[] = [];
 
     for (let day = 1; day <= maxDays; day++) {
       if (status !== 'Em Andamento') break;
@@ -2187,7 +2231,22 @@ export function runMonteCarloSimulation(
         fundedSteps.push({ netMesaPnlUsd: mesaPnlUsd });
       }
 
-      const violatedDaily = activeDailyLoss > 0 && mesaPnlUsd <= -activeDailyLoss;
+      const activeDailyRule = isFunded
+        ? firm.fundedRules.dailyLossLimit
+        : firm.evaluationRules.dailyLossLimit;
+      const dailyBreach = evaluateDailyBreach({
+        dayIndex: day,
+        worstDailyLossUsd: mesaPnlUsd,
+        rule: {
+          dailyLossLimitUsd: activeDailyLoss,
+          breachMode: activeDailyRule.breachMode,
+          maxOccurrences: activeDailyRule.softBreach?.maxOccurrences ?? null,
+          windowDays: activeDailyRule.softBreach?.windowDays ?? null,
+        },
+        phase: activePhase,
+        softBreachEvents,
+      });
+      const violatedDaily = dailyBreach.isTerminalDailyBreach;
       const violatedFloor = nextEquity <= floorUsd;
 
       if (violatedDaily || violatedFloor) {
