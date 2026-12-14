@@ -281,6 +281,26 @@
   **uma função por commit**, rodar build + suíte a cada extração; nunca reescrever
   JSX no mesmo commit da extração.
 
+### B-07 — Implementado (Phase 6, 6 commits)
+
+- 3 displayModels puros (`src/components/<mod>/displayModel.ts`):
+  - **monteCarlo**: `buildMonteCarloKpiDisplay` (KPI strip + texto de auditoria),
+    `buildContractWarningDisplay` (banner âmbar de warnings);
+  - **arbitrage**: `buildArbitrageScenarioDisplay` (Cenários A/B — inclui `feeRefund`
+    do B-03 e o `$0,00` do `fee_only`), `buildArbitrageContractNotices`
+    (banners de campos críticos + estimativas);
+  - **portfolioQuant**: `formatPct` (movida do módulo, re-exportada),
+    `buildPhase11KpiDisplay` (strip da Fase 11 — sobrevivência, capital externo,
+    caixa, payout contratual), `buildAccountContractBadge` (badge
+    "Contrato incompleto").
+- **uma função por commit** (`4689f79`…`d63ceb3`), build + suíte a cada extração;
+  só expressões JSX delegadas — **nenhuma string visível muda** (goldens
+  congelados em `tests/displayModel.test.ts`).
+- Critérios: ≥1 teste/módulo número do engine → valor formatado (goldens MC
+  `53.0%`/`-$2.540,08`; arbitragem `-$2.000,00`/`+$2.248,00`; Fase 11 `100.0%`);
+  flags → avisos testados nos 3 módulos; **152/152**, tsc/build/audits 0.
+  Smoke visual manual fora do escopo do sandbox (build OK + strings idênticas).
+
 ## B-08 (P2) — Padronizar "contractual payout opportunity"
 
 - **Problema:** Phase 10 **soma** oportunidades dia a dia; Phase 9 usa **pico**;
