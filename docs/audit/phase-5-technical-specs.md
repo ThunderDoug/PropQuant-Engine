@@ -103,9 +103,12 @@
      - daily loss: `dailyLossUsd = min(net, −adverse)` alimenta o helper do B-01
        (hard/soft);
      - invariante: `intradayPeak = max(peakAmostrado, close, adverse)` (nunca abaixo).
-  3. UI: `MonteCarloModule` deriva `intradayAdverseOffsetUsd` do preset exatamente como
-     a aba Simulação Diária faz (`convertIntradayOffsetToUsd(preset, balance)`), para o
-     mesmo preset ter a mesma base nos dois módulos.
+  3. ~~UI: `MonteCarloModule` deriva `intradayAdverseOffsetUsd` do preset…~~
+     **ADIADO na implementação (decisão registrada):** a investigação mostrou que
+     **nenhum** módulo preenche `intradayAdverseOffsetUsd` hoje — nem o daily
+     (campo dormiente nos dois motores, UI só expõe P&L e pico). Expor a fonte só
+     no MC criaria divergência daily×MC; a exposição será feita **para os dois
+     módulos juntos** como follow-up. A engine está pronta (opção existe, default 0).
 - **Dados/interfaces:**
   - `MCConfig`/input do MC: `+ intradayAdverseOffsetUsd?: number` (default 0).
   - Saída: opcional `+ intradayOnlyBreachCount?: number` (dias que só o intradiário

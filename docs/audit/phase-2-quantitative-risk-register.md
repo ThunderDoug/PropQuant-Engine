@@ -11,6 +11,10 @@
 
 ### Q-01 — Monte Carlo single-firm ignora `breachMode: 'soft'` 🔴 P0 (resultados incorretos, direção conservadora)
 
+> **✅ CORRIGIDO (Phase 6 / B-01, commit `a66c1be`)** — helper compartilhado
+> `evaluateDailyBreach` agora é usado por daily sim E MC; testes de paridade
+> same-seed (hard/soft3/soft∞) + characterização do braço hard congelada.
+
 - **Problema:** `runMonteCarloSimulation` trata **todo** estouro de daily loss como parada
   irreversível (`violatedDaily = mesaPnlUsd <= -activeDailyLoss`), sem checar
   `dailyRule.breachMode` nem a janela `maxOccurrences/windowDays`. `runDailySimulation`
@@ -30,6 +34,13 @@
   de taxas daily-sim × MC no mesmo seed.
 
 ### Q-02 — Monte Carlo não amostra excursão adversa intradiária 🔴 P0 (resultados incorretos, direção anti-conservadora)
+
+> **✅ CORRIGIDO (Phase 6 / B-02, commit `717fd1d`)** — opção
+> `intradayAdverseOffsetUsd` no MC (default 0 = golden idêntico) + helpers
+> compartilhados `computeIntradayWorstEquity`/`evaluateFloorBreach` com paridade
+> daily×MC. Exposição na UI **adiada**: nenhum módulo preenche o campo nem no
+> daily (dormiente nos dois) — expor só no MC criaria divergência; follow-up.
+> A investigação revelou e corrigiu junto o **Q-15** abaixo.
 
 - **Problema:** o MC só gera `intradayPeakOffsetUsd` (pico) e o P&L de fechamento. Não gera
   `intradayAdverseOffsetUsd`, e os testes de violação são apenas `nextEquity <= floor` e
@@ -151,6 +162,25 @@
 - **Problema:** 0 workflows — regressões quantitativas só falham sob execução manual.
 - **Correção:** GitHub Actions (tsc + npm test + audits) na fase de release readiness.
 
+### Q-15 — Falso positivo de piso trailing: vitória ≥ drawdown parava a conta 🔴 P0 (descoberto na Phase 6, corrigido)
+
+- **Problema:** o check intradiário de piso comparava a **abertura do dia** contra
+  o piso **pós-fecho** (`floorUsd` com `effectiveHwm` já incluindo o fecho). Em
+  metodologias trailing, qualquer dia vencedored cujo lucro ≥ drawdown elevava o
+  piso acima da abertura e disparava "breach" — a conta morria após um ganho.
+  Reproduzido empiricamente: MC em trailing com `tp ≥ dd` → **200/200 stops dia 1**
+  (mesmo em runs de vitória); o `runDailySimulation` tinha o mesmo defeito
+  (pré-existente, não introduzido pela Phase 6).
+- **Probabilidade:** certa no código; acionamento requer `trailing*` + vitória
+  ≥ drawdown do dia (ex.: `sizingMode meta_dias_rr` com `target/divisor ≥ dd`).
+- **Impacto:** parada indevida = resultados contratuais errados (superestima
+  stop-out, subestima aprovação) em presets intraday.
+- **Módulos:** `quantEngine.ts` (daily + MC).
+- **Correção (commit `717fd1d`):** helper compartilhado `evaluateFloorBreach` —
+  sem adverse, a base é o **piso do início do dia** (`floorBeforeUsd`, que só
+  existia de fato no momento da abertura); com adverse observado, base = piso do
+  dia (inclui pico). Teste de regressão congelado.
+
 ## Verificações OK (evidência negativa — sem achado)
 
 | Área | Evidência |
@@ -172,7 +202,7 @@
 
 | Pri | Achados | Núcleo |
 |---|---|---|
-| **P0** | Q-01, Q-02 | MC single-firm diverge do contrato em soft-breach e intradiário |
+| **P0** | Q-01 ✅, Q-02 ✅, Q-15 ✅ | MC divergia em soft-breach e intradiário; falso positivo trailing (os três **corrigidos na Phase 6**: `a66c1be`, `717fd1d`) |
 | **P2** | Q-03, Q-04, Q-05, Q-06, Q-13, Q-14 | métricas divergentes entre engines, otimização condicional à matriz, hedge perfeito, sem CI |
 | **P3** | Q-07 … Q-12 | refinamentos de reportagem/fallbacks documentados |
 
