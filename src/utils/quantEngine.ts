@@ -31,6 +31,7 @@ import type {
   TradeSizingInputs,
   TradeSizingOutputs,
   TradeSizingSensitivityRow,
+  WithdrawalPctBase,
 } from '../types/quant.ts';
 import { validateFirmContract } from './contractual.ts';
 import { sanitizeCsvCell } from './security.ts';
@@ -734,7 +735,16 @@ export function evaluatePayoutEligibility(
     rules.maxWithdrawalPct.value !== null && rules.maxWithdrawalPct.value > 0
       ? Math.min(100, rules.maxWithdrawalPct.value)
       : 100;
-  let grossEligibleWithdrawalUsd = roundCurrency(withdrawableAboveBufferUsd * (maxPct / 100));
+  // B-04/Q-09: base contratual do teto percentual. Default documentado
+  // 'profit_above_buffer' quando ausente — validateFirmContract avisa quando a
+  // base importa (buffer > 0) e não está verificada. Nunca premissa silenciosa.
+  const withdrawalPctBase: WithdrawalPctBase =
+    rules.maxWithdrawalPctBase?.value ?? 'profit_above_buffer';
+  const withdrawalBaseAmountUsd =
+    withdrawalPctBase === 'profit'
+      ? roundCurrency(Math.max(0, currentProfitUsd))
+      : withdrawableAboveBufferUsd;
+  let grossEligibleWithdrawalUsd = roundCurrency(withdrawalBaseAmountUsd * (maxPct / 100));
 
   if (rules.maxPayoutUsd.value !== null && rules.maxPayoutUsd.value > 0) {
     grossEligibleWithdrawalUsd = roundCurrency(
@@ -1676,8 +1686,12 @@ export function generateApprovalTrajectory(
     firm.fundedRules.maxWithdrawalPct.value && firm.fundedRules.maxWithdrawalPct.value > 0
       ? firm.fundedRules.maxWithdrawalPct.value
       : 100;
-  const neededAboveBuffer = Math.ceil(minW / (maxWPct / 100));
-  const minProfitForPayout = bufferUsd + neededAboveBuffer;
+  // B-04: lucro mínimo para 1º saque segue a base contratual do teto.
+  const withdrawalPctBase: WithdrawalPctBase =
+    firm.fundedRules.maxWithdrawalPctBase?.value ?? 'profit_above_buffer';
+  const neededGrossProfit = Math.ceil(minW / (maxWPct / 100));
+  const minProfitForPayout =
+    withdrawalPctBase === 'profit' ? neededGrossProfit : bufferUsd + neededGrossProfit;
   const fundedConsistency = firm.fundedRules.consistency.pct.value;
 
   if (funded101?.enabled) {

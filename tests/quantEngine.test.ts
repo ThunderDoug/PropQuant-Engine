@@ -14,6 +14,7 @@ import {
   makeDrawdownRule,
   makeMissing,
   makeVerified,
+  validateFirmContract,
 } from '../src/utils/contractual.ts';
 import {
   calculateArbitrage,
@@ -1691,5 +1692,110 @@ describe('B-02 · MC intraday adverse parity + trailing floor false-positive fix
       true
     );
     assert.equal(dailyNoAdverse.status, 'Em Andamento');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// B-04 (P1/Q-09, Q-11) · Base do teto percentual de saque + invariante de
+// honestidade: pct > 0 com buffer > 0 nunca é silencioso.
+// ---------------------------------------------------------------------------
+describe('B-04 · Withdrawal pct base (profit vs profit-above-buffer) + honesty gate', () => {
+  const verified = <T>(value: T | null) => ({
+    value,
+    status: 'verified' as const,
+    effectiveDate: '2026-11-01',
+    lastVerifiedDate: '2026-11-01',
+  });
+
+  function makePctFirm(base: 'profit' | 'profit_above_buffer' | null): PropFirmPreset {
+    const apex = DEFAULT_PROP_FIRMS_2026.find((f) => f.id === 'apex-50k');
+    assert.ok(apex);
+    return {
+      ...apex,
+      fundedRules: {
+        ...apex.fundedRules,
+        maxWithdrawalPct: verified(50),
+        ...(base ? { maxWithdrawalPctBase: verified(base) } : {}),
+      },
+    };
+  }
+
+  const steps = Array.from({ length: 8 }, () => ({ netMesaPnlUsd: 450 })); // lucro 3600
+
+  it('base selection changes gross withdrawal exactly as contracted', () => {
+    // Apex: buffer 2600, lucro 3600 → acima do buffer 1000, teto 50%.
+    const defaulted = evaluatePayoutEligibility(53600, steps, makePctFirm(null));
+    const aboveBuffer = evaluatePayoutEligibility(53600, steps, makePctFirm('profit_above_buffer'));
+    const totalProfit = evaluatePayoutEligibility(53600, steps, makePctFirm('profit'));
+
+    // Default documentado = lucro acima do buffer (1000 × 50% = 500).
+    assert.equal(defaulted.grossEligibleWithdrawalUsd, 500);
+    assert.equal(aboveBuffer.grossEligibleWithdrawalUsd, 500);
+    // Base explícita 'profit' = lucro total (3600 × 50% = 1800).
+    assert.equal(totalProfit.grossEligibleWithdrawalUsd, 1800);
+    // Min withdrawal (500) não bloqueia nos dois casos.
+    assert.equal(defaulted.isEligible, true);
+    assert.equal(totalProfit.isEligible, true);
+  });
+
+  it('validateFirmContract warns when base matters (buffer > 0) and is unverified', () => {
+    const warned = validateFirmContract(makePctFirm(null));
+    assert.ok(
+      warned.unverifiedWarnings.some((w) => w.includes('Base do teto de saque não verificada')),
+      'base ausente com buffer > 0 deve avisar'
+    );
+    const verifiedBase = validateFirmContract(makePctFirm('profit'));
+    assert.ok(
+      !verifiedBase.unverifiedWarnings.some((w) => w.includes('Base do teto de saque')),
+      'base verificada não deve avisar'
+    );
+    // Buffer = 0: bases equivalentes → nenhuma premissa com consequência → sem aviso.
+    const lucid = DEFAULT_PROP_FIRMS_2026.find((f) => f.id === 'lucid-50k-flex');
+    assert.ok(lucid);
+    assert.equal(lucid.fundedRules.profitBufferUsd.value, 0);
+    const noBuffer = validateFirmContract(lucid);
+    assert.ok(
+      !noBuffer.unverifiedWarnings.some((w) => w.includes('Base do teto de saque')),
+      'buffer 0 não gera aviso de base'
+    );
+  });
+
+  it('invariant: every preset with pct > 0 AND buffer > 0 is explicit (verified base or warning)', () => {
+    let checked = 0;
+    for (const firm of DEFAULT_PROP_FIRMS_2026) {
+      const pct = firm.fundedRules.maxWithdrawalPct.value ?? 0;
+      const buffer = firm.fundedRules.profitBufferUsd.value ?? 0;
+      if (pct > 0 && buffer > 0) {
+        checked += 1;
+        const baseField = firm.fundedRules.maxWithdrawalPctBase;
+        const hasVerifiedBase =
+          baseField?.value != null && baseField.status === 'verified';
+        const warned = validateFirmContract(firm).unverifiedWarnings.some((w) =>
+          w.includes('Base do teto de saque')
+        );
+        assert.ok(
+          hasVerifiedBase || warned,
+          `${firm.id}: teto ${pct}% com buffer ${buffer} sem base verificada E sem warning (premissa silenciosa!)`
+        );
+      }
+    }
+    // Sanity: ao menos o Fxify Expert (pct 60 + buffer 1000) é coberto pela
+    // invariante; FundedNext Flex ficou com buffer 0 (oficial) e sai do escopo.
+    assert.ok(checked >= 1, `esperava >= 1 preset com pct>0 e buffer>0, vi ${checked}`);
+  });
+
+  it('target fallback (preset sem target) vira warning — nunca silencioso', () => {
+    const instant = DEFAULT_PROP_FIRMS_2026.find((f) => f.id === 'fundingtraders-instant-50k');
+    assert.ok(instant);
+    const res = validateFirmContract(instant);
+    assert.ok(
+      res.unverifiedWarnings.some((w) => w.includes('Target do preset ausente')),
+      'preset sem target deve avisar que a simulação usa o valor do usuário'
+    );
+    // Preset com target proveniente → sem esse warning.
+    const lucid = DEFAULT_PROP_FIRMS_2026.find((f) => f.id === 'lucid-50k-flex');
+    assert.ok(lucid);
+    const ok = validateFirmContract(lucid);
+    assert.ok(!ok.unverifiedWarnings.some((w) => w.includes('Target do preset ausente')));
   });
 });

@@ -123,12 +123,20 @@
 - **Correção:** nota no UI ("percentis incluem N runs censurados") ou excluir com
   contagem explícita; decidir na fase de specs.
 
-### Q-09 — Base do `maxWithdrawalPct` (lucro acima do buffer) pode divergir por firma 🟡 P3
+### Q-09 — Base do `maxWithdrawalPct` (lucro acima do buffer) pode divergir por firma ✅ Phase 6 (B-04)
 
 - **Problema:** `grossEligible = (profit − buffer) × maxPct/100`; contratos que dizem
   "% do lucro total" (sem subtrair buffer) seriam modelados com saque menor.
 - **Impacto:** subestima saques em presets com buffer + teto percentual.
-- **Correção:** auditar por preset a base contratual (fase de dados) e registrar em notes.
+- **Correção (Phase 6, B-04):** campo `maxWithdrawalPctBase?: ContractualValue<
+  'profit' | 'profit_above_buffer'>` em `FundedAccountRules`; motor usa o default
+  documentado `profit_above_buffer` quando ausente; `validateFirmContract` emite
+  warning quando pct>0 ∧ buffer>0 ∧ base não-verificada (nunca premissa silenciosa),
+  warning de buffer=0 suprimido (bases equivalentes) e warning de fallback de target.
+  Dados: fxify-expert → base `unverified` (tiers só em reviews, sem página oficial);
+  fundednext-flex ×2 → buffer corrigido 500→0 `verified` (help oficial "no buffer
+  rule") + base `profit` `verified`; demais 8 presets pct>0 têm buffer 0 → sem
+  aviso. Invariante testada: pct+buffer>0 nunca silencioso. 146/146.
 
 ### Q-10 — Defaults otimistas do MC (fundedWinRate 92%, eval 58%) 🟡 P3
 

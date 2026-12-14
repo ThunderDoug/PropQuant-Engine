@@ -209,6 +209,35 @@
 - **Riscos de regressão:** pesquisa factual grande (49 presets — parar nos que têm
   pct); se a pesquisa não achar fonte → `unverified` + warning (nunca `verified`).
 
+### B-04 — Implementado (Phase 6)
+
+- **Campo final:** `maxWithdrawalPctBase?: ContractualValue<WithdrawalPctBase>` em
+  `FundedAccountRules` (o `withdrawalBase` do design inicial em `WithdrawalRulePct`
+  não se aplicou — a regra pertence às funded rules). Default documentado =
+  `profit_above_buffer` (ausente ⇒ nenhum número muda nos presets sem divergência).
+- **Motor:** `evaluatePayoutEligibility` aplica a base escolhida; `generateApprovalTrajectory`
+  usa `minProfit = ceil(minW/(pct/100))` quando base = `profit` (sem buffer) e mantém
+  `buffer + …` para a base `profit_above_buffer`.
+- **Warnings (`validateFirmContract`):** (a) pct>0 ∧ buffer>0 ∧ base ausente/null/
+  `status ≠ verified` → warning âmbar; (b) buffer = 0 → silêncio (bases equivalentes,
+  zero consequência numérica); (c) target do preset ausente/zero → "simulação usa o
+  valor informado pelo usuário" (fallback dos engines, antes silencioso).
+- **Tabela de auditoria — 11 presets com `maxWithdrawalPct > 0`:**
+
+| Preset(s) | Buffer | Base | Status |
+|---|---|---|---|
+| lucid-50k-flex, lucid-lucidflex-50k, lucid-lucidflex-25k | 0 | equivalente | n/a (sem aviso) |
+| topstep-50k, topstep-combine-50k-xfa | 0 | equivalente | n/a |
+| tradeify-select-flex-50k, tradeify-select-flex-25k | 0 | equivalente | n/a |
+| fff-premier-plus-eod-50k | 0 | equivalente | n/a |
+| fxify-futures-expert-50k | 1000 | `profit_above_buffer` | **unverified** (tiers 60→100% só em reviews; sem página oficial) → warning |
+| fundednext-futures-flex-50k | **0** (corrigido: era 500 `unverified`) | `profit` | **verified** — help oficial: "Flex does not use a buffer rule" |
+| fundednext-futures-flex-25k | **0** (idem) | `profit` | **verified** — idem (25K = stand-in do Legacy) |
+
+- **Testes:** matriz de bases (default / `profit_above_buffer` / `profit`), warning
+  matrix (ausente → avisa; verificado → silêncio; buffer 0 → silêncio), invariante
+  "pct+buffer>0 nunca silencioso" sobre os 49 presets, fallback de target.
+
 ## B-05 (P2) — CI no GitHub Actions
 
 - **Problema:** 0 workflows; regressões só falham sob execução manual (A6/Q-14).
