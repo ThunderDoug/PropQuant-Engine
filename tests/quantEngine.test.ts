@@ -23,11 +23,13 @@ import {
   calculateStepPreview,
   calculateTradeSizing,
   calculateTradeSizingSensitivityMatrix,
+  computeIntradayWorstEquity,
   computePhaseDrawdownFloor,
   ContractIncompleteError,
   createSeededPrng,
   evaluateConsistency,
   evaluateDailyBreach,
+  evaluateFloorBreach,
   evaluatePayoutEligibility,
   exportSimulationsToCsv,
   generateApprovalTrajectory,
@@ -1437,5 +1439,242 @@ describe('B-01 · MC obeys breachMode soft via shared evaluateDailyBreach (Q-01)
     // Sobrevivência → mais saques aprovados.
     assert.ok(soft3.payout > hard.payout);
     assert.ok(softInf.payout >= soft3.payout);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// B-02 (P0/Q-02) · Excursão adversa intradiária no MC + correção do falso
+// positivo de piso trailing (vitória ≥ drawdown parava a conta indevidamente).
+// ---------------------------------------------------------------------------
+describe('B-02 · MC intraday adverse parity + trailing floor false-positive fix (Q-02)', () => {
+  const baseArb: ArbitrageInputs = {
+    hedgeFactorMode: 'include_dd',
+    drawdownUsd: 2000,
+    evaluationFeeUsd: 98,
+    activationFeeUsd: 0,
+    additionalProfitUsd: 150,
+    totalTargetUsd: 3000,
+    payoutGrossProfitUsd: 2000,
+    profitSplitPct: 90,
+    refundOnFirstPayout: false,
+  };
+
+  function makeFirm(
+    dailyLimit: number,
+    methodology: 'static' | 'trailing_intraday'
+  ): PropFirmPreset {
+    const base = DEFAULT_PROP_FIRMS_2026.find((f) => f.id === 'lucid-50k-flex');
+    assert.ok(base);
+    const daily = makeDailyLossRule(
+      dailyLimit,
+      'balance_based',
+      'verified',
+      '17:00',
+      'America/New_York',
+      '2026-11-01',
+      undefined,
+      undefined
+    );
+    const dd = makeDrawdownRule(10000, methodology, 'equity', null, 'verified');
+    return {
+      ...base,
+      evaluationRules: { ...base.evaluationRules, dailyLossLimit: daily, maxDrawdown: dd },
+      fundedRules: { ...base.fundedRules, dailyLossLimit: daily, maxDrawdown: dd },
+    };
+  }
+
+  const hedge = calculateArbitrage(baseArb).hedgeFactor;
+  const mc = (firm: PropFirmPreset, intradayAdverseOffsetUsd?: number) =>
+    runMonteCarloSimulation(firm, baseArb, hedge, {
+      numRuns: 200,
+      seed: 424242,
+      sizingMode: 'meta_dias_rr',
+      funded101Enabled: false,
+      intradayAdverseOffsetUsd,
+    });
+
+  it('computeIntradayWorstEquity: adverse > 0 usa abertura − dip; ausente usa fechamento', () => {
+    assert.equal(
+      computeIntradayWorstEquity({ openingEquityUsd: 50000, netMesaPnlUsd: 1500 }),
+      50000
+    );
+    assert.equal(
+      computeIntradayWorstEquity({ openingEquityUsd: 50000, netMesaPnlUsd: -2000 }),
+      48000
+    );
+    assert.equal(
+      computeIntradayWorstEquity({
+        openingEquityUsd: 50000,
+        netMesaPnlUsd: 1500,
+        intradayAdverseOffsetUsd: 3000,
+      }),
+      47000
+    );
+    // Adverse negativo é tratado como ausente (espelha o daily sim).
+    assert.equal(
+      computeIntradayWorstEquity({
+        openingEquityUsd: 50000,
+        netMesaPnlUsd: -2000,
+        intradayAdverseOffsetUsd: -500,
+      }),
+      48000
+    );
+  });
+
+  it('evaluateFloorBreach: matrix — sem adverse a base é o piso do início do dia', () => {
+    // Fechamento sempre conta.
+    assert.equal(
+      evaluateFloorBreach({
+        isIntradayMethodology: false,
+        nextEquityUsd: 47999,
+        floorUsd: 48000,
+        floorBeforeUsd: 48000,
+        intradayWorstEquityUsd: 47999,
+        intradayAdverseOffsetUsd: 0,
+      }),
+      true
+    );
+    // Não-trailing: excursão intradiária é ignorada.
+    assert.equal(
+      evaluateFloorBreach({
+        isIntradayMethodology: false,
+        nextEquityUsd: 53000,
+        floorUsd: 51000,
+        floorBeforeUsd: 48000,
+        intradayWorstEquityUsd: 50000,
+        intradayAdverseOffsetUsd: 0,
+      }),
+      false
+    );
+    // REGRESSÃO (bug latente corrigido): vitória eleva o piso acima da abertura
+    // — sem adverse, a abertura NÃO pode violar um piso que ainda não existia.
+    assert.equal(
+      evaluateFloorBreach({
+        isIntradayMethodology: true,
+        nextEquityUsd: 53000,
+        floorUsd: 51000,
+        floorBeforeUsd: 48000,
+        intradayWorstEquityUsd: 50000,
+        intradayAdverseOffsetUsd: 0,
+      }),
+      false
+    );
+    // Abertura abaixo do piso que já existia no início do dia = violação real.
+    assert.equal(
+      evaluateFloorBreach({
+        isIntradayMethodology: true,
+        nextEquityUsd: 50500,
+        floorUsd: 50000,
+        floorBeforeUsd: 50000,
+        intradayWorstEquityUsd: 49500,
+        intradayAdverseOffsetUsd: 0,
+      }),
+      true
+    );
+    // Com adverse observado, a base passa a ser o piso do dia (inclui o pico).
+    assert.equal(
+      evaluateFloorBreach({
+        isIntradayMethodology: true,
+        nextEquityUsd: 53000,
+        floorUsd: 51000,
+        floorBeforeUsd: 48000,
+        intradayWorstEquityUsd: 50500,
+        intradayAdverseOffsetUsd: 2500,
+      }),
+      true
+    );
+  });
+
+  it('daily sim regression: trailing win ≥ drawdown no longer stops the account', () => {
+    const firm = makeFirm(0, 'trailing_intraday');
+    // +3000 com piso de 2000 (input): o piso pós-fecho (51000) fica acima da
+    // abertura (50000) — o check antigo parava a conta; o novo não.
+    const sim = runDailySimulation(
+      [{ id: 'w1', mesaPnlUsd: 3000, intradayPeakOffsetUsd: 700 }],
+      firm,
+      baseArb,
+      hedge,
+      true,
+      undefined,
+      true
+    );
+    assert.notEqual(sim.status, 'Reprovado (Stop)');
+    // Com adverse real cruzando o piso do dia, continua parando.
+    const simAdverse = runDailySimulation(
+      [
+        { id: 'w1', mesaPnlUsd: 3000, intradayPeakOffsetUsd: 700, intradayAdverseOffsetUsd: 60000 },
+      ],
+      firm,
+      baseArb,
+      hedge,
+      true,
+      undefined,
+      true
+    );
+    assert.equal(simAdverse.status, 'Reprovado (Stop)');
+    assert.match(simAdverse.failureReason ?? '', /Trailing Intradiário violado|Drawdown máximo atingido/);
+  });
+
+  it('MC: intraday adverse option triggers floor stop; default keeps healthy baseline', () => {
+    const firmTrailing = makeFirm(0, 'trailing_intraday');
+    // Com adverse de 60000, TODAS as rodadas violam o piso no dia 1.
+    const withAdverse = mc(firmTrailing, 60000);
+    assert.deepEqual(
+      {
+        stopInEvalCount: withAdverse.stopInEvalCount,
+        stopInFundedCount: withAdverse.stopInFundedCount,
+        payoutCount: withAdverse.payoutCount,
+      },
+      { stopInEvalCount: 200, stopInFundedCount: 0, payoutCount: 0 }
+    );
+    // Sem adverse: baseline saudável congelada (era 200/200/0 pelo falso
+    // positivo antes da correção do piso).
+    const baseline = mc(firmTrailing);
+    assert.deepEqual(
+      {
+        stopInEvalCount: baseline.stopInEvalCount,
+        stopInFundedCount: baseline.stopInFundedCount,
+        payoutCount: baseline.payoutCount,
+      },
+      { stopInEvalCount: 77, stopInFundedCount: 49, payoutCount: 74 }
+    );
+  });
+
+  it('MC: adverse also feeds the daily-loss check (parity with daily sim)', () => {
+    const firmStatic = makeFirm(500, 'static');
+    // Adverse 600 > limite diário 500: qualquer dia (mesmo vencedor) estoura.
+    const withAdverse = mc(firmStatic, 600);
+    assert.deepEqual(
+      {
+        stopInEvalCount: withAdverse.stopInEvalCount,
+        stopInFundedCount: withAdverse.stopInFundedCount,
+        payoutCount: withAdverse.payoutCount,
+        incompleteCount: withAdverse.incompleteCount,
+      },
+      { stopInEvalCount: 200, stopInFundedCount: 0, payoutCount: 0, incompleteCount: 0 }
+    );
+    // Paridade: o daily sim com a mesma entrada para pelo mesmo motivo.
+    const dailySim = runDailySimulation(
+      [{ id: 'w1', mesaPnlUsd: 1500, intradayPeakOffsetUsd: 0, intradayAdverseOffsetUsd: 600 }],
+      firmStatic,
+      baseArb,
+      hedge,
+      true,
+      undefined,
+      true
+    );
+    assert.equal(dailySim.status, 'Reprovado (Stop)');
+    assert.match(dailySim.failureReason ?? '', /Perda diária excedeu/);
+    // Sem adverse o mesmo dia não estoura o limite diário.
+    const dailyNoAdverse = runDailySimulation(
+      [{ id: 'w1', mesaPnlUsd: 1500, intradayPeakOffsetUsd: 0 }],
+      firmStatic,
+      baseArb,
+      hedge,
+      true,
+      undefined,
+      true
+    );
+    assert.equal(dailyNoAdverse.status, 'Em Andamento');
   });
 });

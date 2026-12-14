@@ -897,6 +897,60 @@ export function evaluateDailyBreach(args: {
   return { softBreachToday: true, isTerminalDailyBreach: false, violationReason: undefined };
 }
 
+/**
+ * Pior equity intradiária compartilhada entre `runDailySimulation` e
+ * `runMonteCarloSimulation` (B-02/Q-02): com adverse informado, mede a excursão
+ * abaixo da equity de abertura; sem adverse, o pior ponto do dia é o fechamento
+ * (perda do dia). Espelha exatamente o histórico do daily sim.
+ */
+export function computeIntradayWorstEquity(args: {
+  openingEquityUsd: number;
+  netMesaPnlUsd: number;
+  intradayAdverseOffsetUsd?: number;
+}): number {
+  const { openingEquityUsd, netMesaPnlUsd, intradayAdverseOffsetUsd } = args;
+  return intradayAdverseOffsetUsd && intradayAdverseOffsetUsd > 0
+    ? roundCurrency(openingEquityUsd - intradayAdverseOffsetUsd)
+    : openingEquityUsd + Math.min(0, netMesaPnlUsd);
+}
+
+/**
+ * Violação de piso compartilhada entre `runDailySimulation` e
+ * `runMonteCarloSimulation` (B-02/Q-02).
+ *
+ * - Fechamento (`nextEquity`) sempre é comparado ao piso do dia (inclui pico e
+ *   fecho no `effectiveHwm`).
+ * - A excursão intradiária só conta nas metodologias trailing intradiário, e a
+ *   base de comparação é:
+ *     - **sem adverse** → o piso do **início do dia** (`floorBeforeUsd`): sem
+ *       amostra de dip, a abertura só pode violar um piso que já existia —
+ *       comparar contra o piso elevado pelo próprio fecho produziria falso
+ *       positivo em qualquer vitória ≥ drawdown (correção de bug latente);
+ *     - **com adverse** → o piso do dia (`floorUsd`): o dip é observado e pode
+ *       ter cruzado o piso elevado pelo pico intradiário.
+ */
+export function evaluateFloorBreach(args: {
+  isIntradayMethodology: boolean;
+  nextEquityUsd: number;
+  floorUsd: number;
+  floorBeforeUsd: number;
+  intradayWorstEquityUsd: number;
+  intradayAdverseOffsetUsd: number;
+}): boolean {
+  const {
+    isIntradayMethodology,
+    nextEquityUsd,
+    floorUsd,
+    floorBeforeUsd,
+    intradayWorstEquityUsd,
+    intradayAdverseOffsetUsd,
+  } = args;
+  if (nextEquityUsd <= floorUsd) return true;
+  if (!isIntradayMethodology) return false;
+  const basisUsd = intradayAdverseOffsetUsd > 0 ? floorUsd : floorBeforeUsd;
+  return intradayWorstEquityUsd <= basisUsd;
+}
+
 export function runDailySimulation(
   entries: DailyTradeEntry[],
   firm: PropFirmPreset,
@@ -1085,10 +1139,11 @@ export function runDailySimulation(
       effectiveHwm = Math.max(effectiveHwm, roundCurrency(phaseEquity + entry.intradayPeakOffsetUsd));
     }
 
-    const intradayWorstEquity =
-      entry.intradayAdverseOffsetUsd && entry.intradayAdverseOffsetUsd > 0
-        ? roundCurrency(phaseEquity - entry.intradayAdverseOffsetUsd)
-        : phaseEquity + Math.min(0, netMesaPnlUsd);
+    const intradayWorstEquity = computeIntradayWorstEquity({
+      openingEquityUsd: phaseEquity,
+      netMesaPnlUsd,
+      intradayAdverseOffsetUsd: entry.intradayAdverseOffsetUsd,
+    });
 
     const nextEquity = roundCurrency(phaseEquity + netMesaPnlUsd);
     if (isTrailingEod || isIntradayDd) {
@@ -1131,7 +1186,14 @@ export function runDailySimulation(
     violationReason = dailyBreach.violationReason;
     if (
       !violationReason &&
-      (nextEquity <= floorUsd || (isIntradayDd && intradayWorstEquity <= floorUsd))
+      evaluateFloorBreach({
+        isIntradayMethodology: isIntradayDd,
+        nextEquityUsd: nextEquity,
+        floorUsd,
+        floorBeforeUsd: floorBefore,
+        intradayWorstEquityUsd: intradayWorstEquity,
+        intradayAdverseOffsetUsd: entry.intradayAdverseOffsetUsd ?? 0,
+      })
     ) {
       violationReason =
         isIntradayDd && entry.intradayPeakOffsetUsd > 0
@@ -1967,6 +2029,12 @@ export function calculateFundedMethod101(
 export interface MonteCarloOptions extends RandomSimulationOptions {
   numRuns?: number;
   maxDays?: number;
+  /**
+   * Excursão adversa intradiária em USD (B-02/Q-02), espelhando o campo
+   * `DailyTradeEntry.intradayAdverseOffsetUsd` do runDailySimulation.
+   * Default 0 = sem excursão (comportamento histórico do MC, bit-idêntico).
+   */
+  intradayAdverseOffsetUsd?: number;
 }
 
 function getQuantile(sorted: number[], q: number): number {
@@ -2042,6 +2110,8 @@ export function runMonteCarloSimulation(
     options.fundedStopMaxUsd ?? Math.min(fundedDdLimit, fundedShortTarget * 10)
   );
   const fundedWinRate = Math.max(50, Math.min(99, options.fundedWinRatePct ?? 92)) / 100;
+  // B-02: excursão adversa intradiária (default 0 = histórico bit-idêntico).
+  const intradayAdverseOffsetUsd = options.intradayAdverseOffsetUsd ?? 0;
 
   const phase1Target =
     (firm.evaluationRules.phase1TargetUsd.value ?? firm.phase1TargetUsd) > 0
@@ -2231,12 +2301,17 @@ export function runMonteCarloSimulation(
         fundedSteps.push({ netMesaPnlUsd: mesaPnlUsd });
       }
 
+      const intradayWorstEquity = computeIntradayWorstEquity({
+        openingEquityUsd: phaseEquity,
+        netMesaPnlUsd: mesaPnlUsd,
+        intradayAdverseOffsetUsd,
+      });
       const activeDailyRule = isFunded
         ? firm.fundedRules.dailyLossLimit
         : firm.evaluationRules.dailyLossLimit;
       const dailyBreach = evaluateDailyBreach({
         dayIndex: day,
-        worstDailyLossUsd: mesaPnlUsd,
+        worstDailyLossUsd: Math.min(mesaPnlUsd, -intradayAdverseOffsetUsd),
         rule: {
           dailyLossLimitUsd: activeDailyLoss,
           breachMode: activeDailyRule.breachMode,
@@ -2247,7 +2322,14 @@ export function runMonteCarloSimulation(
         softBreachEvents,
       });
       const violatedDaily = dailyBreach.isTerminalDailyBreach;
-      const violatedFloor = nextEquity <= floorUsd;
+      const violatedFloor = evaluateFloorBreach({
+        isIntradayMethodology: isIntraday,
+        nextEquityUsd: nextEquity,
+        floorUsd,
+        floorBeforeUsd: floorBefore,
+        intradayWorstEquityUsd: intradayWorstEquity,
+        intradayAdverseOffsetUsd: intradayAdverseOffsetUsd,
+      });
 
       if (violatedDaily || violatedFloor) {
         status = 'Reprovado (Stop)';
