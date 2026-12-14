@@ -224,7 +224,10 @@ export interface ArbitrageOutputs {
     subscriptionFeePaid?: number;
     activationFeePaid: number;
     grossPayout: number;
+    /** Valor contratual do reembolso (qualquer N; B-03). So entra em firstPayoutNet quando N=1. */
     feeRefund: number;
+    /** Em qual payout o reembolso e creditado (ex.: onefunded = 3); null = sem reembolso. */
+    feeRefundPayoutNumber?: number | null;
     firstPayoutNet: number;
     subsequentPayoutNet: number;
     breakEvenProfitNeeded: number;

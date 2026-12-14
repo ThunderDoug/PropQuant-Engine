@@ -1099,16 +1099,31 @@ describe('Subscription billing cycles & Nth-payout fee refund', () => {
   });
 
   it('refundOnPayoutNumber controls which payout refunds the fee (onefunded = 3)', () => {
+    const none = calculateArbitrage({ ...base, refundOnFirstPayout: false });
     const first = calculateArbitrage({ ...base, refundOnPayoutNumber: 1 });
     const third = calculateArbitrage({ ...base, refundOnPayoutNumber: 3 });
+
+    // N=1: comportamento historico inalterado (byte-identico).
     assert.equal(first.scenarioB.feeRefund, 207);
-    assert.equal(third.scenarioB.feeRefund, 0);
+    assert.equal(first.scenarioB.feeRefundPayoutNumber, 1);
+    assert.equal(first.scenarioB.firstPayoutNet, none.scenarioB.firstPayoutNet + 207);
+
+    // B-03: reembolso em N=3 e direito contratual — valor aparece e o
+    // break-even o considera, mas NAO infla o 1o payout (chega no 3o).
+    assert.equal(third.scenarioB.feeRefund, 207);
+    assert.equal(third.scenarioB.feeRefundPayoutNumber, 3);
+    assert.equal(third.scenarioB.firstPayoutNet, none.scenarioB.firstPayoutNet);
+    assert.ok(third.scenarioB.breakEvenProfitNeeded < none.scenarioB.breakEvenProfitNeeded);
+    // Sem regra de reembolso: zero + payoutNumber nulo.
+    assert.equal(none.scenarioB.feeRefund, 0);
+    assert.equal(none.scenarioB.feeRefundPayoutNumber, null);
 
     // Retrocompatibilidade do booleano refundOnFirstPayout.
     const legacyTrue = calculateArbitrage({ ...base, refundOnFirstPayout: true });
     const legacyFalse = calculateArbitrage({ ...base, refundOnFirstPayout: false });
     assert.equal(legacyTrue.scenarioB.feeRefund, 207);
     assert.equal(legacyFalse.scenarioB.feeRefund, 0);
+    assert.equal(legacyFalse.scenarioB.feeRefundPayoutNumber, null);
   });
 
   it('daily simulation charges subscription cycles in cumulative fees', () => {

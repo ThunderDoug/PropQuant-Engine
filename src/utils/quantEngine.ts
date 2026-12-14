@@ -157,6 +157,7 @@ export function calculateArbitrage(inputs: ArbitrageInputs): ArbitrageOutputs {
       activationFeePaid: 0,
       grossPayout: 0,
       feeRefund: 0,
+      feeRefundPayoutNumber: null,
       firstPayoutNet: 0,
       subsequentPayoutNet: 0,
       breakEvenProfitNeeded: 0,
@@ -212,9 +213,23 @@ export function calculateArbitrage(inputs: ArbitrageInputs): ArbitrageOutputs {
   const activationFeePaid = roundCurrency(activationFeeUsd);
   const grossPayout = roundCurrency(payoutGrossProfitUsd * splitRatio);
   const refundAtPayout = refundOnPayoutNumber ?? (refundOnFirstPayout ? 1 : null);
-  const feeRefund = refundAtPayout === 1 ? evaluationFeePaid : 0;
+  // B-03: o reembolso contratual vale para QUALQUER payout N (ex.: onefunded N=3).
+  // O valor fica explicito em feeRefund + feeRefundPayoutNumber; em firstPayoutNet
+  // so entra quando N=1 (chega no 1o payout). O break-even considera o reembolso
+  // em qualquer N, pois reduz o custo liquido ao final do ciclo.
+  const feeRefundPayoutNumber =
+    refundAtPayout !== null && Number.isFinite(refundAtPayout) && refundAtPayout >= 1
+      ? Math.floor(refundAtPayout)
+      : null;
+  const feeRefund = feeRefundPayoutNumber !== null ? evaluationFeePaid : 0;
+  const feeRefundAtFirstPayout = feeRefundPayoutNumber === 1 ? feeRefund : 0;
   const firstPayoutNet = roundCurrency(
-    grossPayout + feeRefund - evaluationFeePaid - subscriptionFeePaid - activationFeePaid - accumulatedHedgeLoss
+    grossPayout +
+      feeRefundAtFirstPayout -
+      evaluationFeePaid -
+      subscriptionFeePaid -
+      activationFeePaid -
+      accumulatedHedgeLoss
   );
   const subsequentPayoutNet = roundCurrency(payoutGrossProfitUsd * splitRatio);
 
@@ -242,6 +257,7 @@ export function calculateArbitrage(inputs: ArbitrageInputs): ArbitrageOutputs {
       activationFeePaid,
       grossPayout,
       feeRefund,
+      feeRefundPayoutNumber,
       firstPayoutNet,
       subsequentPayoutNet,
       breakEvenProfitNeeded,
