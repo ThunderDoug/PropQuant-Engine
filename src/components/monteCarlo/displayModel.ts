@@ -52,3 +52,25 @@ export function buildMonteCarloKpiDisplay(summary: MonteCarloSummary): MonteCarl
     avgDays: `${summary.avgDaysToFinish.toFixed(1)}d`,
   };
 }
+
+export interface ContractWarningDisplay {
+  show: boolean;
+  /** Warnings unidos + sufixo editorial do módulo (nada quando vazio). */
+  message: string;
+}
+
+/**
+ * Flags de contrato (unverifiedWarnings) → aviso exibido no topo do módulo.
+ * `show` espelha a condição original `length > 0`; `message` congela o texto.
+ */
+export function buildContractWarningDisplay(
+  unverifiedWarnings: readonly string[]
+): ContractWarningDisplay {
+  const show = unverifiedWarnings.length > 0;
+  return {
+    show,
+    message: show
+      ? `${unverifiedWarnings.join(' · ')}. Os resultados são estimativas — confirme as regras no site do firmante.`
+      : '',
+  };
+}

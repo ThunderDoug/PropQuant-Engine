@@ -14,7 +14,7 @@ import {
   formatUsd,
   runMonteCarloSimulation,
 } from '../utils/quantEngine';
-import { buildMonteCarloKpiDisplay } from './monteCarlo/displayModel';
+import { buildContractWarningDisplay, buildMonteCarloKpiDisplay } from './monteCarlo/displayModel';
 
 interface MonteCarloModuleProps {
   firm: PropFirmPreset;
@@ -198,10 +198,11 @@ export function MonteCarloModule({
 
   const maxHistCount = Math.max(1, ...summary.histogram.map((b) => b.count));
   const kpi = buildMonteCarloKpiDisplay(summary);
+  const contractWarning = buildContractWarningDisplay(contractValidation.unverifiedWarnings);
 
   return (
     <div className="space-y-8">
-      {contractValidation.unverifiedWarnings.length > 0 && (
+      {contractWarning.show && (
         <div
           role="status"
           className="flex items-start gap-2.5 rounded-xl border border-dashed border-amber-500/50 bg-amber-500/5 px-4 py-3 text-xs text-amber-800 dark:text-amber-200"
@@ -209,7 +210,7 @@ export function MonteCarloModule({
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
           <div>
             <span className="font-semibold">Insumos não verificados oficialmente:</span>{' '}
-            {contractValidation.unverifiedWarnings.join(' · ')}. Os resultados são estimativas — confirme as regras no site do firmante.
+            {contractWarning.message}
           </div>
         </div>
       )}

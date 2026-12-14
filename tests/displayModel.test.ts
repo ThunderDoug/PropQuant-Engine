@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { buildMonteCarloKpiDisplay } from '../src/components/monteCarlo/displayModel.ts';
+import {
+  buildContractWarningDisplay,
+  buildMonteCarloKpiDisplay,
+} from '../src/components/monteCarlo/displayModel.ts';
 import { DEFAULT_PROP_FIRMS_2026 } from '../src/data/propFirms2026.ts';
 import {
   ArbitrageInputs,
 } from '../src/types/quant.ts';
+import { validateFirmContract } from '../src/utils/contractual.ts';
 import {
   calculateArbitrage,
   formatUsd,
@@ -60,5 +64,29 @@ describe('B-07 · MonteCarlo displayModel (puro)', () => {
     assert.equal(kpi.negativeOutcomeIsLow, summary.negativeOutcomeRatePct <= 5);
     assert.match(kpi.payoutSuccessPct, /^\d+\.\d%$/);
     assert.match(kpi.avgDays, /^\d+\.\dd$/);
+  });
+
+  it('flags de contrato (unverifiedWarnings) viram os avisos corretos', () => {
+    // Fxify Expert: warning real (base do teto não verificada — B-04/Q-09).
+    const fxify = DEFAULT_PROP_FIRMS_2026.find((f) => f.id === 'fxify-futures-expert-50k');
+    assert.ok(fxify);
+    const validation = validateFirmContract(fxify);
+    assert.ok(validation.unverifiedWarnings.length > 0, 'fxify deve ter warnings');
+
+    const disp = buildContractWarningDisplay(validation.unverifiedWarnings);
+    assert.equal(disp.show, true);
+    assert.ok(disp.message.includes(validation.unverifiedWarnings[0]!));
+    assert.ok(
+      disp.message.endsWith('Os resultados são estimativas — confirme as regras no site do firmante.')
+    );
+    // Junção de múltiplos warnings (lista sintética — nem todo firm tem 2+).
+    const multi = buildContractWarningDisplay(['aviso um', 'aviso dois']);
+    assert.equal(multi.show, true);
+    assert.ok(multi.message.startsWith('aviso um · aviso dois'));
+
+    // Lista vazia → aviso escondido e mensagem vazia (sem JSX fantasma).
+    const empty = buildContractWarningDisplay([]);
+    assert.equal(empty.show, false);
+    assert.equal(empty.message, '');
   });
 });
