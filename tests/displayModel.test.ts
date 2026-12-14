@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { buildArbitrageScenarioDisplay } from '../src/components/arbitrage/displayModel.ts';
 import {
   buildContractWarningDisplay,
   buildMonteCarloKpiDisplay,
@@ -19,6 +20,18 @@ import {
 // B-07 · Testes de UI: displayModels puros (sem DOM — o repo não tem jsdom).
 // Critério: um número vindo do engine aparece formatado no valor exibido.
 // ---------------------------------------------------------------------------
+const testArb: ArbitrageInputs = {
+  hedgeFactorMode: 'include_dd',
+  drawdownUsd: 2000,
+  evaluationFeeUsd: 98,
+  activationFeeUsd: 0,
+  additionalProfitUsd: 150,
+  totalTargetUsd: 3000,
+  payoutGrossProfitUsd: 2000,
+  profitSplitPct: 90,
+  refundOnFirstPayout: false,
+};
+
 describe('B-07 · MonteCarlo displayModel (puro)', () => {
   it('engine → display: números do MC aparecem formatados no KPI strip', () => {
     const firm = DEFAULT_PROP_FIRMS_2026.find((f) => f.id === 'lucid-50k-flex');
@@ -88,5 +101,37 @@ describe('B-07 · MonteCarlo displayModel (puro)', () => {
     const empty = buildContractWarningDisplay([]);
     assert.equal(empty.show, false);
     assert.equal(empty.message, '');
+  });
+});
+
+describe('B-07 · Arbitrage displayModel (puro)', () => {
+  it('engine → display: números dos Cenários A/B aparecem formatados', () => {
+    const outputs = calculateArbitrage(testArb);
+    const d = buildArbitrageScenarioDisplay(outputs, false);
+
+    // Golden congelado (arbitragem fixa): número do engine → string exibida.
+    assert.equal(d.scenarioA.propFirmLoss, '-$2.000,00');
+    assert.equal(d.scenarioA.feeCost, '-$98,00');
+    assert.equal(d.scenarioA.brokerGain, '+$2.248,00');
+    assert.equal(d.scenarioA.netResult, '+$150,00');
+    assert.equal(d.scenarioB.accumulatedHedgeLoss, '-$3.372,00');
+    assert.equal(d.scenarioB.grossPayout, '+$1.800,00');
+    assert.equal(d.scenarioB.feeRefund, '$0,00');
+    assert.equal(d.scenarioB.firstPayoutNet, '-$1.670,00');
+    assert.equal(d.scenarioB.firstPayoutNetIsNegative, true);
+    assert.equal(d.scenarioB.subsequentPayoutNet, '+$1.800,00');
+    assert.equal(d.scenarioB.breakEvenProfitNeeded, '$3.855,56');
+    assert.equal(d.scenarioB.showActivationFee, false); // activationFee 0
+
+    // fee_only força $0,00 no lugar da perda da mesa.
+    const feeOnly = buildArbitrageScenarioDisplay(outputs, true);
+    assert.equal(feeOnly.scenarioA.propFirmLoss, '$0,00');
+
+    // Invariante: display == formato do número do engine.
+    assert.equal(d.scenarioA.netResult, formatUsd(outputs.scenarioA.netResult, true));
+    assert.equal(
+      d.scenarioB.firstPayoutNet,
+      formatUsd(outputs.scenarioB.firstPayoutNet, true)
+    );
   });
 });
