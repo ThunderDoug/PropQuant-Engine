@@ -20,11 +20,13 @@ import {
   calculateTradeSizingSensitivityMatrix,
   computePhaseDrawdownFloor,
   ContractIncompleteError,
+  createSeededPrng,
   evaluateConsistency,
   evaluatePayoutEligibility,
   exportSimulationsToCsv,
   generateApprovalTrajectory,
   generateRandomTrajectory,
+  generateStopOutTrajectory,
   roundCurrency,
   runDailySimulation,
   runMonteCarloSimulation,
@@ -1115,5 +1117,131 @@ describe('Subscription billing cycles & Nth-payout fee refund', () => {
     );
     // 100 (1ª taxa) + 50 × 2 ciclos extras = 200
     assert.equal(sim.feesPaidTotalUsd, 200);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// B-06 · Characterization tests (rede de segurança para as correções P0 B-01/B-02)
+// ---------------------------------------------------------------------------
+describe('B-06 · Characterization: stop-out trajectories, PRNG, method101 guard & MC golden', () => {
+  const baseArb: ArbitrageInputs = {
+    hedgeFactorMode: 'include_dd',
+    drawdownUsd: 2000,
+    evaluationFeeUsd: 98,
+    activationFeeUsd: 0,
+    additionalProfitUsd: 150,
+    totalTargetUsd: 3000,
+    payoutGrossProfitUsd: 2000,
+    profitSplitPct: 90,
+    refundOnFirstPayout: false,
+  };
+
+  it('generateStopOutTrajectory (default) yields 3 steps that breach the static drawdown floor', () => {
+    const firm = makeTestFirm();
+    const entries = generateStopOutTrajectory(firm, baseArb);
+    assert.equal(entries.length, 3);
+    assert.deepEqual(entries.map((e) => e.mesaPnlUsd), [-800, 400, -1600]);
+    const sim = runDailySimulation(
+      entries,
+      firm,
+      baseArb,
+      calculateArbitrage(baseArb).hedgeFactor,
+      true,
+      undefined,
+      true
+    );
+    assert.equal(sim.status, 'Reprovado (Stop)');
+    assert.match(sim.failureReason ?? '', /Drawdown máximo atingido/);
+  });
+
+  it('generateStopOutTrajectory (Trailing Intradiário) yields 2 steps breaching intraday trailing', () => {
+    const firm = DEFAULT_PROP_FIRMS_2026.find((f) => f.id === 'apex-50k');
+    assert.ok(firm);
+    assert.equal(firm.drawdownType, 'Trailing Intradiário');
+    const entries = generateStopOutTrajectory(firm, baseArb);
+    assert.equal(entries.length, 2);
+    assert.deepEqual(entries.map((e) => e.mesaPnlUsd), [700, -1300]);
+    assert.deepEqual(entries.map((e) => e.intradayPeakOffsetUsd), [1100, 900]);
+    const sim = runDailySimulation(
+      entries,
+      firm,
+      baseArb,
+      calculateArbitrage(baseArb).hedgeFactor,
+      true,
+      undefined,
+      true
+    );
+    assert.equal(sim.status, 'Reprovado (Stop)');
+    assert.match(sim.failureReason ?? '', /Trailing Intradiário violado/);
+  });
+
+  it('createSeededPrng is deterministic and coerces edge seeds', () => {
+    const a = createSeededPrng(42);
+    const b = createSeededPrng(42);
+    assert.deepEqual([a.next(), a.next(), a.next()], [b.next(), b.next(), b.next()]);
+    // Seed 0 é coercido para 1 (evita estado degenerado).
+    assert.equal(createSeededPrng(0).seed, createSeededPrng(1).seed);
+    // Seed automática é reproduzível ao ser re-passada.
+    const auto = createSeededPrng();
+    const replay = createSeededPrng(auto.seed);
+    assert.ok(auto.seed > 0);
+    assert.equal(auto.next(), replay.next());
+  });
+
+  it('calculateFundedMethod101 fails closed on non-positive inputs', () => {
+    const out = calculateFundedMethod101(
+      {
+        shortTargetUsd: 0,
+        remainingDrawdownUsd: 1500,
+        stopLossPoints: 100,
+        activeDaysTarget: 5,
+        statisticalWinRatePct: 92,
+      },
+      'US100',
+      1,
+      baseArb,
+      1.1,
+      true
+    );
+    assert.equal(out.isValid, false);
+    assert.match(out.validationError ?? '', /maiores que zero/);
+    assert.equal(out.propFirmLot, 0);
+    assert.equal(out.effectiveHedgeFactor, 0);
+  });
+
+  it('MC golden (seed 424242, lucid-50k-flex): frozen distribution guards B-01/B-02 refactors', () => {
+    const firm = makeTestFirm();
+    const out = calculateArbitrage(baseArb);
+    assert.equal(out.hedgeFactor, 1.124);
+    const run = runMonteCarloSimulation(firm, baseArb, out.hedgeFactor, {
+      numRuns: 200,
+      seed: 424242,
+      funded101Enabled: true,
+      fundedShortTargetUsd: 200,
+      fundedStopMaxUsd: 1500,
+    });
+    assert.equal(run.seedUsed, 424242);
+    // Contagens congeladas — qualquer mudança de semântica do MC altera estes números.
+    assert.deepEqual(
+      {
+        stopInEvalCount: run.stopInEvalCount,
+        stopInFundedCount: run.stopInFundedCount,
+        payoutCount: run.payoutCount,
+        incompleteCount: run.incompleteCount,
+      },
+      { stopInEvalCount: 74, stopInFundedCount: 20, payoutCount: 106, incompleteCount: 0 }
+    );
+    assert.equal(run.evalPassRatePct, 63);
+    assert.equal(run.payoutSuccessRatePct, 53);
+    assert.equal(run.stopOutRatePct, 47);
+    assert.equal(run.negativeOutcomeRatePct, 38);
+    assert.equal(run.expectedNetUsd, -2540.08);
+    assert.equal(run.medianNetUsd, 150);
+    assert.equal(run.p10NetUsd, -7908.11);
+    assert.equal(run.p90NetUsd, 2604.5);
+    assert.equal(run.avgDaysToFinish, 6.59);
+    assert.equal(run.avgMaxBrokerOutlayUsd, 4436.69);
+    assert.equal(run.minNetUsd, -7908.11);
+    assert.equal(run.maxNetUsd, 2645);
   });
 });
