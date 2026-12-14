@@ -8,7 +8,16 @@ import {
   buildContractWarningDisplay,
   buildMonteCarloKpiDisplay,
 } from '../src/components/monteCarlo/displayModel.ts';
+import {
+  buildPhase11KpiDisplay,
+  formatPct,
+} from '../src/components/portfolioQuant/displayModel.ts';
 import { DEFAULT_PROP_FIRMS_2026 } from '../src/data/propFirms2026.ts';
+import {
+  runPathDependentPortfolioMonteCarlo,
+  type PathDependentJointScenario,
+  type PathDependentPortfolioAccount,
+} from '../src/utils/pathDependentPortfolioMonteCarloEngine.ts';
 import {
   ArbitrageInputs,
 } from '../src/types/quant.ts';
@@ -178,5 +187,86 @@ describe('B-07 · Arbitrage notices (flags de contrato → banners)', () => {
       )
     );
     assert.equal(unverified.missing.show, false, 'fxify não tem campos críticos ausentes');
+  });
+});
+
+describe('B-07 · PortfolioQuant displayModel (puro — KPI Fase 11)', () => {
+  it('engine → display: números da Fase 11 aparecem formatados no KPI strip', () => {
+    // Setup mínimo espelhando tests/pathDependentPortfolioMonteCarloEngine.test.ts.
+    const original = DEFAULT_PROP_FIRMS_2026.find((item) => item.id === 'lucid-50k-flex');
+    assert.ok(original);
+    const firm = {
+      ...original,
+      evaluationRules: {
+        ...original.evaluationRules,
+        phase1TargetUsd: { ...original.evaluationRules.phase1TargetUsd, value: 1000, status: 'verified' as const },
+        minTradingDays: { ...original.evaluationRules.minTradingDays, value: 1, status: 'verified' as const },
+        consistency: { ...original.evaluationRules.consistency, methodology: 'none' as const },
+        dailyLossLimit: { ...original.evaluationRules.dailyLossLimit, methodology: 'none' as const },
+        maxDrawdown: {
+          ...original.evaluationRules.maxDrawdown,
+          methodology: 'static' as const,
+          amountUsd: { ...original.evaluationRules.maxDrawdown.amountUsd, value: 1000, status: 'verified' as const },
+          basis: 'balance' as const,
+        },
+      },
+      fundedRules: {
+        ...original.fundedRules,
+        dailyLossLimit: { ...original.fundedRules.dailyLossLimit, methodology: 'none' as const },
+        maxDrawdown: {
+          ...original.fundedRules.maxDrawdown,
+          methodology: 'static' as const,
+          amountUsd: { ...original.fundedRules.maxDrawdown.amountUsd, value: 1000, status: 'verified' as const },
+          basis: 'balance' as const,
+        },
+      },
+    };
+    const account: PathDependentPortfolioAccount = {
+      accountId: 'A-1',
+      firm,
+      initialPhase: 'evaluation_phase_1',
+      hedgeRatio: 1,
+    };
+    const scenario: PathDependentJointScenario = {
+      scenarioId: 'up-day',
+      probability: 1,
+      marketEvent: 'single test market event',
+      outcomes: {
+        'A-1': {
+          grossPnlUsd: 25,
+          outcomeType: 'win',
+          accountStatus: 'active',
+          payoutStatus: 'not_eligible',
+        },
+      },
+      accountPaths: { 'A-1': { sessionId: 'session-1' } },
+    };
+    const data = runPathDependentPortfolioMonteCarlo({
+      accounts: [account],
+      scenarios: [scenario],
+      iterations: 20,
+      horizonPeriods: 3,
+      seed: 12345,
+      availableCashUsd: 100,
+    });
+
+    const kpi = buildPhase11KpiDisplay(data, { horizonPeriods: 3, availableCashUsd: 100 });
+
+    // Golden do engine (seed 12345): sobrevivência 1 → '100.0%'.
+    assert.equal(data.portfolioSurvivalProbability, 1);
+    assert.equal(kpi.survivalPct, '100.0%');
+    assert.equal(kpi.stopPct, formatPct(data.portfolioStopProbability));
+
+    // Invariante: display == formato do número do engine.
+    assert.equal(kpi.externalP95, formatUsd(data.externalCapitalRequiredP95Usd));
+    assert.equal(kpi.externalP50, formatUsd(data.externalCapitalRequiredP50Usd));
+    assert.equal(kpi.externalMax, formatUsd(data.maximumExternalCapitalRequiredUsd));
+    assert.equal(kpi.endingCashP50, formatUsd(data.endingCashBalanceP50Usd));
+    assert.equal(kpi.payoutOpportunity, formatUsd(data.expectedContractualPayoutOpportunityUsd));
+    assert.equal(kpi.opportunityProbability, formatPct(data.payoutOpportunityProbability));
+    assert.equal(kpi.realizedPayout, formatUsd(data.expectedRealizedPayoutUsd));
+    assert.equal(kpi.avgPeriods, data.averagePeriodsSimulated.toFixed(1));
+    assert.equal(kpi.endingCashIsHealthy, data.endingCashBalanceP50Usd >= 100);
+    assert.match(kpi.survivalPct, /^\d+\.\d%$/);
   });
 });

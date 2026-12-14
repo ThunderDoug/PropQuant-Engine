@@ -55,6 +55,7 @@ import {
 } from '../utils/pathDependentPortfolioMonteCarloEngine';
 import { runPortfolioSurvivalAnalysis } from '../utils/portfolioSurvivalEngine';
 import { formatFactor, formatUsd } from '../utils/quantEngine';
+import { buildPhase11KpiDisplay, formatPct } from './portfolioQuant/displayModel';
 import {
   runUnifiedPortfolioSimulation,
   type UnifiedPortfolioAccount,
@@ -142,10 +143,6 @@ function inferOutcomeType(grossPnlUsd: number): JointOutcomeType {
   if (grossPnlUsd > 0) return 'win';
   if (grossPnlUsd < 0) return 'loss';
   return 'flat';
-}
-
-function formatPct(value: number, decimals = 1): string {
-  return `${(value * 100).toFixed(decimals)}%`;
 }
 
 function pickInitialFirms(firms: PropFirmPreset[], activeFirm: PropFirmPreset): [PropFirmPreset, PropFirmPreset] {
@@ -554,6 +551,10 @@ export function PortfolioQuantModule({
     effectiveMinActiveAccounts,
     maxPortfolioLossUsd,
   ]);
+
+  const phase11Kpi = phase11Result.data
+    ? buildPhase11KpiDisplay(phase11Result.data, { horizonPeriods, availableCashUsd })
+    : null;
 
   // Phase 9: Unified Portfolio Simulation
   const phase9Result = useMemo(() => {
@@ -1876,11 +1877,11 @@ export function PortfolioQuantModule({
                     Sobrevivência do Portfólio (Fase 11)
                   </p>
                   <p className="mt-1.5 font-mono text-2xl font-bold tabular-nums text-slate-950 dark:text-white">
-                    {formatPct(phase11Result.data.portfolioSurvivalProbability)}
+                    {phase11Kpi!.survivalPct}
                   </p>
                   <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                    Média de {phase11Result.data.averagePeriodsSimulated.toFixed(1)}/{horizonPeriods} dias · Stop:{' '}
-                    {formatPct(phase11Result.data.portfolioStopProbability)}
+                    Média de {phase11Kpi!.avgPeriods}/{horizonPeriods} dias · Stop:{' '}
+                    {phase11Kpi!.stopPct}
                   </p>
                 </div>
 
@@ -1889,11 +1890,11 @@ export function PortfolioQuantModule({
                     Capital Externo Exigido (P95)
                   </p>
                   <p className="mt-1.5 font-mono text-2xl font-bold tabular-nums text-slate-950 dark:text-white">
-                    {formatUsd(phase11Result.data.externalCapitalRequiredP95Usd)}
+                    {phase11Kpi!.externalP95}
                   </p>
                   <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                    Mediana P50: {formatUsd(phase11Result.data.externalCapitalRequiredP50Usd)} · Máx:{' '}
-                    {formatUsd(phase11Result.data.maximumExternalCapitalRequiredUsd)}
+                    Mediana P50: {phase11Kpi!.externalP50} · Máx:{' '}
+                    {phase11Kpi!.externalMax}
                   </p>
                 </div>
 
@@ -1903,16 +1904,16 @@ export function PortfolioQuantModule({
                   </p>
                   <p
                     className={`mt-1.5 font-mono text-2xl font-bold tabular-nums ${
-                      phase11Result.data.endingCashBalanceP50Usd >= availableCashUsd
+                      phase11Kpi!.endingCashIsHealthy
                         ? 'text-emerald-700 dark:text-emerald-400'
                         : 'text-amber-700 dark:text-amber-400'
                     }`}
                   >
-                    {formatUsd(phase11Result.data.endingCashBalanceP50Usd)}
+                    {phase11Kpi!.endingCashP50}
                   </p>
                   <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                    P05: {formatUsd(phase11Result.data.endingCashBalanceP05Usd)} · P95:{' '}
-                    {formatUsd(phase11Result.data.endingCashBalanceP95Usd)}
+                    P05: {phase11Kpi!.endingCashP05} · P95:{' '}
+                    {phase11Kpi!.endingCashP95}
                   </p>
                 </div>
 
@@ -1921,11 +1922,11 @@ export function PortfolioQuantModule({
                     Payout Contratual Potencial (Não Realizado)
                   </p>
                   <p className="mt-1.5 font-mono text-2xl font-bold tabular-nums text-emerald-700 dark:text-emerald-400">
-                    {formatUsd(phase11Result.data.expectedContractualPayoutOpportunityUsd)}
+                    {phase11Kpi!.payoutOpportunity}
                   </p>
                   <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                    Oportunidade: {formatPct(phase11Result.data.payoutOpportunityProbability)} · Realizado:{' '}
-                    {formatUsd(phase11Result.data.expectedRealizedPayoutUsd)}
+                    Oportunidade: {phase11Kpi!.opportunityProbability} · Realizado:{' '}
+                    {phase11Kpi!.realizedPayout}
                   </p>
                 </div>
               </div>
