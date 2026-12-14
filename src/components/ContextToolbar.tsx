@@ -144,6 +144,13 @@ export function ContextToolbar({
                     : `limite do firmante: ${activeFirm.positionLimits.maxMiniLots} minis`}
                 </div>
               )}
+              {activeFirm?.positionLimits?.maxLots !== undefined && (
+                <div className="text-[10px] text-slate-400 dark:text-slate-500">
+                  {activeFirm.positionLimits.maxLots == null
+                    ? 'sem teto de lote (firmante)'
+                    : `limite do firmante: ${activeFirm.positionLimits.maxLots} lots`}
+                </div>
+              )}
             </div>
             <div>
               <div className="text-xs text-slate-500 dark:text-slate-400">Lote Corretora (L_C)</div>
@@ -244,7 +251,11 @@ export function ContextToolbar({
             {activeFirm.positionLimits && (
               <span>
                 <strong className="font-semibold text-slate-700 dark:text-slate-300">Limite de contratos:</strong>{' '}
-                {activeFirm.positionLimits.maxMiniLots ?? '—'} mini / {activeFirm.positionLimits.maxMicroLots ?? '—'} micro
+                {activeFirm.positionLimits.maxLots !== undefined
+                  ? activeFirm.positionLimits.maxLots == null
+                    ? 'sem teto de lote'
+                    : `${activeFirm.positionLimits.maxLots} lots`
+                  : `${activeFirm.positionLimits.maxMiniLots ?? '—'} mini / ${activeFirm.positionLimits.maxMicroLots ?? '—'} micro`}
               </span>
             )}
           </div>
