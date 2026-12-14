@@ -856,7 +856,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
     verificationStatus: 'missing',
     pricing: {
       currency: 'USD',
-      evaluationFee: makeMissing('Preço N/C no relatório Nov/2026', EFF_2026),
+      evaluationFee: makeUnverified(119, EFF_2026, '$119 no plano oficial (Out/2026; $238 riscado no home)'),
       activationFee: makeMissing('Taxa de ativação não confirmada no relatório', EFF_2026),
       resetFee: makeMissing('N/C', EFF_2026),
       monthlySubscription: makeMissing('N/C', EFF_2026),
@@ -864,8 +864,8 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
     evaluationRules: {
       phase1TargetUsd: makeVerified(3000, EFF_2026),
       phase2TargetUsd: makeVerified(0, EFF_2026),
-      dailyLossLimit: makeDailyLossRule(null, 'unknown', 'missing', '17:00', 'America/New_York', EFF_2026, 'Daily loss N/C'),
-      maxDrawdown: makeDrawdownRule(2000, 'trailing_eod', 'balance', null, 'unverified', EFF_2026, 'Tipo exato EOD vs Intraday N/C'),
+      dailyLossLimit: makeDailyLossRule(1000, 'balance_based', 'unverified', '17:00', 'America/New_York', EFF_2026, '2% ($1.000) — FAQ oficial; opcional no checkout pós 18/Nov/2026'),
+      maxDrawdown: makeDrawdownRule(2000, 'trailing_eod', 'balance', null, 'unverified', EFF_2026, 'EOD trailing confirmado (FAQ oficial)'),
       minTradingDays: makeVerified(1, EFF_2026),
       maxTradingDays: makeVerified(null, EFF_2026),
       consistency: makeConsistencyRule(null, 'none', 'unverified'),
@@ -874,15 +874,15 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       weekendHoldingRestricted: null,
     },
     fundedRules: {
-      dailyLossLimit: makeDailyLossRule(null, 'unknown', 'missing'),
-      maxDrawdown: makeDrawdownRule(2000, 'trailing_eod', 'balance', null, 'unverified'),
+      dailyLossLimit: makeDailyLossRule(1000, 'balance_based', 'unverified', '17:00', 'America/New_York', EFF_2026, '2% ($1.000) — FAQ oficial (soft: 3 ocorrências em 30 dias fecham a conta)'),
+      maxDrawdown: makeDrawdownRule(2000, 'trailing_intraday_locked', 'balance', 100, 'unverified', EFF_2026, 'FAQ oficial: intraday na funded, trava em inicial + $100'),
       consistency: makeConsistencyRule(null, 'none', 'verified'),
-      profitBufferUsd: makeMissing('Buffer exigido com valor N/C', EFF_2026),
+      profitBufferUsd: makeUnverified(2100, EFF_2026, 'Buffer $2.100 (FAQ oficial)'),
       minProfitableDays: makeVerified(1, EFF_2026),
       minDailyProfitUsd: makeVerified(0, EFF_2026),
-      minWithdrawalUsd: makeMissing('N/C', EFF_2026),
-      maxPayoutUsd: makeMissing('Teto de payout N/C no relatório', EFF_2026),
-      maxWithdrawalPct: makeMissing('N/C', EFF_2026),
+      minWithdrawalUsd: makeUnverified(500, EFF_2026, 'Mínimo $500 por saque (FAQ oficial)'),
+      maxPayoutUsd: makeUnverified(1000, EFF_2026, 'Teto $1.000 por saque (FAQ oficial)'),
+      maxWithdrawalPct: makeUnverified(null, EFF_2026, 'Sem teto percentual — teto fixo de $1.000 por saque'),
       payoutFrequency: 'Diário pós-buffer (N/C)',
       payoutCycleDays: makeVerified(1, EFF_2026),
       profitSplitPct: makeVerified(90, EFF_2026),
@@ -892,7 +892,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
     rulesSummary:
       'Rank #9 (Nota 73.6). Meta $3.000, DD $2.000, sem consistência na funded, saque diário a partir de 1 dia com buffer exigido, split 90%.',
     operationalAlert:
-      'PENDENTE: preço, tipo exato de drawdown, buffer e teto de payout não confirmados (N/C) no relatório; informe manualmente antes de simular.',
+      'Preenchido via FAQ oficial (Out-Nov/2026): taxa $119, daily $1.000 (opcional no checkout pós 18/Nov/2026), funded trailing intradiário com trava +$100, buffer $2.100, saque mín $500 / teto $1.000. Confirme o preço no checkout antes de pagar.',
   }),
 
   buildFirmPreset({
@@ -1272,7 +1272,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
     verificationStatus: 'missing',
     pricing: {
       currency: 'USD',
-      evaluationFee: makeMissing('Preço não preenchido no relatório Nov/2026', EFF_2026),
+      evaluationFee: makeUnverified(346, EFF_2026, '€319 lista 1-Step 50K (≈ USD 346 @ EUR 1,0846 ECB 08/Dez/2026); não reembolsável'),
       activationFee: makeVerified(0, EFF_2026),
       resetFee: makeMissing('N/C', EFF_2026),
       monthlySubscription: makeVerified(0, EFF_2026),
@@ -1280,9 +1280,9 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
     evaluationRules: {
       phase1TargetUsd: makeVerified(5000, EFF_2026),
       phase2TargetUsd: makeVerified(0, EFF_2026),
-      dailyLossLimit: makeDailyLossRule(null, 'none', 'unverified'),
+      dailyLossLimit: makeDailyLossRule(1500, 'equity_based', 'unverified', '00:00', 'Europe/Prague', EFF_2026, '3% do saldo inicial ($1.500) — fontes Out-Dez/2026'),
       maxDrawdown: makeDrawdownRule(5000, 'trailing_eod', 'balance', null, 'verified'),
-      minTradingDays: makeVerified(14, EFF_2026),
+      minTradingDays: makeUnverified(0, EFF_2026, 'Sem mínimo de dias no 1-Step (fontes Out-Dez/2026); o 14 do relatório é o ciclo de payout'),
       maxTradingDays: makeVerified(null, EFF_2026),
       consistency: makeConsistencyRule(50, 'best_day_over_net_profit', 'verified'),
       permittedStrategies: ['Hedge externo'],
@@ -1290,7 +1290,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       weekendHoldingRestricted: false,
     },
     fundedRules: {
-      dailyLossLimit: makeDailyLossRule(null, 'none', 'unverified'),
+      dailyLossLimit: makeDailyLossRule(1500, 'equity_based', 'unverified', '00:00', 'Europe/Prague', EFF_2026, '3% do saldo inicial ($1.500) — fontes Out-Dez/2026'),
       maxDrawdown: makeDrawdownRule(5000, 'trailing_eod', 'balance', null, 'verified'),
       consistency: makeConsistencyRule(50, 'best_day_over_net_profit', 'verified'),
       profitBufferUsd: makeVerified(0, EFF_2026),
@@ -1308,7 +1308,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
     rulesSummary:
       'Rank #17 (Nota 65.5). Meta $5.000 (1-Step), DD $5.000 EOD Trailing (10%), consistência 50% eval e funded, ciclo de 14 dias para 1º saque, split 90%.',
     operationalAlert:
-      'PENDENTE: preço/custo de aquisição não preenchido no relatório Nov/2026; informar taxa T manualmente.',
+      'Taxa preenchida via fontes Out-Dez/2026 (€319 ≈ $346, não reembolsável no 1-Step) e daily loss 3% ($1.500, reset 00:00 Praga). Confirme o preço em euros no checkout oficial.',
   }),
 
   buildFirmPreset({
@@ -1324,7 +1324,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
     verificationStatus: 'missing',
     pricing: {
       currency: 'USD',
-      evaluationFee: makeMissing('Preço depende do plano Lightning vs. Freedom', EFF_2026),
+      evaluationFee: makeUnverified(432, EFF_2026, 'Freedom 50K €398 (FAQ Mai/2026) ≈ USD 432; Lightning 50K: €28 + €129 de ativação; página x termos divergem'),
       activationFee: makeVerified(0, EFF_2026),
       resetFee: makeMissing('N/C', EFF_2026),
       monthlySubscription: makeVerified(0, EFF_2026),
@@ -1332,7 +1332,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
     evaluationRules: {
       phase1TargetUsd: makeUnverified(2500, EFF_2026, 'Depende do plano exato'),
       phase2TargetUsd: makeVerified(0, EFF_2026),
-      dailyLossLimit: makeDailyLossRule(null, 'unknown', 'missing'),
+      dailyLossLimit: makeDailyLossRule(1500, 'balance_based', 'unverified', '17:00', 'America/New_York', EFF_2026, 'Freedom: 3% ($1.500) no challenge; Lightning: sem daily — confirmar plano no checkout'),
       maxDrawdown: makeDrawdownRule(2500, 'static', 'balance', null, 'unverified'),
       minTradingDays: makeVerified(1, EFF_2026),
       maxTradingDays: makeVerified(null, EFF_2026),
@@ -1342,7 +1342,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       weekendHoldingRestricted: null,
     },
     fundedRules: {
-      dailyLossLimit: makeDailyLossRule(null, 'unknown', 'missing'),
+      dailyLossLimit: makeDailyLossRule(null, 'none', 'unverified', '17:00', 'America/New_York', EFF_2026, 'Freedom funded: sem daily loss; Lightning funded: 2% (fontes divergem 2% vs 4%) — confirmar plano'),
       maxDrawdown: makeDrawdownRule(2500, 'static', 'balance', null, 'unverified'),
       consistency: makeConsistencyRule(null, 'unknown', 'missing'),
       profitBufferUsd: makeMissing('N/C', EFF_2026),
@@ -1360,7 +1360,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
     rulesSummary:
       'Rank #18 (Nota 63). Modalidade Lightning/Freedom CFD, regra Best Day por plano, 1 dia para saque, payout discricionário N/C, split 95%.',
     operationalAlert:
-      'PENDENTE: meta, drawdown e custo dependem do plano exato (Lightning vs. Freedom); ajustar valores antes de simular.',
+      'Plano combinado Lightning/Freedom: taxa preenchida com o preço Freedom 50K (€398 ≈ $432) e daily loss pela leitura Freedom. Meta/drawdown e o plano exato (Lightning: €28 + €129 de ativação) devem ser confirmados no checkout antes de simular.',
   }),
 
   buildFirmPreset({
@@ -1428,7 +1428,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
     verificationStatus: 'missing',
     pricing: {
       currency: 'USD',
-      evaluationFee: makeMissing('Custo de aquisição não informado no relatório', EFF_2026),
+      evaluationFee: makeUnverified(289, EFF_2026, 'Instant 50K lista $289 (fontes Out/2026); listagens variam ($449) e promos chegam a 55% off'),
       activationFee: makeVerified(0, EFF_2026),
       resetFee: makeMissing('N/C', EFF_2026),
       monthlySubscription: makeVerified(0, EFF_2026),
@@ -1439,7 +1439,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       // não um alvo de avaliação.
       phase1TargetUsd: makeVerified(0, EFF_2026),
       phase2TargetUsd: makeVerified(0, EFF_2026),
-      dailyLossLimit: makeDailyLossRule(null, 'none', 'unverified'),
+      dailyLossLimit: makeDailyLossRule(1500, 'equity_based', 'unverified', '17:00', 'America/New_York', EFF_2026, '3% ($1.500) do maior entre saldo/equity inicial do dia — regras pós 08/Out/2026 (help oficial)'),
       maxDrawdown: makeDrawdownRule(3000, 'trailing_eod_locked', 'balance', 0, 'verified'),
       minTradingDays: makeVerified(1, EFF_2026),
       maxTradingDays: makeVerified(null, EFF_2026),
@@ -1449,7 +1449,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       weekendHoldingRestricted: null,
     },
     fundedRules: {
-      dailyLossLimit: makeDailyLossRule(null, 'none', 'unverified'),
+      dailyLossLimit: makeDailyLossRule(1500, 'equity_based', 'unverified', '17:00', 'America/New_York', EFF_2026, '3% ($1.500) — regras pós 08/Out/2026 (help oficial)'),
       maxDrawdown: makeDrawdownRule(3000, 'trailing_eod_locked', 'balance', 0, 'verified'),
       consistency: makeConsistencyRule(15, 'best_day_over_net_profit', 'verified'),
       profitBufferUsd: makeVerified(0, EFF_2026),
@@ -1460,14 +1460,14 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       maxWithdrawalPct: makeMissing('N/C', EFF_2026),
       payoutFrequency: 'On demand a partir de 1 dia',
       payoutCycleDays: makeVerified(1, EFF_2026),
-      profitSplitPct: makeVerified(100, EFF_2026),
+      profitSplitPct: makeVerified(90, EFF_2026, 'Split padrão 90%; 100% apenas com add-on pago (help oficial)'),
       refundOnFirstPayout: makeVerified(false, EFF_2026),
     },
     viability: 'Moderada',
     rulesSummary:
-      'Rank #20 (Nota 60). Meta $1.750, DD $3.000 Trailing (trava no saldo inicial), consistência 15% na funded, payout on demand a partir de 1 dia, split 100%.',
+      'Rank #20 (Nota 60). Instant sem meta, DD $3.000 Trailing (trava no saldo inicial), daily 3% ($1.500), consistência 15% na funded, payout on demand a partir de 1 dia, split 90% (100% com add-on).',
     operationalAlert:
-      'PENDENTE: custo de aquisição não informado no relatório e consistência restrita de 15% na conta funded.',
+      'Taxa $289 (lista Out/2026) e daily 3% ($1.500) preenchidos via fontes externas; listagens variam ($449) e promos chegam a 55% off. Split padrão 90% (100% com add-on) — confirmar no checkout.',
   }),
 
   buildFirmPreset({
@@ -1483,27 +1483,27 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
     verificationStatus: 'missing',
     pricing: {
       currency: 'USD',
-      evaluationFee: makeMissing('Custo N/C no relatório Nov/2026', EFF_2026),
+      evaluationFee: makeUnverified(279, EFF_2026, 'Flash 50K $279 lista (blog oficial Set/2026); reembolsável com o 3º saque; promo $209,25'),
       activationFee: makeVerified(0, EFF_2026),
       resetFee: makeMissing('N/C', EFF_2026),
       monthlySubscription: makeVerified(0, EFF_2026),
     },
     evaluationRules: {
-      phase1TargetUsd: makeUnverified(4000, EFF_2026, 'Meta estimada 8% N/C'),
+      phase1TargetUsd: makeUnverified(5000, EFF_2026, 'Flash 1-Step = 10% ($5.000) — blog oficial Set/2026'),
       phase2TargetUsd: makeVerified(0, EFF_2026),
       dailyLossLimit: makeDailyLossRule(2000, 'equity_based', 'verified'),
-      maxDrawdown: makeDrawdownRule(4000, 'static', 'balance', null, 'verified'),
-      minTradingDays: makeVerified(14, EFF_2026),
+      maxDrawdown: makeDrawdownRule(3000, 'static', 'equity', null, 'unverified', EFF_2026, 'Flash = 6% ($3.000) estático sobre equity — blog oficial'),
+      minTradingDays: makeUnverified(1, EFF_2026, 'Flash exige 1 dia mínimo (regras oficiais)'),
       maxTradingDays: makeVerified(null, EFF_2026),
-      consistency: makeConsistencyRule(null, 'unknown', 'missing', EFF_2026, 'N/C'),
+      consistency: makeConsistencyRule(50, 'best_day_over_net_profit', 'unverified', EFF_2026, 'Flash eval: best day ≤ 50% do lucro (regras oficiais)'),
       permittedStrategies: ['Validar checkout'],
       newsTradingRestricted: null,
       weekendHoldingRestricted: null,
     },
     fundedRules: {
       dailyLossLimit: makeDailyLossRule(2000, 'equity_based', 'verified'),
-      maxDrawdown: makeDrawdownRule(4000, 'static', 'balance', null, 'verified'),
-      consistency: makeConsistencyRule(null, 'unknown', 'missing'),
+      maxDrawdown: makeDrawdownRule(3000, 'static', 'equity', null, 'unverified', EFF_2026, 'Flash funded = 6% ($3.000) — regras oficiais'),
+      consistency: makeConsistencyRule(30, 'best_day_over_net_profit', 'unverified', EFF_2026, 'Funded: best day ≤ 30% do lucro no ciclo (regras oficiais)'),
       profitBufferUsd: makeMissing('N/C', EFF_2026),
       minProfitableDays: makeVerified(14, EFF_2026),
       minDailyProfitUsd: makeVerified(0, EFF_2026),
@@ -1517,9 +1517,9 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
     },
     viability: 'Moderada',
     rulesSummary:
-      'Rank #21 (Nota 57.5). DD 4% diário ($2.000) / 8% máx ($4.000), ciclo de 14 dias, split 90%.',
+      'Rank #21 (Nota 57.5). Flash: meta 10% ($5.000), DD diário 4% ($2.000) / máx 6% ($3.000) static equity, ciclo de 14 dias, split 90%.',
     operationalAlert:
-      'PENDENTE: meta, custo, consistência e limites de payout não detalhados (N/C) no relatório Nov/2026.',
+      'Preenchido via regras/blog oficiais (Set/2026): Flash 50K taxa $279, meta 10% ($5.000), DD 6% ($3.000), daily 4% ($2.000), consistência 50% eval / 30% funded. Promo $209,25 — confirmar preço no checkout.',
   }),
 
   buildFirmPreset({
@@ -1535,7 +1535,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
     verificationStatus: 'unverified',
     pricing: {
       currency: 'USD',
-      evaluationFee: makeMissing('Valor da avaliação ausente ($177 refere-se à ativação)', EFF_2026),
+      evaluationFee: makeUnverified(207, EFF_2026, '1-Step 50K: $207 a cada 30 dias (site oficial Nov/2026) — assinatura até passar; reset $47; ativação $177 à parte'),
       activationFee: makeVerified(177, EFF_2026, 'Taxa de ativação confirmada'),
       resetFee: makeVerified(75, EFF_2026),
       monthlySubscription: makeMissing('Mensalidade avaliação N/C', EFF_2026),
@@ -1545,7 +1545,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       phase2TargetUsd: makeVerified(0, EFF_2026),
       dailyLossLimit: makeDailyLossRule(null, 'none', 'verified'),
       maxDrawdown: makeDrawdownRule(2000, 'trailing_intraday', 'equity', null, 'verified'),
-      minTradingDays: makeVerified(8, EFF_2026),
+      minTradingDays: makeUnverified(5, EFF_2026, '5 dias mínimos no 1-Step (site oficial Nov/2026); add-on One Day to Pass = 1'),
       maxTradingDays: makeVerified(null, EFF_2026),
       consistency: makeConsistencyRule(null, 'none', 'verified'),
       permittedStrategies: ['NÃO recomendado (Trailing Intradiário)'],
@@ -1571,7 +1571,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
     rulesSummary:
       'Rank #22 (Nota 53.2). Meta $3.000, DD $2.000 Trailing Intradiário, consistência 30% ATD na funded, 8 dias p/ saque, buffer $2.100, cap $250-$1.000 (1º), split 100%.',
     operationalAlert:
-      'ALERTA CRÍTICO: Trailing Intradiário incompatível com arbitragem; custo informado ($177) refere-se à ativação, faltando valor da avaliação.',
+      'ALERTA CRÍTICO: Trailing Intradiário incompatível com arbitragem. Avaliação 1-Step 50K = $207/30d (site oficial Nov/2026, assinatura até passar); ativação $177 (ou $87/mês) somente após passar; reset $47.',
   }),
 
   buildFirmPreset({
@@ -1587,7 +1587,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
     verificationStatus: 'missing',
     pricing: {
       currency: 'USD',
-      evaluationFee: makeMissing('Custo ausente/conflitante no relatório', EFF_2026),
+      evaluationFee: makeUnverified(209, EFF_2026, 'Standard 50K lista $209 (Out/2026); Reserve $100-168, Express $130 (vendas encerradas 16/Nov/2026), Direct $452'),
       activationFee: makeMissing('N/C', EFF_2026),
       resetFee: makeMissing('N/C', EFF_2026),
       monthlySubscription: makeMissing('N/C', EFF_2026),
@@ -1595,25 +1595,25 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
     evaluationRules: {
       phase1TargetUsd: makeVerified(3000, EFF_2026),
       phase2TargetUsd: makeVerified(0, EFF_2026),
-      dailyLossLimit: makeDailyLossRule(null, 'unknown', 'missing'),
-      maxDrawdown: makeDrawdownRule(2000, 'trailing_eod', 'balance', null, 'missing', EFF_2026, 'Campos conflitantes no relatório'),
+      dailyLossLimit: makeDailyLossRule(1000, 'balance_based', 'unverified', '17:00', 'America/New_York', EFF_2026, 'Standard 50K: $1.000 soft (pausa até 17:00 NY) — FAQ/reviews Set-Out/2026'),
+      maxDrawdown: makeDrawdownRule(2000, 'trailing_eod', 'balance', null, 'unverified', EFF_2026, 'EOD trailing $2.000 confirmado (FAQ oficial); relatório tinha campos conflitantes'),
       minTradingDays: makeVerified(0, EFF_2026),
       maxTradingDays: makeVerified(null, EFF_2026),
-      consistency: makeConsistencyRule(null, 'unknown', 'missing'),
+      consistency: makeConsistencyRule(null, 'none', 'unverified', EFF_2026, 'Standard eval: sem regra de consistência (FAQ oficial)'),
       permittedStrategies: ['Confirmar contrato vigente antes de operar'],
       newsTradingRestricted: null,
       weekendHoldingRestricted: null,
     },
     fundedRules: {
-      dailyLossLimit: makeDailyLossRule(null, 'unknown', 'missing'),
-      maxDrawdown: makeDrawdownRule(2000, 'trailing_eod', 'balance', null, 'missing'),
-      consistency: makeConsistencyRule(null, 'unknown', 'missing'),
-      profitBufferUsd: makeMissing('N/C', EFF_2026),
+      dailyLossLimit: makeDailyLossRule(1000, 'balance_based', 'unverified', '17:00', 'America/New_York', EFF_2026, 'Standard 50K funded: $1.000 soft — FAQ/reviews Set-Out/2026'),
+      maxDrawdown: makeDrawdownRule(2000, 'trailing_eod_locked', 'balance', 100, 'unverified', EFF_2026, 'Trava em inicial + $100 após 1º payout / ao atingir o lock (FAQ oficial)'),
+      consistency: makeConsistencyRule(40, 'best_day_over_net_profit', 'unverified', EFF_2026, 'Standard funded: best day ≤ 40% do lucro no ciclo (FAQ oficial)'),
+      profitBufferUsd: makeUnverified(2100, EFF_2026, 'Buffer $2.100 (saldo mínimo $52.100 para sacar) — FAQ oficial'),
       minProfitableDays: makeMissing('N/C', EFF_2026),
       minDailyProfitUsd: makeMissing('N/C', EFF_2026),
       minWithdrawalUsd: makeMissing('N/C', EFF_2026),
-      maxPayoutUsd: makeMissing('N/C', EFF_2026),
-      maxWithdrawalPct: makeMissing('N/C', EFF_2026),
+      maxPayoutUsd: makeUnverified(2500, EFF_2026, '1º saque cap $2.500 (Standard); posteriores $3.000 — reviews Out/2026'),
+      maxWithdrawalPct: makeUnverified(null, EFF_2026, 'Sem teto percentual — caps fixos por saque'),
       payoutFrequency: 'N/C',
       payoutCycleDays: makeMissing('N/C', EFF_2026),
       profitSplitPct: makeVerified(90, EFF_2026),
@@ -1623,7 +1623,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
     rulesSummary:
       'Rank #23 (Nota 45.8). Meta $3.000, EOD, split 90%. Classificado como Misto (CFD/Futuros) no relatório.',
     operationalAlert:
-      'CONFLITO DE REGRAS: auditoria sinalizou campos conflitantes/N/C (DD, custo e consistência ausentes). Confirmar versão oficial antes de operar.',
+      'Preenchido via FAQ/reviews oficiais (Set-Out/2026) pela leitura Standard 50K: taxa $209, DD EOD $2.000 (funded trava +$100), daily $1.000 soft, buffer $2.100, cap 1º saque $2.500. Modelo exato (Standard/Reserve/Express/Direct) e demais limites de payout: confirmar antes de operar.',
   }),
 
   // --- Planos Acessíveis $10K ~ $25K (CFD/Forex e Futuros) ---
