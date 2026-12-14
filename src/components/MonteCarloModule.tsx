@@ -14,6 +14,7 @@ import {
   formatUsd,
   runMonteCarloSimulation,
 } from '../utils/quantEngine';
+import { buildMonteCarloKpiDisplay } from './monteCarlo/displayModel';
 
 interface MonteCarloModuleProps {
   firm: PropFirmPreset;
@@ -196,6 +197,7 @@ export function MonteCarloModule({
       : '';
 
   const maxHistCount = Math.max(1, ...summary.histogram.map((b) => b.count));
+  const kpi = buildMonteCarloKpiDisplay(summary);
 
   return (
     <div className="space-y-8">
@@ -244,7 +246,7 @@ export function MonteCarloModule({
             onClick={() =>
               onConsultIntent(
                 'A',
-                `Audite esta simulação Monte Carlo (${summary.numRuns} rodadas) para a mesa ${firm.name} (${firm.model}): Taxa de 1º Payout ${summary.payoutSuccessRatePct.toFixed(1)}%, Passam da Avaliação ${summary.evalPassRatePct.toFixed(1)}%, Valor Esperado (EV) ${formatUsd(summary.expectedNetUsd, true)}, Mediana P50 ${formatUsd(summary.medianNetUsd, true)}, P10 ${formatUsd(summary.p10NetUsd, true)}, P90 ${formatUsd(summary.p90NetUsd, true)}, Probabilidade de resultado < $0 de ${summary.negativeOutcomeRatePct.toFixed(1)}% e Capital Real P95 exigido na corretora de ${formatUsd(summary.p95MaxBrokerOutlayUsd)}. Proteção Anti-Loss Duplo: ${protectDoubleLoss ? 'ATIVA' : 'DESATIVADA'}. Funded 10:1: ${funded101Enabled ? `ATIVO (alvo ${formatUsd(funded101Inputs.shortTargetUsd)}, win ${funded101Inputs.statisticalWinRatePct}%)` : 'DESATIVADO'}. Avalie se a estratégia tem expectativa matemática positiva e onde estão os maiores riscos.`
+                `Audite esta simulação Monte Carlo (${summary.numRuns} rodadas) para a mesa ${firm.name} (${firm.model}): Taxa de 1º Payout ${kpi.payoutSuccessPct}, Passam da Avaliação ${kpi.evalPassPct}, Valor Esperado (EV) ${kpi.expectedNet}, Mediana P50 ${kpi.medianNet}, P10 ${kpi.p10Net}, P90 ${kpi.p90Net}, Probabilidade de resultado < $0 de ${kpi.negativeOutcomePct} e Capital Real P95 exigido na corretora de ${kpi.p95Outlay}. Proteção Anti-Loss Duplo: ${protectDoubleLoss ? 'ATIVA' : 'DESATIVADA'}. Funded 10:1: ${funded101Enabled ? `ATIVO (alvo ${formatUsd(funded101Inputs.shortTargetUsd)}, win ${funded101Inputs.statisticalWinRatePct}%)` : 'DESATIVADO'}. Avalie se a estratégia tem expectativa matemática positiva e onde estão os maiores riscos.`
               )
             }
             className="inline-flex h-10 items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 text-xs font-semibold text-slate-800 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-[#111827] dark:text-slate-100 dark:hover:bg-slate-800 whitespace-nowrap shrink-0"
@@ -275,14 +277,14 @@ export function MonteCarloModule({
             Taxa de Sucesso até 1º Payout
           </div>
           <div className="mt-1.5 font-mono text-2xl font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
-            {summary.payoutSuccessRatePct.toFixed(1)}%
+            {kpi.payoutSuccessPct}
           </div>
           <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">
             Passam da Avaliação:{' '}
             <span className="font-mono font-medium text-slate-700 dark:text-slate-200">
-              {summary.evalPassRatePct.toFixed(1)}%
+              {kpi.evalPassPct}
             </span>{' '}
-            · Stop: <span className="font-mono">{summary.stopOutRatePct.toFixed(1)}%</span>
+            · Stop: <span className="font-mono">{kpi.stopOutPct}</span>
           </div>
         </div>
 
@@ -292,17 +294,17 @@ export function MonteCarloModule({
           </div>
           <div
             className={`mt-1.5 font-mono text-2xl font-bold tabular-nums ${
-              summary.expectedNetUsd >= 0
+              kpi.expectedNetIsPositive
                 ? 'text-emerald-600 dark:text-emerald-400'
                 : 'text-amber-600 dark:text-amber-400'
             }`}
           >
-            {formatUsd(summary.expectedNetUsd, true)}
+            {kpi.expectedNet}
           </div>
           <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">
             Mediana (P50):{' '}
             <span className="font-mono font-medium text-slate-700 dark:text-slate-200">
-              {formatUsd(summary.medianNetUsd, true)}
+              {kpi.medianNet}
             </span>
           </div>
         </div>
@@ -312,20 +314,20 @@ export function MonteCarloModule({
             Intervalo P10 — P90 (Líquido)
           </div>
           <div className="mt-1.5 font-mono text-lg font-bold tabular-nums text-slate-900 dark:text-slate-50">
-            {formatUsd(summary.p10NetUsd, true)}{' '}
+            {kpi.p10Net}{' '}
             <span className="text-slate-400 font-normal">a</span>{' '}
-            {formatUsd(summary.p90NetUsd, true)}
+            {kpi.p90Net}
           </div>
           <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">
             Saídas negativas (&lt;$0):{' '}
             <span
               className={`font-mono font-medium ${
-                summary.negativeOutcomeRatePct <= 5
+                kpi.negativeOutcomeIsLow
                   ? 'text-emerald-600 dark:text-emerald-400'
                   : 'text-amber-600 dark:text-amber-400'
               }`}
             >
-              {summary.negativeOutcomeRatePct.toFixed(1)}%
+              {kpi.negativeOutcomePct}
             </span>
           </div>
         </div>
@@ -335,12 +337,12 @@ export function MonteCarloModule({
             Desembolso Real P95 (Taxa + Corretora)
           </div>
           <div className="mt-1.5 font-mono text-2xl font-bold tabular-nums text-slate-900 dark:text-slate-50">
-            {formatUsd(summary.p95MaxBrokerOutlayUsd)}
+            {kpi.p95Outlay}
           </div>
           <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">
             Médio:{' '}
-            <span className="font-mono">{formatUsd(summary.avgMaxBrokerOutlayUsd)}</span> ·{' '}
-            <span className="font-mono">{summary.avgDaysToFinish.toFixed(1)}d</span> duração
+            <span className="font-mono">{kpi.avgOutlay}</span> ·{' '}
+            <span className="font-mono">{kpi.avgDays}</span> duração
           </div>
         </div>
       </div>
@@ -956,7 +958,7 @@ export function MonteCarloModule({
                       {summary.payoutCount.toLocaleString('pt-BR')}
                     </td>
                     <td className="px-4 py-3.5 text-right font-mono tabular-nums font-semibold text-emerald-600 dark:text-emerald-400">
-                      {summary.payoutSuccessRatePct.toFixed(1)}%
+                      {kpi.payoutSuccessPct}
                     </td>
                     <td className="px-6 py-3.5 text-right font-mono tabular-nums text-slate-700 dark:text-slate-200">
                       {summary.payoutCount > 0 ? formatUsd(summary.avgPayoutNetUsd, true) : '—'}
