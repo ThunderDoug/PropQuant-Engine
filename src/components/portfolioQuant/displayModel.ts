@@ -1,3 +1,4 @@
+import type { ContractualValidationResult } from '../../types/quant';
 import type { PathDependentMonteCarloResult } from '../../utils/pathDependentPortfolioMonteCarloEngine';
 import { formatUsd } from '../../utils/quantEngine';
 
@@ -52,4 +53,18 @@ export function buildPhase11KpiDisplay(
     opportunityProbability: formatPct(data.payoutOpportunityProbability),
     realizedPayout: formatUsd(data.expectedRealizedPayoutUsd),
   };
+}
+
+export interface AccountContractBadge {
+  show: boolean;
+  /** Rótulo do badge; vazio quando escondido. */
+  label: string;
+}
+
+/** Flag `isCompleteForSimulation` → badge "Contrato incompleto" no card da conta. */
+export function buildAccountContractBadge(
+  validation: ContractualValidationResult
+): AccountContractBadge {
+  const show = !validation.isCompleteForSimulation;
+  return { show, label: show ? 'Contrato incompleto' : '' };
 }

@@ -55,7 +55,11 @@ import {
 } from '../utils/pathDependentPortfolioMonteCarloEngine';
 import { runPortfolioSurvivalAnalysis } from '../utils/portfolioSurvivalEngine';
 import { formatFactor, formatUsd } from '../utils/quantEngine';
-import { buildPhase11KpiDisplay, formatPct } from './portfolioQuant/displayModel';
+import {
+  buildAccountContractBadge,
+  buildPhase11KpiDisplay,
+  formatPct,
+} from './portfolioQuant/displayModel';
 import {
   runUnifiedPortfolioSimulation,
   type UnifiedPortfolioAccount,
@@ -1305,6 +1309,7 @@ export function PortfolioQuantModule({
           <div className="divide-y divide-slate-200 dark:divide-slate-800">
             {resolvedAccounts.map((acc) => {
               const validation = validateFirmContract(acc.firm);
+              const contractBadge = buildAccountContractBadge(validation);
               return (
                 <div key={acc.accountId} className="py-4 first:pt-0 last:pb-0 space-y-3">
                   <div className="flex items-center justify-between gap-2">
@@ -1316,11 +1321,11 @@ export function PortfolioQuantModule({
                       <span className="text-slate-600 dark:text-slate-300 truncate max-w-[200px]">
                         {acc.firm.name} ({acc.firm.model})
                       </span>
-                      {!validation.isCompleteForSimulation && (
+                      {contractBadge.show && (
                         <>
                           <span className="text-slate-400">·</span>
                           <span className="font-medium text-amber-600 dark:text-amber-400">
-                            Contrato incompleto
+                            {contractBadge.label}
                           </span>
                         </>
                       )}

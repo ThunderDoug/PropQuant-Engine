@@ -9,6 +9,7 @@ import {
   buildMonteCarloKpiDisplay,
 } from '../src/components/monteCarlo/displayModel.ts';
 import {
+  buildAccountContractBadge,
   buildPhase11KpiDisplay,
   formatPct,
 } from '../src/components/portfolioQuant/displayModel.ts';
@@ -268,5 +269,29 @@ describe('B-07 · PortfolioQuant displayModel (puro — KPI Fase 11)', () => {
     assert.equal(kpi.avgPeriods, data.averagePeriodsSimulated.toFixed(1));
     assert.equal(kpi.endingCashIsHealthy, data.endingCashBalanceP50Usd >= 100);
     assert.match(kpi.survivalPct, /^\d+\.\d%$/);
+  });
+});
+
+describe('B-07 · PortfolioQuant badge (flag de contrato → aviso)', () => {
+  it('isCompleteForSimulation=false vira o badge Contrato incompleto', () => {
+    const base = DEFAULT_PROP_FIRMS_2026.find((f) => f.id === 'lucid-50k-flex');
+    assert.ok(base);
+
+    // Contrato completo → badge escondido, rótulo vazio.
+    const complete = buildAccountContractBadge(validateFirmContract(base));
+    assert.equal(complete.show, false);
+    assert.equal(complete.label, '');
+
+    // Contrato incompleto (DDL de avaliação ausente) → badge visível.
+    const incomplete = buildFirmPreset({
+      ...base,
+      evaluationRules: {
+        ...base.evaluationRules,
+        dailyLossLimit: makeDailyLossRule(null, 'unknown', 'missing'),
+      },
+    });
+    const badge = buildAccountContractBadge(validateFirmContract(incomplete));
+    assert.equal(badge.show, true);
+    assert.equal(badge.label, 'Contrato incompleto');
   });
 });
