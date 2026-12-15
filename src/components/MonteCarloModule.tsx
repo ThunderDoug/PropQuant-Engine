@@ -1025,7 +1025,7 @@ export function MonteCarloModule({
                   {summary.incompleteCount > 0 && (
                     <tr>
                       <td className="px-6 py-3.5 font-medium text-slate-500 dark:text-slate-400">
-                        Em Andamento (acima de 50 dias)
+                        Em Andamento (censurados)
                       </td>
                       <td className="px-4 py-3.5 text-right font-mono tabular-nums text-slate-500 dark:text-slate-400">
                         {summary.incompleteCount.toLocaleString('pt-BR')}
@@ -1034,12 +1034,20 @@ export function MonteCarloModule({
                         {((summary.incompleteCount / summary.numRuns) * 100).toFixed(1)}%
                       </td>
                       <td className="px-6 py-3.5 text-right text-slate-500 dark:text-slate-400">
-                        Jornada lenta / consistência
+                        Excluídos de médias/percentis (B-14)
                       </td>
                     </tr>
                   )}
                 </tbody>
               </table>
+              {summary.incompleteCount > 0 && (
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-2">
+                  Runs censurados (sem estado terminal no limite de dias): contam em todos os
+                  totais, mas ficam <strong>fora</strong> de médias, percentis, min/max,
+                  histograma e curva diária — essas métricas usam apenas runs terminais
+                  (payout/stop).
+                </p>
+              )}
             </div>
           </div>
         </div>
