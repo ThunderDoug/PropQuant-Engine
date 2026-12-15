@@ -1,0 +1,722 @@
+// Extraído de utils/quantEngine.ts pela B-12 — movimento puro (sem mudança de lógica).
+import { validateFirmContract } from '../contractual.ts';
+import { ContractIncompleteError } from './errors';
+import { computePhaseDrawdownFloor } from './drawdown';
+import { evaluateConsistency, evaluatePayoutEligibility, type Funded101StageConfig } from './eligibility';
+import { formatUsd, isFiniteNonNegative, roundCurrency, roundTo } from './format';
+import type {
+  AccountLifecycleState,
+  ArbitrageInputs,
+  DailySimulationStep,
+  DailySimulationSummary,
+  DailyTradeEntry,
+  FundedMethod101Inputs,
+  JourneyPhase,
+  JourneyStatus,
+  PayoutEligibilityResult,
+  PhaseTransitionEvent,
+  PropFirmPreset,
+  RandomSizingMode,
+  SoftBreachEvent,
+  StepPreviewOutputs,
+} from '../../types/quant.ts';
+
+/**
+ * Avaliação de daily-loss compartilhada entre `runDailySimulation` e
+ * `runMonteCarloSimulation` (B-01/Q-01): mesma semântica hard/soft em ambos os
+ * motores para eliminar deriva futura.
+ *
+ * - `hard` (ou ausente): primeira violação encerra a conta.
+ * - `soft`: conta sobrevive e o estouro é contabilizado; só encerra ao atingir
+ *   `maxOccurrences` dentro da janela `windowDays` (ex.: goat 3x em 30 dias).
+ *   Sem `maxOccurrences` (ex.: blue-guardian) nunca reprova por daily loss.
+ * A janela filtra por fase (eventos de eval não contam em funded e vice-versa).
+ */
+export function evaluateDailyBreach(args: {
+  dayIndex: number;
+  worstDailyLossUsd: number;
+  rule: {
+    dailyLossLimitUsd: number;
+    breachMode?: 'hard' | 'soft';
+    maxOccurrences: number | null;
+    windowDays: number | null;
+  };
+  phase: JourneyPhase;
+  softBreachEvents: SoftBreachEvent[];
+}): { softBreachToday: boolean; isTerminalDailyBreach: boolean; violationReason: string | undefined } {
+  const { dayIndex, worstDailyLossUsd, rule, phase, softBreachEvents } = args;
+  if (!(rule.dailyLossLimitUsd > 0) || !(worstDailyLossUsd <= -rule.dailyLossLimitUsd)) {
+    return { softBreachToday: false, isTerminalDailyBreach: false, violationReason: undefined };
+  }
+  if (rule.breachMode !== 'soft') {
+    return {
+      softBreachToday: false,
+      isTerminalDailyBreach: true,
+      violationReason: `Perda diária excedeu o limite de ${formatUsd(rule.dailyLossLimitUsd)}.`,
+    };
+  }
+  softBreachEvents.push({ dayIndex, phase });
+  const { maxOccurrences, windowDays } = rule;
+  if (maxOccurrences !== null && windowDays !== null && windowDays > 0) {
+    const inWindow = softBreachEvents.filter(
+      (event) => event.phase === phase && event.dayIndex > dayIndex - windowDays
+    );
+    if (inWindow.length >= maxOccurrences) {
+      return {
+        softBreachToday: true,
+        isTerminalDailyBreach: true,
+        violationReason: `Daily loss soft breach ${inWindow.length}x em ${windowDays} dias (limite ${maxOccurrences}x) — conta encerrada.`,
+      };
+    }
+  }
+  return { softBreachToday: true, isTerminalDailyBreach: false, violationReason: undefined };
+}
+
+
+/**
+ * Pior equity intradiária compartilhada entre `runDailySimulation` e
+ * `runMonteCarloSimulation` (B-02/Q-02): com adverse informado, mede a excursão
+ * abaixo da equity de abertura; sem adverse, o pior ponto do dia é o fechamento
+ * (perda do dia). Espelha exatamente o histórico do daily sim.
+ */
+export function computeIntradayWorstEquity(args: {
+  openingEquityUsd: number;
+  netMesaPnlUsd: number;
+  intradayAdverseOffsetUsd?: number;
+}): number {
+  const { openingEquityUsd, netMesaPnlUsd, intradayAdverseOffsetUsd } = args;
+  return intradayAdverseOffsetUsd && intradayAdverseOffsetUsd > 0
+    ? roundCurrency(openingEquityUsd - intradayAdverseOffsetUsd)
+    : openingEquityUsd + Math.min(0, netMesaPnlUsd);
+}
+
+
+/**
+ * Violação de piso compartilhada entre `runDailySimulation` e
+ * `runMonteCarloSimulation` (B-02/Q-02).
+ *
+ * - Fechamento (`nextEquity`) sempre é comparado ao piso do dia (inclui pico e
+ *   fecho no `effectiveHwm`).
+ * - A excursão intradiária só conta nas metodologias trailing intradiário, e a
+ *   base de comparação é:
+ *     - **sem adverse** → o piso do **início do dia** (`floorBeforeUsd`): sem
+ *       amostra de dip, a abertura só pode violar um piso que já existia —
+ *       comparar contra o piso elevado pelo próprio fecho produziria falso
+ *       positivo em qualquer vitória ≥ drawdown (correção de bug latente);
+ *     - **com adverse** → o piso do dia (`floorUsd`): o dip é observado e pode
+ *       ter cruzado o piso elevado pelo pico intradiário.
+ */
+export function evaluateFloorBreach(args: {
+  isIntradayMethodology: boolean;
+  nextEquityUsd: number;
+  floorUsd: number;
+  floorBeforeUsd: number;
+  intradayWorstEquityUsd: number;
+  intradayAdverseOffsetUsd: number;
+}): boolean {
+  const {
+    isIntradayMethodology,
+    nextEquityUsd,
+    floorUsd,
+    floorBeforeUsd,
+    intradayWorstEquityUsd,
+    intradayAdverseOffsetUsd,
+  } = args;
+  if (nextEquityUsd <= floorUsd) return true;
+  if (!isIntradayMethodology) return false;
+  const basisUsd = intradayAdverseOffsetUsd > 0 ? floorUsd : floorBeforeUsd;
+  return intradayWorstEquityUsd <= basisUsd;
+}
+
+
+export function runDailySimulation(
+  entries: DailyTradeEntry[],
+  firm: PropFirmPreset,
+  arbitrageInputs: ArbitrageInputs,
+  hedgeFactor: number,
+  hedgeDuringFunded = true,
+  funded101?: Funded101StageConfig,
+  protectDoubleLoss = true,
+  requireHedgeCoverageForPayout = false
+): DailySimulationSummary {
+  const contractValidation = validateFirmContract(firm);
+  if (!contractValidation.isCompleteForSimulation) {
+    throw new ContractIncompleteError(contractValidation.missingCriticalFields);
+  }
+  const isFeeOnly = (arbitrageInputs.hedgeFactorMode ?? 'include_dd') === 'fee_only';
+  const evalFeeUsd = isFiniteNonNegative(arbitrageInputs.evaluationFeeUsd)
+    ? roundCurrency(arbitrageInputs.evaluationFeeUsd)
+    : firm.evaluationFeeUsd;
+  const activationFeeUsd = isFiniteNonNegative(arbitrageInputs.activationFeeUsd)
+    ? roundCurrency(arbitrageInputs.activationFeeUsd)
+    : firm.activationFeeUsd;
+
+  const evalDdLimit = Math.max(
+    1,
+    Number.isFinite(arbitrageInputs.drawdownUsd) && arbitrageInputs.drawdownUsd > 0
+      ? arbitrageInputs.drawdownUsd
+      : firm.evaluationRules.maxDrawdown.amountUsd.value ?? firm.maxDrawdownUsd
+  );
+  const fundedDdLimit = Math.max(
+    1,
+    firm.fundedRules.maxDrawdown.amountUsd.value ?? evalDdLimit
+  );
+
+  const phase1Target =
+    (firm.evaluationRules.phase1TargetUsd.value ?? firm.phase1TargetUsd) > 0
+      ? (firm.evaluationRules.phase1TargetUsd.value ?? firm.phase1TargetUsd)
+      : arbitrageInputs.totalTargetUsd;
+  const phase2Target = firm.evaluationRules.phase2TargetUsd.value ?? firm.phase2TargetUsd;
+
+  const evalMinDays = firm.evaluationRules.minTradingDays.value ?? firm.minTradingDays;
+  const fundedMinQualifyingDays = Math.max(
+    firm.fundedRules.minProfitableDays.value ?? 1,
+    firm.fundedRules.payoutCycleDays.value ?? 1
+  );
+  const fundedMinDaysTarget = funded101?.enabled
+    ? Math.max(fundedMinQualifyingDays, Math.max(1, funded101.activeDaysTarget))
+    : fundedMinQualifyingDays;
+  const fundedTargetUsd = funded101?.enabled
+    ? 0 // Em 10:1, elegibilidade é avaliada pelo PayoutEligibilityEngine (buffer, dias qualificados, saque mínimo)
+    : Math.max(100, arbitrageInputs.payoutGrossProfitUsd);
+
+  const isInstant = firm.evaluationType === 'Instant' || (phase1Target <= 0 && phase2Target <= 0);
+  let currentPhase: JourneyPhase = isInstant ? 'Funded' : 'Fase 1';
+  let lifecycleState: AccountLifecycleState = isInstant ? 'funded_trading' : 'evaluation_phase_1';
+  let status: JourneyStatus = 'Em Andamento';
+  let phaseEquity = firm.accountSize;
+  let phaseHighWaterMark = firm.accountSize;
+  let daysInPhase = 0;
+  let phasePositiveDays: number[] = [];
+  let fundedPhaseSteps: Array<{ netMesaPnlUsd: number }> = [];
+  let brokerCumulativePnl = 0;
+  const refundAtPayoutNumber =
+    firm.fundedRules.refundOnPayoutNumber?.value ?? (arbitrageInputs.refundOnFirstPayout ? 1 : null);
+  const subscriptionCycles =
+    Number.isFinite(arbitrageInputs.evaluationCycles ?? 1) && (arbitrageInputs.evaluationCycles ?? 1) >= 1
+      ? Math.floor(arbitrageInputs.evaluationCycles ?? 1)
+      : 1;
+  const subscriptionFeeUsd = roundCurrency(
+    (isFiniteNonNegative(arbitrageInputs.monthlySubscriptionUsd ?? 0)
+      ? arbitrageInputs.monthlySubscriptionUsd ?? 0
+      : 0) * (subscriptionCycles - 1)
+  );
+  let feesPaidCumulativeUsd = roundCurrency(
+    evalFeeUsd + subscriptionFeeUsd + (isInstant ? activationFeeUsd : 0)
+  );
+  let payoutsCount = 0;
+  let payoutsReceivedTotalUsd = 0;
+  let feeRefundReceivedUsd = 0;
+  let failureReason: string | undefined;
+  let payoutEligibility: PayoutEligibilityResult | null = null;
+  // Dynamic F actually applied on the most recent Funded day — reused by the
+  // post-loop eligibility recompute so both always see the same hedge factor.
+  let lastFundedAppliedHedgeFactor: number | null = null;
+  const transitions: PhaseTransitionEvent[] = [];
+
+  const getActiveRulesForPhase = (phase: JourneyPhase) => {
+    if (phase === 'Funded') {
+      return {
+        ddLimit: fundedDdLimit,
+        ddRule: firm.fundedRules.maxDrawdown,
+        dailyLossLimit: firm.fundedRules.dailyLossLimit.amountUsd.value ?? 0,
+        dailyLossRule: firm.fundedRules.dailyLossLimit,
+        consistencyRule: firm.fundedRules.consistency,
+        minDays: fundedMinDaysTarget,
+        targetUsd: fundedTargetUsd,
+      };
+    }
+    return {
+      ddLimit: evalDdLimit,
+      ddRule: firm.evaluationRules.maxDrawdown,
+      dailyLossLimit: firm.evaluationRules.dailyLossLimit.amountUsd.value ?? 0,
+      dailyLossRule: firm.evaluationRules.dailyLossLimit,
+      consistencyRule: firm.evaluationRules.consistency,
+      minDays: evalMinDays,
+      targetUsd: phase === 'Fase 1' ? phase1Target : phase2Target,
+    };
+  };
+
+  const steps: DailySimulationStep[] = [];
+  const softBreachEvents: SoftBreachEvent[] = [];
+
+  for (let i = 0; i < entries.length; i++) {
+    if (status !== 'Em Andamento') break;
+
+    const entry = entries[i];
+    const activePhase = currentPhase;
+    const activeRules = getActiveRulesForPhase(activePhase);
+    const isHedgeActiveToday = activePhase !== 'Funded' || hedgeDuringFunded;
+
+    const floorBefore = computePhaseDrawdownFloor(
+      firm.accountSize,
+      activeRules.ddLimit,
+      activeRules.ddRule,
+      phaseHighWaterMark
+    );
+    const remainingToFloorBefore = Math.max(1, roundCurrency(phaseEquity - floorBefore));
+    const effectiveLiquidationLoss =
+      activeRules.dailyLossLimit > 0
+        ? Math.min(remainingToFloorBefore, activeRules.dailyLossLimit)
+        : remainingToFloorBefore;
+
+    const isFunded101Step = activePhase === 'Funded' && Boolean(funded101?.enabled);
+    const slRiskDenominator =
+      isFunded101Step && funded101?.stopMaxUsd && funded101.stopMaxUsd > 0
+        ? Math.min(effectiveLiquidationLoss, Math.max(50, funded101.stopMaxUsd))
+        : effectiveLiquidationLoss;
+
+    let appliedHedgeFactor = 0;
+    if (isHedgeActiveToday) {
+      if (protectDoubleLoss) {
+        // Cobre integralmente: perda do stop (activeDdLimit em include_dd) + taxas + L_adic - hedge ganho - saques já recebidos
+        const projectedLossOnStop = isFeeOnly ? 0 : activeRules.ddLimit;
+        const neededBrokerGain =
+          projectedLossOnStop +
+          feesPaidCumulativeUsd +
+          arbitrageInputs.additionalProfitUsd -
+          brokerCumulativePnl -
+          payoutsReceivedTotalUsd -
+          feeRefundReceivedUsd;
+        appliedHedgeFactor = roundTo(Math.max(0, neededBrokerGain / slRiskDenominator), 6);
+      } else {
+        appliedHedgeFactor = hedgeFactor;
+      }
+    }
+    if (activePhase === 'Funded') {
+      lastFundedAppliedHedgeFactor = appliedHedgeFactor;
+    }
+
+    const commissionAndFeesUsd = isFiniteNonNegative(entry.commissionAndFeesUsd ?? 0)
+      ? roundCurrency(entry.commissionAndFeesUsd ?? 0)
+      : 0;
+    const netMesaPnlUsd = roundCurrency(entry.mesaPnlUsd - commissionAndFeesUsd);
+
+    // O hedge espelha o P&L líquido operado na mesa. Em dias de perda, o TP do hedge na corretora
+    // executa no limite máximo de stop/liquidação da mesa (slRiskDenominator), evitando lucro fantasma
+    // quando o valor digitado excede o limite de perda diária ou drawdown contratual.
+    const mirroredMesaPnlForBroker =
+      netMesaPnlUsd < 0 ? -Math.min(-netMesaPnlUsd, slRiskDenominator) : netMesaPnlUsd;
+    const brokerDailyPnl = isHedgeActiveToday
+      ? roundCurrency(-mirroredMesaPnlForBroker * appliedHedgeFactor)
+      : 0;
+    brokerCumulativePnl = roundCurrency(brokerCumulativePnl + brokerDailyPnl);
+
+    daysInPhase += 1;
+
+    // Drawdown cronológico: considera Trailing Intradiário (pico flutuante) e MAE intradiária opcional
+    const isIntradayDd =
+      activeRules.ddRule.methodology === 'trailing_intraday' ||
+      activeRules.ddRule.methodology === 'trailing_intraday_locked';
+    const isTrailingEod =
+      activeRules.ddRule.methodology === 'trailing_eod' ||
+      activeRules.ddRule.methodology === 'trailing_eod_locked';
+
+    let effectiveHwm = phaseHighWaterMark;
+    if (isIntradayDd && entry.intradayPeakOffsetUsd > 0) {
+      effectiveHwm = Math.max(effectiveHwm, roundCurrency(phaseEquity + entry.intradayPeakOffsetUsd));
+    }
+
+    const intradayWorstEquity = computeIntradayWorstEquity({
+      openingEquityUsd: phaseEquity,
+      netMesaPnlUsd,
+      intradayAdverseOffsetUsd: entry.intradayAdverseOffsetUsd,
+    });
+
+    const nextEquity = roundCurrency(phaseEquity + netMesaPnlUsd);
+    if (isTrailingEod || isIntradayDd) {
+      effectiveHwm = Math.max(effectiveHwm, nextEquity);
+    }
+
+    const floorUsd = computePhaseDrawdownFloor(
+      firm.accountSize,
+      activeRules.ddLimit,
+      activeRules.ddRule,
+      effectiveHwm
+    );
+    const drawdownRemaining = roundCurrency(Math.max(0, nextEquity - floorUsd));
+    const phasePnl = roundCurrency(nextEquity - firm.accountSize);
+
+    if (netMesaPnlUsd > 0) {
+      phasePositiveDays.push(netMesaPnlUsd);
+    }
+    if (activePhase === 'Funded') {
+      fundedPhaseSteps.push({ netMesaPnlUsd });
+    }
+
+    let violationReason: string | undefined;
+    let softBreachToday = false;
+    const worstDailyLoss = Math.min(netMesaPnlUsd, -(entry.intradayAdverseOffsetUsd ?? 0));
+    const dailyRule = activeRules.dailyLossRule;
+    const dailyBreach = evaluateDailyBreach({
+      dayIndex: i + 1,
+      worstDailyLossUsd: worstDailyLoss,
+      rule: {
+        dailyLossLimitUsd: activeRules.dailyLossLimit,
+        breachMode: dailyRule.breachMode,
+        maxOccurrences: dailyRule.softBreach?.maxOccurrences ?? null,
+        windowDays: dailyRule.softBreach?.windowDays ?? null,
+      },
+      phase: activePhase,
+      softBreachEvents,
+    });
+    softBreachToday = dailyBreach.softBreachToday;
+    violationReason = dailyBreach.violationReason;
+    if (
+      !violationReason &&
+      evaluateFloorBreach({
+        isIntradayMethodology: isIntradayDd,
+        nextEquityUsd: nextEquity,
+        floorUsd,
+        floorBeforeUsd: floorBefore,
+        intradayWorstEquityUsd: intradayWorstEquity,
+        intradayAdverseOffsetUsd: entry.intradayAdverseOffsetUsd ?? 0,
+      })
+    ) {
+      violationReason =
+        isIntradayDd && entry.intradayPeakOffsetUsd > 0
+          ? `Trailing Intradiário violado após pico intradiário elevar o piso para ${formatUsd(floorUsd)}.`
+          : `Drawdown máximo atingido (piso ${formatUsd(floorUsd)}).`;
+    }
+
+    let phaseAdvancedTo: JourneyPhase | undefined;
+    let stepPayoutExecutedUsd: number | undefined;
+    let stepPayoutNumber: number | undefined;
+    let stepLifecycleState: AccountLifecycleState = lifecycleState;
+
+    if (violationReason) {
+      status = 'Reprovado (Stop)';
+      transitions.push({
+        dayIndex: i + 1,
+        from: lifecycleState,
+        to: 'account_breached',
+        reason: violationReason,
+        preconditionsMet: true,
+      });
+      lifecycleState = 'account_breached';
+      stepLifecycleState = 'account_breached';
+      failureReason = violationReason;
+      phaseEquity = nextEquity;
+      phaseHighWaterMark = effectiveHwm;
+    } else {
+      phaseEquity = nextEquity;
+      phaseHighWaterMark = effectiveHwm;
+
+      if (activePhase === 'Fase 1' || activePhase === 'Fase 2') {
+        const metTarget = phasePnl >= activeRules.targetUsd;
+        const metMinDays = daysInPhase >= activeRules.minDays;
+        const evalConsistency = evaluateConsistency(
+          phasePositiveDays,
+          phasePnl,
+          activeRules.targetUsd,
+          activeRules.consistencyRule
+        );
+
+        if (metTarget && metMinDays && evalConsistency.passed) {
+          if (activePhase === 'Fase 1' && phase2Target > 0) {
+            phaseAdvancedTo = 'Fase 2';
+            transitions.push({
+              dayIndex: i + 1,
+              from: lifecycleState,
+              to: 'evaluation_phase_2',
+              reason: 'Meta e consistência da Fase 1 concluídas.',
+              preconditionsMet: true,
+            });
+            lifecycleState = 'evaluation_phase_2';
+            currentPhase = 'Fase 2';
+          } else {
+            phaseAdvancedTo = 'Funded';
+            transitions.push(
+              {
+                dayIndex: i + 1,
+                from: lifecycleState,
+                to: 'evaluation_completed',
+                reason: 'Avaliação aprovada integralmente.',
+                preconditionsMet: true,
+              },
+              {
+                dayIndex: i + 1,
+                from: 'evaluation_completed',
+                to: 'funded_activation',
+                reason:
+                  activationFeeUsd > 0
+                    ? `Taxa de ativação Funded aplicada (${formatUsd(activationFeeUsd)}).`
+                    : 'Ativação da conta Funded sem taxa adicional.',
+                preconditionsMet: true,
+              },
+              {
+                dayIndex: i + 1,
+                from: 'funded_activation',
+                to: 'funded_trading',
+                reason: 'Conta Funded iniciada.',
+                preconditionsMet: true,
+              }
+            );
+            feesPaidCumulativeUsd = roundCurrency(feesPaidCumulativeUsd + activationFeeUsd);
+            lifecycleState = 'funded_trading';
+            currentPhase = 'Funded';
+          }
+          stepLifecycleState = lifecycleState;
+          phaseEquity = firm.accountSize;
+          phaseHighWaterMark = firm.accountSize;
+          daysInPhase = 0;
+          phasePositiveDays = [];
+          fundedPhaseSteps = [];
+        }
+      } else {
+        // Em Funded: usa exclusivamente o PayoutEligibilityEngine (nunca aprova apenas por dias corridos!)
+        const pendingFeeRefund =
+          refundAtPayoutNumber === payoutsCount + 1 ? evalFeeUsd : 0;
+        const totalFeeRefundIfPayoutToday = roundCurrency(feeRefundReceivedUsd + pendingFeeRefund);
+        const eligibility = evaluatePayoutEligibility(
+          phaseEquity,
+          fundedPhaseSteps,
+          firm,
+          arbitrageInputs.profitSplitPct,
+          funded101?.enabled ? undefined : fundedTargetUsd,
+          {
+            brokerCumulativePnlUsd: brokerCumulativePnl,
+            feesPaidCumulativeUsd,
+            feeRefundUsd: totalFeeRefundIfPayoutToday,
+            payoutsReceivedCumulativeUsd: payoutsReceivedTotalUsd,
+            requireHedgeCoverage: requireHedgeCoverageForPayout,
+            hedgeDuringFunded,
+            effectiveFundedHedgeFactor: appliedHedgeFactor,
+          }
+        );
+        payoutEligibility = eligibility;
+
+        if (eligibility.isEligible) {
+          payoutsCount += 1;
+          payoutsReceivedTotalUsd = roundCurrency(
+            payoutsReceivedTotalUsd + eligibility.netTraderPayoutUsd
+          );
+          feeRefundReceivedUsd = totalFeeRefundIfPayoutToday;
+          stepPayoutExecutedUsd = eligibility.netTraderPayoutUsd;
+          stepPayoutNumber = payoutsCount;
+          phaseEquity = eligibility.retainedBalanceUsd;
+          status = 'Aprovado para Saque';
+          transitions.push({
+            dayIndex: i + 1,
+            from: lifecycleState,
+            to: 'payout_eligible',
+            reason: `Saque #${payoutsCount} liberado (${formatUsd(eligibility.netTraderPayoutUsd)} líquido após split ${eligibility.profitSplitPct}%).`,
+            preconditionsMet: true,
+          });
+          lifecycleState = 'payout_eligible';
+          stepLifecycleState = 'payout_eligible';
+        } else if (
+          requireHedgeCoverageForPayout &&
+          eligibility.isContractuallyEligible &&
+          !eligibility.coversHedgeAndFees &&
+          (hedgeDuringFunded || eligibility.isSinglePayoutCappedBelowBreakEven) &&
+          eligibility.postPayoutDrawdownRemainingUsd >= 50
+        ) {
+          // Executa saque intermediário do ciclo atual para abater o custo do hedge (reduzindo F no ciclo seguinte)
+          // e mantém a conta Funded operando até o saldo consolidado ficar estritamente positivo (> $0).
+          payoutsCount += 1;
+          payoutsReceivedTotalUsd = roundCurrency(
+            payoutsReceivedTotalUsd + eligibility.netTraderPayoutUsd
+          );
+          feeRefundReceivedUsd = totalFeeRefundIfPayoutToday;
+          stepPayoutExecutedUsd = eligibility.netTraderPayoutUsd;
+          stepPayoutNumber = payoutsCount;
+          phaseEquity = eligibility.retainedBalanceUsd;
+          daysInPhase = 0;
+          phasePositiveDays = [];
+          fundedPhaseSteps = [];
+          transitions.push(
+            {
+              dayIndex: i + 1,
+              from: lifecycleState,
+              to: 'payout_approved',
+              reason: `Saque #${payoutsCount} executado (${formatUsd(eligibility.netTraderPayoutUsd)} líquido); consolidado em ${formatUsd(eligibility.projectedConsolidatedNetUsd, true)} — segue para ciclo #${payoutsCount + 1}.`,
+              preconditionsMet: true,
+            },
+            {
+              dayIndex: i + 1,
+              from: 'payout_approved',
+              to: 'funded_trading',
+              reason: `Ciclo #${payoutsCount + 1} iniciado com saldo retido de ${formatUsd(phaseEquity)}.`,
+              preconditionsMet: true,
+            }
+          );
+          lifecycleState = 'funded_trading';
+          stepLifecycleState = 'payout_approved';
+        }
+      }
+    }
+
+    // Fluxo de caixa líquido consolidado até o final deste dia
+    let combinedNetCashflowUsd = roundCurrency(
+      payoutsReceivedTotalUsd + feeRefundReceivedUsd + brokerCumulativePnl - feesPaidCumulativeUsd
+    );
+    if (status === 'Reprovado (Stop)' && !isFeeOnly) {
+      combinedNetCashflowUsd = roundCurrency(combinedNetCashflowUsd - activeRules.ddLimit);
+    }
+
+    steps.push({
+      dayIndex: i + 1,
+      entryId: entry.id,
+      phase: activePhase,
+      lifecycleState: stepLifecycleState,
+      mesaPnlUsd: entry.mesaPnlUsd,
+      commissionAndFeesUsd,
+      netMesaPnlUsd,
+      intradayPeakOffsetUsd: entry.intradayPeakOffsetUsd,
+      mesaPhaseEquityUsd: nextEquity,
+      mesaPhasePnlUsd: phasePnl,
+      drawdownFloorUsd: floorUsd,
+      drawdownRemainingUsd: drawdownRemaining,
+      brokerDailyPnlUsd: brokerDailyPnl,
+      brokerCumulativePnlUsd: brokerCumulativePnl,
+      appliedHedgeFactor,
+      feesPaidCumulativeUsd,
+      combinedNetCashflowUsd,
+      phaseAdvancedTo,
+      payoutExecutedUsd: stepPayoutExecutedUsd,
+      payoutNumber: stepPayoutNumber,
+      violationReason,
+      softDailyBreach: softBreachToday,
+      note: entry.note,
+    });
+  }
+
+  const lastStep = steps[steps.length - 1];
+  const currentPhaseRules = getActiveRulesForPhase(currentPhase);
+  const currentPhasePnlUsd =
+    status === 'Em Andamento' && lastStep?.phaseAdvancedTo
+      ? 0
+      : roundCurrency(phaseEquity - firm.accountSize);
+
+  if (currentPhase === 'Funded' && (!payoutEligibility || lastStep?.payoutExecutedUsd !== undefined)) {
+    const pendingFeeRefund =
+      refundAtPayoutNumber === payoutsCount + 1 ? evalFeeUsd : 0;
+    const totalFeeRefundIfPayoutToday = roundCurrency(feeRefundReceivedUsd + pendingFeeRefund);
+    if (status !== 'Aprovado para Saque') {
+      payoutEligibility = evaluatePayoutEligibility(
+        phaseEquity,
+        fundedPhaseSteps,
+        firm,
+        arbitrageInputs.profitSplitPct,
+        funded101?.enabled ? undefined : fundedTargetUsd,
+        {
+          brokerCumulativePnlUsd: brokerCumulativePnl,
+          feesPaidCumulativeUsd,
+          feeRefundUsd: totalFeeRefundIfPayoutToday,
+          payoutsReceivedCumulativeUsd: payoutsReceivedTotalUsd,
+          requireHedgeCoverage: requireHedgeCoverageForPayout,
+          hedgeDuringFunded,
+          effectiveFundedHedgeFactor:
+            lastFundedAppliedHedgeFactor ?? (hedgeDuringFunded ? hedgeFactor : 0),
+        }
+      );
+    }
+  }
+
+  const consistencyEval = evaluateConsistency(
+    phasePositiveDays,
+    currentPhasePnlUsd,
+    currentPhaseRules.targetUsd,
+    currentPhaseRules.consistencyRule
+  );
+
+  let finalNetOutcomeUsd = roundCurrency(
+    payoutsReceivedTotalUsd + feeRefundReceivedUsd + brokerCumulativePnl - feesPaidCumulativeUsd
+  );
+  if (status === 'Reprovado (Stop)') {
+    const breachedPhaseRules = getActiveRulesForPhase(lastStep?.phase ?? currentPhase);
+    finalNetOutcomeUsd = roundCurrency(
+      finalNetOutcomeUsd - (isFeeOnly ? 0 : breachedPhaseRules.ddLimit)
+    );
+  }
+
+  return {
+    status,
+    lifecycleState,
+    currentPhase,
+    steps,
+    transitions,
+    totalDays: steps.length,
+    daysInCurrentPhase: daysInPhase,
+    minTradingDaysRequired: currentPhaseRules.minDays,
+    currentPhasePnlUsd,
+    currentPhaseTargetUsd: currentPhaseRules.targetUsd,
+    consistencyRatioPct: consistencyEval.ratioPct,
+    consistencyLimitPct: consistencyEval.limitPct,
+    consistencyMethodology: currentPhaseRules.consistencyRule.methodology,
+    consistencyViolated: consistencyEval.violated,
+    feesPaidTotalUsd: feesPaidCumulativeUsd,
+    brokerCumulativePnlUsd: brokerCumulativePnl,
+    payoutsCount,
+    payoutsReceivedTotalUsd,
+    finalNetOutcomeUsd,
+    payoutEligibility,
+    contractValidation,
+    softBreachEvents,
+    failureReason,
+  };
+}
+
+
+export function calculateStepPreview(
+  summary: DailySimulationSummary,
+  firm: PropFirmPreset,
+  arbitrageInputs: ArbitrageInputs,
+  sizingMode: RandomSizingMode,
+  rewardToRisk: number,
+  daysDivisor: number,
+  desiredRiskUsd: number,
+  funded101Enabled: boolean,
+  funded101Inputs: FundedMethod101Inputs
+): StepPreviewOutputs {
+  const safeDivisor = Math.max(1, Math.round(daysDivisor));
+  const safeRr = Math.max(0.1, rewardToRisk);
+  const drawdownUsd =
+    summary.currentPhase === 'Funded'
+      ? (firm.fundedRules.maxDrawdown.amountUsd.value ?? arbitrageInputs.drawdownUsd)
+      : arbitrageInputs.drawdownUsd;
+
+  const targetPreview =
+    summary.currentPhase === 'Funded'
+      ? Math.max(100, arbitrageInputs.payoutGrossProfitUsd)
+      : summary.currentPhase === 'Fase 2' && firm.phase2TargetUsd > 0
+      ? firm.phase2TargetUsd
+      : firm.phase1TargetUsd > 0
+      ? firm.phase1TargetUsd
+      : Math.max(100, arbitrageInputs.totalTargetUsd);
+
+  const isFunded101Active = summary.currentPhase === 'Funded' && funded101Enabled;
+
+  const tpUsd = isFunded101Active
+    ? Math.round(funded101Inputs.shortTargetUsd)
+    : sizingMode === 'dd_max_rr'
+    ? Math.round(drawdownUsd * safeRr)
+    : sizingMode === 'fixed_risk'
+    ? Math.round(desiredRiskUsd * safeRr)
+    : Math.round(targetPreview / safeDivisor);
+
+  const slUsd = isFunded101Active
+    ? Math.round(funded101Inputs.remainingDrawdownUsd)
+    : sizingMode === 'meta_dias_rr'
+    ? Math.round(tpUsd / safeRr)
+    : sizingMode === 'fixed_risk'
+    ? Math.round(desiredRiskUsd)
+    : Math.round(drawdownUsd);
+
+  const effectiveRr = slUsd > 0 ? roundTo(tpUsd / slUsd, 2) : 0;
+
+  const phaseLabel = isFunded101Active
+    ? 'Funded 1:10'
+    : summary.currentPhase === 'Funded'
+    ? 'Funded · 10:1 Desligado'
+    : summary.currentPhase;
+
+  return {
+    phaseLabel,
+    tpUsd,
+    slUsd,
+    effectiveRr,
+    isFunded101Active,
+  };
+}
