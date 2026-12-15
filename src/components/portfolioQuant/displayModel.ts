@@ -71,3 +71,18 @@ export function buildAccountContractBadge(
   const show = !validation.isCompleteForSimulation;
   return { show, label: show ? 'Contrato incompleto' : '' };
 }
+
+/**
+ * B-24 — Extrai as premissas do modelo (`modelingNotes`) de um resultado dos
+ * engines (Phase 9 unified, Phase 11 pathDependent, Phase 10 lifecycle) para
+ * apresentação. Fail-safe: ausente/não-array → []; membros não-string ou
+ * vazios são filtrados.
+ */
+export function extractModelingNotes(
+  result: { modelingNotes?: unknown } | null | undefined
+): string[] {
+  if (!result || !Array.isArray(result.modelingNotes)) return [];
+  return result.modelingNotes.filter(
+    (note): note is string => typeof note === 'string' && note.trim().length > 0
+  );
+}

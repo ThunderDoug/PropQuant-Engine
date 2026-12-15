@@ -58,6 +58,7 @@ import { formatFactor, formatUsd } from '../utils/quantEngine';
 import {
   buildAccountContractBadge,
   buildPhase11KpiDisplay,
+  extractModelingNotes,
   formatPct,
 } from './portfolioQuant/displayModel';
 import {
@@ -1937,6 +1938,34 @@ export function PortfolioQuantModule({
                   </p>
                 </div>
               </div>
+
+              {/* B-24 — Premissas dos modelos sempre visíveis junto ao resultado */}
+              {extractModelingNotes(phase11Result.data).length > 0 && (
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-800 dark:bg-[#0B0F17]">
+                  <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    Premissas do modelo — Phase 11 (replay Phase 10) ·{' '}
+                    {extractModelingNotes(phase11Result.data).length} notas
+                  </p>
+                  <ul className="mt-2 list-disc space-y-1 pl-4 text-[11px] leading-relaxed text-slate-600 dark:text-slate-400">
+                    {extractModelingNotes(phase11Result.data).map((note) => (
+                      <li key={note}>{note}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {phase9Result.data && extractModelingNotes(phase9Result.data).length > 0 && (
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-800 dark:bg-[#0B0F17]">
+                  <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    Premissas do modelo — Phase 9 (snapshot de caixa/sobrevivência) ·{' '}
+                    {extractModelingNotes(phase9Result.data).length} notas
+                  </p>
+                  <ul className="mt-2 list-disc space-y-1 pl-4 text-[11px] leading-relaxed text-slate-600 dark:text-slate-400">
+                    {extractModelingNotes(phase9Result.data).map((note) => (
+                      <li key={note}>{note}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
 
               {/* Survival Breakdown + Failure Attribution + Phase 9 Cross-check */}
               <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">

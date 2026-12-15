@@ -11,6 +11,7 @@ import {
 import {
   buildAccountContractBadge,
   buildPhase11KpiDisplay,
+  extractModelingNotes,
   formatPct,
 } from '../src/components/portfolioQuant/displayModel.ts';
 import { DEFAULT_PROP_FIRMS_2026 } from '../src/data/propFirms2026.ts';
@@ -303,5 +304,63 @@ describe('B-07 · PortfolioQuant badge (flag de contrato → aviso)', () => {
     const badge = buildAccountContractBadge(validateFirmContract(incomplete));
     assert.equal(badge.show, true);
     assert.equal(badge.label, 'Contrato incompleto');
+  });
+});
+
+describe('B-24 · modelingNotes extraídas para apresentação', () => {
+  it('extrai as notas de um resultado shape-compatible (fixtures dos 3 engines)', () => {
+    const lifecycleNotes = [
+      'Scenario order is chronological and deterministic; no Monte Carlo sampling is performed by this lifecycle replay.',
+      'A payout opportunity is not cash. Only explicit realizedPayoutUsd is recorded as received and deducted from account balance.',
+    ];
+    assert.deepEqual(extractModelingNotes({ modelingNotes: lifecycleNotes }), lifecycleNotes);
+    assert.deepEqual(extractModelingNotes({ modelingNotes: ['única'] }), ['única']);
+  });
+
+  it('ausente, não-array ou membros sujos → [] ou filtrado (fail-safe de apresentação)', () => {
+    assert.deepEqual(extractModelingNotes(null), []);
+    assert.deepEqual(extractModelingNotes(undefined), []);
+    assert.deepEqual(extractModelingNotes({}), []);
+    assert.deepEqual(extractModelingNotes({ modelingNotes: 'nope' }), []);
+    assert.deepEqual(extractModelingNotes({ modelingNotes: 42 }), []);
+    assert.deepEqual(
+      extractModelingNotes({ modelingNotes: ['ok', 42, '   ', null, 'também ok'] }),
+      ['ok', 'também ok']
+    );
+  });
+
+  it('resultado REAL do Phase 11 (pathDependent) tem notas não vazias', () => {
+    const firm = DEFAULT_PROP_FIRMS_2026[0]!;
+    const account: PathDependentPortfolioAccount = {
+      accountId: 'A-1',
+      firm,
+      initialPhase: 'evaluation_phase_1',
+      hedgeRatio: 1,
+    };
+    const scenario: PathDependentJointScenario = {
+      scenarioId: 'up-day',
+      probability: 1,
+      marketEvent: 'single test market event',
+      outcomes: {
+        'A-1': {
+          grossPnlUsd: 25,
+          outcomeType: 'win',
+          accountStatus: 'active',
+          payoutStatus: 'not_eligible',
+        },
+      },
+      accountPaths: { 'A-1': { sessionId: 'session-1' } },
+    };
+    const data = runPathDependentPortfolioMonteCarlo({
+      accounts: [account],
+      scenarios: [scenario],
+      iterations: 5,
+      horizonPeriods: 2,
+      seed: 12345,
+      availableCashUsd: 100,
+    });
+    const notes = extractModelingNotes(data);
+    assert.ok(notes.length >= 5, `esperava notas do engine, veio ${notes.length}`);
+    for (const note of notes) assert.equal(typeof note, 'string');
   });
 });
