@@ -512,6 +512,32 @@
   ordem de avaliação de módulo-level consts (manter ordem relativa); **nunca** misturar
   lógica nova com movimento (regra de commit).
 
+### B-12 — Implementado (Phase 6)
+
+**7 commits de movimento puro** (suíte verde em cada um; golden MC/daily/
+arbitrage intactos — 167/167, tsc/build/audits 0 em todos):
+
+| Commit | Módulo(s) extraído(s) |
+|---|---|
+| `8c6c417` | `quant/format.ts` + `quant/prng.ts` + `quant/errors.ts` |
+| `06faf43` | `quant/sizing.ts` (trade sizing + sensitivity + capitalBonus) |
+| `6ab4cc2` | `quant/eligibility.ts` + **`quant/drawdown.ts`** (floor compartilhado) |
+| `36d2d7e` | `quant/arbitrage.ts` |
+| `30df2a4` | `quant/daily.ts` + `quant/trajectories.ts` |
+| `672d029` | `quant/monteCarlo.ts` — fachada reescrita limpa |
+| (este)    | `quant/csv.ts` — fachada final |
+
+- **Desvios documentados** (dependência mandou): (1) `computePhaseDrawdownFloor`
+  subiu para `quant/drawdown.ts` — camada base; extrair para `daily` criaria
+  ciclo eligibility↔daily; (2) `daily` saiu **antes** de `trajectories`
+  (trajectories chama `runDailySimulation` — ordem folha→raíz real);
+  (3) `calculateCapitalBonus` para `quant/sizing.ts` (família de sizing, o
+  spec não previa módulo próprio).
+- **`quantEngine.ts` = fachada pura**: 62 LOC, só `export … from './quant/*'`
+  (29 runtime + 4 types = API pública idêntica — verificação programática
+  `missing: []`) + zero lógica inline.
+- `tests/`, componentes e `scripts/` **não mudaram** (nenhum import reescrito).
+
 ---
 
 ## Orde de implementação (TDD, commits pequenos — base da Phase 6)
