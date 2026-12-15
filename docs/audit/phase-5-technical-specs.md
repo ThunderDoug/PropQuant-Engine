@@ -330,6 +330,32 @@
 - **Riscos de regressão:** números na UI mudam (menores) — esperado; qualquer teste
   antigo que compare entre fases deve ser atualizado com justificativa.
 
+### B-08 — Implementado (Phase 6)
+
+- **Campos novos:**
+  - Phase 10 (`contractualLifecycleEngine`): `peakContractualPayoutOpportunityUsd`
+    (topo + por snapshot) e `cumulativeContractualPayoutOpportunityUsd` (alias do
+    `total…` legado, que permanece);
+  - Phase 11 (`pathDependentPortfolioMonteCarloEngine`):
+    `expectedPeakContractualPayoutOpportunityUsd` (média dos picos por iteração) e
+    `expectedCumulativeContractualPayoutOpportunityUsd`; o campo antigo
+    `expectedContractualPayoutOpportunityUsd` permanece como **alias deprecated**
+    da cumulativa (mesmo valor);
+  - Phase 9 (`unifiedPortfolioSimulationEngine`): alias canônico
+    `expectedPeakContractualPayoutOpportunityUsd` (= `expectedMaximum…`, cálculo
+    inalterado).
+- **UI:** headline do KPI virou o **pico** — "Maior Saque Disponível — Pico (Não
+  Realizado)"; a cumulativa aparece só no detalhe rotulada ("Soma no período (pago
+  todo dia)"). `buildPhase11KpiDisplay` expõe `payoutOpportunityPeak` +
+  `payoutOpportunityCumulative`.
+- **Testes** (`tests/payoutOpportunityParity.test.ts`, 3): paridade de pico
+  Phase 9 = Phase 10 = Phase 11 no mesmo cenário determinístico (1 conta, 3 dias
+  +$25, ciclo 1d, `payoutStatus: 'eligible'`); invariante cumulativa ≥ pico nos
+  três motores; igualdade dos aliases. Assertion do displayModel atualizado com
+  justificativa (headline agora é o pico). **155/155**, tsc/build/audits 0.
+- **Nota de modelagem:** a Phase 9 não modela ciclo de payout (já documentado em
+  `modelingNotes`); a paridade usa `payoutCycleDays = 1`, onde os gates coincidem.
+
 ## B-09 (P2) — Honestidade da otimização/hedge/survival (condicional à matriz)
 
 - **Problema:** os candidatos são avaliados por one-step `calculateContractualPayoff`

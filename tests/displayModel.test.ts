@@ -263,7 +263,17 @@ describe('B-07 · PortfolioQuant displayModel (puro — KPI Fase 11)', () => {
     assert.equal(kpi.externalP50, formatUsd(data.externalCapitalRequiredP50Usd));
     assert.equal(kpi.externalMax, formatUsd(data.maximumExternalCapitalRequiredUsd));
     assert.equal(kpi.endingCashP50, formatUsd(data.endingCashBalanceP50Usd));
-    assert.equal(kpi.payoutOpportunity, formatUsd(data.expectedContractualPayoutOpportunityUsd));
+    // B-08: headline = pico; cumulativa em detalhe (o campo antigo continua
+    // existindo como alias da cumulativa no engine).
+    assert.equal(kpi.payoutOpportunityPeak, formatUsd(data.expectedPeakContractualPayoutOpportunityUsd));
+    assert.equal(
+      kpi.payoutOpportunityCumulative,
+      formatUsd(data.expectedCumulativeContractualPayoutOpportunityUsd)
+    );
+    assert.equal(
+      data.expectedContractualPayoutOpportunityUsd,
+      data.expectedCumulativeContractualPayoutOpportunityUsd
+    );
     assert.equal(kpi.opportunityProbability, formatPct(data.payoutOpportunityProbability));
     assert.equal(kpi.realizedPayout, formatUsd(data.expectedRealizedPayoutUsd));
     assert.equal(kpi.avgPeriods, data.averagePeriodsSimulated.toFixed(1));

@@ -105,7 +105,12 @@ export interface PathDependentMonteCarloResult {
   expectedGrossTradingPnlUsd: number;
   expectedRealizedPayoutUsd: number;
   realizedPayoutProbability: number;
+  /** @deprecated Alias legado da cumulativa — use `expectedCumulativeContractualPayoutOpportunityUsd`. */
   expectedContractualPayoutOpportunityUsd: number;
+  /** Soma diária esperada (cenário "pago todo dia"). B-08. */
+  expectedCumulativeContractualPayoutOpportunityUsd: number;
+  /** Esperança do pico diário (alinha com a Phase 9). B-08. */
+  expectedPeakContractualPayoutOpportunityUsd: number;
   payoutOpportunityProbability: number;
   expectedExternalCapitalRequiredUsd: number;
   externalCapitalRequiredP50Usd: number;
@@ -321,6 +326,7 @@ export function runPathDependentPortfolioMonteCarlo(
   const grossPnlValues: number[] = [];
   const realizedPayoutValues: number[] = [];
   const payoutOpportunityValues: number[] = [];
+  const peakOpportunityValues: number[] = [];
   const externalCapitalValues: number[] = [];
   const endingCashValues: number[] = [];
   const periodsSimulatedValues: number[] = [];
@@ -427,6 +433,7 @@ export function runPathDependentPortfolioMonteCarlo(
     grossPnlValues.push(grossTradingPnl);
     realizedPayoutValues.push(realizedPayout);
     payoutOpportunityValues.push(contractualOpportunity);
+    peakOpportunityValues.push(lifecycle.peakContractualPayoutOpportunityUsd);
     externalCapitalValues.push(requiredExternalCapital);
     endingCashValues.push(cash);
     periodsSimulatedValues.push(processedPeriods);
@@ -474,6 +481,8 @@ export function runPathDependentPortfolioMonteCarlo(
     expectedRealizedPayoutUsd: mean(realizedPayoutValues),
     realizedPayoutProbability: realizedPayoutCount / config.iterations,
     expectedContractualPayoutOpportunityUsd: mean(payoutOpportunityValues),
+    expectedCumulativeContractualPayoutOpportunityUsd: mean(payoutOpportunityValues),
+    expectedPeakContractualPayoutOpportunityUsd: mean(peakOpportunityValues),
     payoutOpportunityProbability: payoutOpportunityCount / config.iterations,
     expectedExternalCapitalRequiredUsd: mean(externalCapitalValues),
     externalCapitalRequiredP50Usd: quantile(externalCapitalValues, 0.5),

@@ -28,8 +28,10 @@ export interface Phase11KpiDisplay {
   endingCashP95: string;
   /** Caixa final mediano cobre o caixa disponível (destaque verde). */
   endingCashIsHealthy: boolean;
-  /** Payout contratual potencial (não realizado) formatado. */
-  payoutOpportunity: string;
+  /** Pico: maior saque disponível no período (headline B-08). */
+  payoutOpportunityPeak: string;
+  /** Soma no período (cenário "pago todo dia") — só em detalhe, rotulada. */
+  payoutOpportunityCumulative: string;
   opportunityProbability: string;
   realizedPayout: string;
 }
@@ -49,7 +51,8 @@ export function buildPhase11KpiDisplay(
     endingCashP05: formatUsd(data.endingCashBalanceP05Usd),
     endingCashP95: formatUsd(data.endingCashBalanceP95Usd),
     endingCashIsHealthy: data.endingCashBalanceP50Usd >= opts.availableCashUsd,
-    payoutOpportunity: formatUsd(data.expectedContractualPayoutOpportunityUsd),
+    payoutOpportunityPeak: formatUsd(data.expectedPeakContractualPayoutOpportunityUsd),
+    payoutOpportunityCumulative: formatUsd(data.expectedCumulativeContractualPayoutOpportunityUsd),
     opportunityProbability: formatPct(data.payoutOpportunityProbability),
     realizedPayout: formatUsd(data.expectedRealizedPayoutUsd),
   };

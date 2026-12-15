@@ -1924,12 +1924,14 @@ export function PortfolioQuantModule({
 
                 <div className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-[#0F1624]">
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Payout Contratual Potencial (Não Realizado)
+                      Maior Saque Disponível — Pico (Não Realizado)
                   </p>
                   <p className="mt-1.5 font-mono text-2xl font-bold tabular-nums text-emerald-700 dark:text-emerald-400">
-                    {phase11Kpi!.payoutOpportunity}
+                    {phase11Kpi!.payoutOpportunityPeak}
                   </p>
-                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                  <p className="mt-1 text-slate-500 dark:text-slate-400">
+                    Maior saque disponível no período. Soma no período (pago todo
+                    dia): <span className="font-mono">{phase11Kpi!.payoutOpportunityCumulative}</span> ·
                     Oportunidade: {phase11Kpi!.opportunityProbability} · Realizado:{' '}
                     {phase11Kpi!.realizedPayout}
                   </p>
