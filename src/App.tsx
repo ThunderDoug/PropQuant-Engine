@@ -478,6 +478,29 @@ export default function App() {
             taxaPrimeiroPayoutPct: Number(monteCarloSummary.payoutSuccessRatePct.toFixed(1)),
             taxaAprovacaoAvaliacaoPct: Number(monteCarloSummary.evalPassRatePct.toFixed(1)),
             mediaLiquida_USD: Number(monteCarloSummary.expectedNetUsd.toFixed(2)),
+            // R2 · precisão da média (IC95 Student-t sobre os runs completos)
+            mediaLiquida_ic95_USD: {
+              min: monteCarloSummary.meanCi95LowUsd,
+              max: monteCarloSummary.meanCi95HighUsd,
+            },
+            mediaLiquida_erroPadrao_USD: monteCarloSummary.standardErrorUsd,
+            desvioPadrao_USD: monteCarloSummary.sampleStdDevUsd,
+            amostraRuns: monteCarloSummary.statSampleSize,
+            seedsIndependentes: monteCarloSummary.independentSeeds,
+            seed: monteCarloSummary.seedUsed,
+            estrategiaRng: monteCarloSummary.runSeedStrategy,
+            distribuicao: {
+              p10_USD: monteCarloSummary.p10NetUsd,
+              p25_USD: monteCarloSummary.p25NetUsd,
+              p50_USD: monteCarloSummary.medianNetUsd,
+              p75_USD: monteCarloSummary.p75NetUsd,
+              p90_USD: monteCarloSummary.p90NetUsd,
+              min_USD: monteCarloSummary.minNetUsd,
+              max_USD: monteCarloSummary.maxNetUsd,
+              taxaNegativaPct: monteCarloSummary.negativeOutcomeRatePct,
+              taxaPositivaPct: monteCarloSummary.positiveOutcomeRatePct,
+              taxaZeroPct: monteCarloSummary.zeroOutcomeRatePct,
+            },
             // R1 · nunca sem estimativa nomeada: o que a média representa
             mediaLiquida_estimativa:
               monteCarloSummary.journeyMode === 'lifecycle'

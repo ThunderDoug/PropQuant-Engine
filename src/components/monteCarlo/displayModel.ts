@@ -26,9 +26,18 @@ export interface MonteCarloKpiDisplay {
   /** Mediana P50 formatada com sinal. */
   medianNet: string;
   p10Net: string;
+  p25Net: string;
+  p75Net: string;
   p90Net: string;
+  /**
+   * R2 · incerteza da média numa linha: IC95 Student-t, ±SEM, n e seed —
+   * a única linha que o usuário precisa para julgar a precisão do headline.
+   */
+  uncertaintyDisclosure: string;
   /** Resultados < $0, ex.: '38.0%'. */
   negativeOutcomePct: string;
+  /** R2 · resultados > $0 (mesma população incondicional). */
+  positiveOutcomePct: string;
   /** Limiar de destaque do bloco: <= 5% (espelha o JSX original). */
   negativeOutcomeIsLow: boolean;
   /** Desembolso P95 formatado. */
@@ -72,8 +81,17 @@ export function buildMonteCarloKpiDisplay(summary: MonteCarloSummary): MonteCarl
             ).toFixed(1)}% censurados excluídos`,
     medianNet: formatUsd(summary.medianNetUsd, true),
     p10Net: formatUsd(summary.p10NetUsd, true),
+    p25Net: formatUsd(summary.p25NetUsd, true),
+    p75Net: formatUsd(summary.p75NetUsd, true),
     p90Net: formatUsd(summary.p90NetUsd, true),
+    uncertaintyDisclosure: `IC95 ${formatUsd(summary.meanCi95LowUsd, true)} a ${formatUsd(
+      summary.meanCi95HighUsd,
+      true
+    )} · ±${formatUsd(summary.standardErrorUsd)} (n=${summary.statSampleSize.toLocaleString(
+      'pt-BR'
+    )} · seed ${summary.seedUsed} · Student-t)`,
     negativeOutcomePct: `${summary.negativeOutcomeRatePct.toFixed(1)}%`,
+    positiveOutcomePct: `${summary.positiveOutcomeRatePct.toFixed(1)}%`,
     negativeOutcomeIsLow: summary.negativeOutcomeRatePct <= 5,
     p95Outlay: formatUsd(summary.p95MaxBrokerOutlayUsd),
     avgOutlay: formatUsd(summary.avgMaxBrokerOutlayUsd),

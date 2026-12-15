@@ -254,7 +254,7 @@ export function MonteCarloModule({
                   summary.journeyMode === 'lifecycle'
                     ? `Resultado da Jornada completa — incondicional, fim por stop ou horizonte de ${summary.horizonDays}d (${kpi.statDisclosure}) ${kpi.expectedNet}; líquido médio AO 1º PAYOUT (estimativa distinta, só quem pagou): ${summary.avgNetAtFirstPayoutUsd !== null ? formatUsd(summary.avgNetAtFirstPayoutUsd, true) : '—'}; payouts por jornada: ${summary.avgPayoutsPerRun.toFixed(2)}; `
                     : `Média do líquido ATÉ o 1º payout (modo legado — não é a jornada completa) (${kpi.statDisclosure}) ${kpi.expectedNet}; `
-                }Taxa de 1º Payout ${kpi.payoutSuccessPct}, Passam da Avaliação ${kpi.evalPassPct}, Mediana P50 ${kpi.medianNet}, P10 ${kpi.p10Net}, P90 ${kpi.p90Net}, Probabilidade de resultado < $0 sobre todos os runs (inclui censurados) de ${kpi.negativeOutcomePct} e Capital Real P95 exigido na corretora de ${kpi.p95Outlay}. Proteção Anti-Loss Duplo: ${protectDoubleLoss ? 'ATIVA' : 'DESATIVADA'}. Funded 10:1: ${funded101Enabled ? `ATIVO (alvo ${formatUsd(funded101Inputs.shortTargetUsd)}, win ${funded101Inputs.statisticalWinRatePct}%)` : 'DESATIVADO'}. Avalie se a estratégia tem expectativa matemática positiva e onde estão os maiores riscos.`
+                }Taxa de 1º Payout ${kpi.payoutSuccessPct}, Passam da Avaliação ${kpi.evalPassPct}, Mediana P50 ${kpi.medianNet}, P10 ${kpi.p10Net}, P90 ${kpi.p90Net}, Probabilidade de resultado < $0 sobre todos os runs (inclui censurados) de ${kpi.negativeOutcomePct} e positivas > $0 de ${kpi.positiveOutcomePct}. Precisão da média: ${kpi.uncertaintyDisclosure}. Distribuição: P25 ${kpi.p25Net} / P75 ${kpi.p75Net}. Capital Real P95 exigido na corretora de ${kpi.p95Outlay}. Proteção Anti-Loss Duplo: ${protectDoubleLoss ? 'ATIVA' : 'DESATIVADA'}. Funded 10:1: ${funded101Enabled ? `ATIVO (alvo ${formatUsd(funded101Inputs.shortTargetUsd)}, win ${funded101Inputs.statisticalWinRatePct}%)` : 'DESATIVADO'}. Avalie se a estratégia tem expectativa matemática positiva e onde estão os maiores riscos.`
               )
             }
             className="inline-flex h-10 items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 text-xs font-semibold text-slate-800 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-[#111827] dark:text-slate-100 dark:hover:bg-slate-800 whitespace-nowrap shrink-0"
@@ -312,6 +312,13 @@ export function MonteCarloModule({
           <div className="mt-1 text-[11px] leading-snug text-slate-500 dark:text-slate-400">
             {kpi.statDisclosure}
           </div>
+          <div
+            className="mt-1 text-[11px] leading-snug font-mono text-sky-700 dark:text-sky-400"
+            data-testid="mc-uncertainty"
+            title="R2 · incerteza da média: IC95 Student-t sobre os runs completos"
+          >
+            {kpi.uncertaintyDisclosure}
+          </div>
           <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">
             Mediana (P50):{' '}
             <span className="font-mono font-medium text-slate-700 dark:text-slate-200">
@@ -330,6 +337,12 @@ export function MonteCarloModule({
             {kpi.p90Net}
           </div>
           <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+            P25 — P75 (meio da distribuição):{' '}
+            <span className="font-mono font-medium text-slate-700 dark:text-slate-200">
+              {kpi.p25Net} a {kpi.p75Net}
+            </span>
+          </div>
+          <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">
             Saídas negativas (&lt;$0 · todos os runs):{' '}
             <span
               className={`font-mono font-medium ${
@@ -339,6 +352,10 @@ export function MonteCarloModule({
               }`}
             >
               {kpi.negativeOutcomePct}
+            </span>{' '}
+            · positivas (&gt;$0):{' '}
+            <span className="font-mono font-medium text-emerald-600 dark:text-emerald-400">
+              {kpi.positiveOutcomePct}
             </span>
           </div>
         </div>
