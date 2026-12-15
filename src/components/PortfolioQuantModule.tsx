@@ -356,6 +356,8 @@ export function PortfolioQuantModule({
   const [seed, setSeed] = useState<number>(202611);
   const [minimumActiveAccounts, setMinimumActiveAccounts] = useState<number>(1);
   const [maxPortfolioLossUsd, setMaxPortfolioLossUsd] = useState<number>(4500);
+  // B-17 (Q-12): encerrar fluxos de caixa da conta a partir do breach.
+  const [stopCashFlowsOnBreach, setStopCashFlowsOnBreach] = useState<boolean>(false);
 
   // External capital parameters (Phase 5)
   const [minimumReserveUsd, setMinimumReserveUsd] = useState<number>(300);
@@ -542,6 +544,7 @@ export function PortfolioQuantModule({
         minimumActiveAccounts: effectiveMinActiveAccounts,
         maxPortfolioLossUsd: maxPortfolioLossUsd > 0 ? maxPortfolioLossUsd : null,
         samplePathCount: Math.min(8, iterations),
+        stopCashFlowsOnBreach,
       });
     });
   }, [
@@ -555,6 +558,7 @@ export function PortfolioQuantModule({
     availableCashUsd,
     effectiveMinActiveAccounts,
     maxPortfolioLossUsd,
+    stopCashFlowsOnBreach,
   ]);
 
   const phase11Kpi = phase11Result.data
@@ -1794,6 +1798,19 @@ export function PortfolioQuantModule({
                   }
                   className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-xs tabular-nums text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                 />
+              </label>
+
+              <label className="flex items-center gap-2 self-end pb-2">
+                <input
+                  id="stop-flows-on-breach"
+                  type="checkbox"
+                  checked={stopCashFlowsOnBreach}
+                  onChange={(e) => setStopCashFlowsOnBreach(e.target.checked)}
+                  className="h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 dark:border-slate-600 dark:bg-slate-900"
+                />
+                <span className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                  Encerrar fluxos de caixa após breach
+                </span>
               </label>
 
               <label className="space-y-1">

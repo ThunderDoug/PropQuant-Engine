@@ -155,4 +155,7 @@ test('integração: PortfolioQuantModule renderiza cabeçalho e abas do portfól
     'cabeçalho do módulo ausente'
   );
   assert.ok(html.includes('Sobrevivência &amp; Liquidez'), 'aba de sobrevivência ausente');
+  // B-17 (Q-12): toggle de encerrar fluxos ao breach.
+  assert.ok(html.includes('stop-flows-on-breach'), 'toggle B-17 ausente');
+  assert.ok(html.includes('Encerrar fluxos de caixa'), 'label B-17 ausente');
 });
