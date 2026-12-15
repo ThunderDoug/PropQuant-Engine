@@ -31,11 +31,14 @@ jobs:
       - name: Tests (node:test)
         run: npm test
 
+      - name: Test inventory (nenhum teste fora do glob)
+        run: node_modules/.bin/tsx scripts/check-test-inventory.ts
+
       - name: Build (Vite)
         run: npm run build
 
       - name: Audit data
-        run: npx tsx scripts/audit-data.ts
+        run: node_modules/.bin/tsx scripts/audit-data.ts
 
       - name: Audit viability
-        run: npx tsx scripts/audit-viability.ts
+        run: node_modules/.bin/tsx scripts/audit-viability.ts
