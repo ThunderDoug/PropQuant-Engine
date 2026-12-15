@@ -1,6 +1,6 @@
 # CI (B-05/Q-14/A6) — primeira linha de defesa contra regressões quantitativas.
-# Nota: o repositório não versiona package-lock.json (decisão mantida), então o
-# passo de instalação usa `npm install` em vez de `npm ci`.
+# Ciclo B: package-lock.json versionado (avaliação: instalação determinística) —
+# o passo de instalação usa `npm ci` para reproduzir exatamente a árvore testada.
 name: CI
 
 on:
@@ -23,7 +23,7 @@ jobs:
           node-version: 22
 
       - name: Install dependencies
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
 
       - name: TypeScript (tsc --noEmit)
         run: node_modules/.bin/tsc --noEmit
