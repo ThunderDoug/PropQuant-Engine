@@ -163,7 +163,9 @@ test('B-10: soft daily loss 3x/30d encerra no mesmo dia — daily vs lifecycle',
     `motivo inesperado: ${daily.steps[4]!.violationReason}`
   );
   assert.equal(lifecycle.terminalAccounts['A-1']!.status, 'breached');
-  assert.equal(lifecycle.steps[4]!.violationReason, 'daily_loss_limit_soft_exhausted');
+  // B-23: mensagens de breach ALINHADAS — lifecycle delega a evaluateDailyBreach.
+  assert.equal(lifecycle.steps[4]!.violationReason, daily.steps[4]!.violationReason);
+  assert.match(lifecycle.steps[4]!.violationReason ?? '', /soft/);
 
   // Dias sobrevividos antes da exaustão idênticos (soft não mata antes da 3x).
   // daily usa `undefined` e lifecycle `null` para "sem violação" — ambos falsy.

@@ -167,9 +167,9 @@ test('soft daily-loss breach keeps the account alive until maxOccurrences within
     ],
   });
   assert.equal(dead.terminalAccounts['A-1'].status, 'breached');
-  assert.equal(
+  assert.match(
     dead.transitions[dead.transitions.length - 1].reason,
-    'daily_loss_limit_soft_exhausted'
+    /Daily loss soft breach/
   );
 });
 
@@ -246,5 +246,5 @@ test('hard daily-loss breach (default) still terminates on the first hit', () =>
     scenarios: [scenario('b1', -110, { sessionId: 's1' })],
   });
   assert.equal(result.terminalAccounts['A-1'].status, 'breached');
-  assert.equal(result.transitions[0].reason, 'daily_loss_limit_breached');
+  assert.match(result.transitions[0].reason, /Perda diária excedeu/);
 });
