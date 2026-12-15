@@ -42,7 +42,8 @@ Executa de **500 a 5.000 jornadas completas** usando gerador pseudoaleatório co
 - **`avgNetAtFirstPayoutUsd` / linha "1º Payout":** líquido **condicional** acumulado no momento do **1º payout** (só runs que pagaram) — responde "o 1º saque cobre hedge + taxas?". Estimativa DIFERENTE da headline; nunca use uma para a outra.
 - **`avgGrossPayoutsReceivedUsd` / `avgPayoutsPerRun`:** pagamentos brutos da jornada e nº médio de eventos de payout (payouts subsequentes pós-break-even são puro split).
 - **Modo legado `journeyMode: 'first_payout'`:** a jornada congela no 1º payout (curto-corte histórico; runs sem payout ficam censurados e são divulgados, nunca silenciados). Rótulos do UI/IA explicitam o modo.
-- Estimativas adicionais (mediana, p10/p90, min/max, histograma, curva diária) usam a população de runs **terminais** divulgada no próprio KPI (`statDisclosure`).
+- Estimativas adicionais (mediana, p10/p25/p75/p90, min/max, histograma, curva diária) usam a população de runs **terminais** divulgada no próprio KPI (`statDisclosure`).
+- **Incerteza (R2):** o headline traz **IC95 Student-t** + erro padrão sobre os runs completos (`IC95 … · ±SEM (n · seed)`); probabilidades negativas/positivas e P(>0)/P(=0) são incondicionais. Análises multi-seed/convergência/comparação de cenários (Welch e CRN pareado) vivem em `src/utils/quant/monteCarloAnalysis.ts` e `statistics.ts` — detalhes e números em `docs/audit/r2-monte-carlo-statistical-uncertainty-and-convergence.md`.
 - **Limitações:** hedge idealizado (mirror sem slippage/spread), win rate do usuário dirige a avaliação (funded usa `fundedWinRatePct`), win rate estilizado 5–95%, sem tentativas/recuperação de conta após stop — uma jornada = uma tentativa. Previa e detalhes em `docs/audit/r1-economic-result-semantics-and-correction.md`.
 
 ### 6. Modelo Contratual Normalizado & Histórico (`PropFirmsModule`)
