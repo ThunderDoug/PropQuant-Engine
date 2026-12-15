@@ -190,6 +190,18 @@ describe('B-07 · Arbitrage notices (flags de contrato → banners)', () => {
     );
     assert.equal(unverified.missing.show, false, 'fxify não tem campos críticos ausentes');
   });
+
+  it('B-13: aviso de hedge perfeito é sempre exibido (Q-06)', () => {
+    const none = buildArbitrageContractNotices(null);
+    assert.equal(none.hedgePerfect.show, true);
+    assert.match(none.hedgePerfect.message, /hedge perfeito/i);
+    assert.match(none.hedgePerfect.message, /espelho exato/i);
+    // Não depende de validação de contrato — sempre visível.
+    const fxify = DEFAULT_PROP_FIRMS_2026.find((f) => f.id === 'fxify-futures-expert-50k');
+    assert.ok(fxify);
+    const withValidation = buildArbitrageContractNotices(validateFirmContract(fxify));
+    assert.equal(withValidation.hedgePerfect.show, true);
+  });
 });
 
 describe('B-07 · PortfolioQuant displayModel (puro — KPI Fase 11)', () => {

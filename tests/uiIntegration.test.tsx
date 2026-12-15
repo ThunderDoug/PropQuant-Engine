@@ -86,6 +86,9 @@ test('integração: ArbitrageModule renderiza cenários com valores do engine', 
   assert.ok(html.includes('Auditar Cenário com IA'), 'ação principal ausente');
   // Valor monetário formatado pelo displayModel (drawdown −$2.000,00).
   assert.ok(html.includes('-$2.000,00'), 'valor do drawdown formatado ausente');
+  // B-13 (Q-06): aviso de hedge perfeito sempre visível.
+  assert.ok(html.includes('Pressuposto de hedge perfeito'), 'aviso B-13 ausente');
+  assert.ok(html.includes('sem slippage, basis risk'), 'descrição B-13 ausente');
 });
 
 test('integração: DailySimulationModule renderiza entries + inputs B-02', () => {
