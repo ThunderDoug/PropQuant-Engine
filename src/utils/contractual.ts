@@ -471,6 +471,32 @@ export function validateFirmContract(firm: PropFirmPreset): ContractualValidatio
     missingCriticalFields.push('Valor do Daily Loss na Funded ausente no contrato');
   }
 
+  // B-04 (critério 3): target do preset ausente/zero → os engines usam o valor
+  // informado pelo usuário (`arbitrageInputs.totalTargetUsd`) — fallback que
+  // antes era silencioso, agora vira warning (mesma condição dos engines:
+  // `(evaluationRules.value ?? raw) > 0`, senão fallback).
+  const effectiveTarget = firm.evaluationRules.phase1TargetUsd.value ?? firm.phase1TargetUsd;
+  if (!(effectiveTarget > 0)) {
+    unverifiedWarnings.push(
+      'Target do preset ausente — a simulação usa o valor informado pelo usuário'
+    );
+  }
+
+  // B-04/Q-09: se teto percentual e buffer são ambos relevantes, a base do
+  // percentual muda o resultado — exige verificação explícita (nunca silêncio).
+  // Com buffer = 0 as bases são equivalentes (max(0, lucro − 0)), então não há
+  // premissa com consequência numérica e nenhum warning é necessário.
+  const pctField = firm.fundedRules.maxWithdrawalPct;
+  const bufferField = firm.fundedRules.profitBufferUsd;
+  if ((pctField.value ?? 0) > 0 && (bufferField.value ?? 0) > 0) {
+    const baseField = firm.fundedRules.maxWithdrawalPctBase;
+    if (!baseField || baseField.value === null || baseField.status !== 'verified') {
+      unverifiedWarnings.push(
+        'Base do teto de saque não verificada — o motor usa o lucro acima do buffer; confirme se o firmante aplica o percentual sobre o lucro total'
+      );
+    }
+  }
+
   return {
     isCompleteForSimulation: missingCriticalFields.length === 0,
     missingCriticalFields,

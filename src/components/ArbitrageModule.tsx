@@ -11,6 +11,7 @@ import {
   formatFactor,
   formatUsd,
 } from '../utils/quantEngine';
+import { buildArbitrageContractNotices, buildArbitrageScenarioDisplay } from './arbitrage/displayModel';
 
 interface ArbitrageModuleProps {
   inputs: ArbitrageInputs;
@@ -35,6 +36,8 @@ export function ArbitrageModule({
   const target = Math.max(1, inputs.totalTargetUsd);
   const f = outputs.isValid ? outputs.hedgeFactor : 1;
   const isFeeOnly = (inputs.hedgeFactorMode ?? 'include_dd') === 'fee_only';
+  const scenario = buildArbitrageScenarioDisplay(outputs, isFeeOnly);
+  const contractNotices = buildArbitrageContractNotices(contractValidation);
   const xMin = -dd;
   const xMax = target;
 
@@ -95,7 +98,7 @@ export function ArbitrageModule({
         </div>
       )}
 
-      {contractValidation && !contractValidation.isCompleteForSimulation && (
+      {contractNotices.missing.show && (
         <div
           role="alert"
           className="flex items-start gap-2.5 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs text-amber-800 dark:text-amber-200"
@@ -103,12 +106,12 @@ export function ArbitrageModule({
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
           <div>
             <span className="font-semibold">Contrato com campos críticos ausentes:</span>{' '}
-            {contractValidation.missingCriticalFields.join(' · ')}. Revise os valores manualmente ou cadastre premissas em Mesas &amp; Histórico.
+            {contractNotices.missing.message}
           </div>
         </div>
       )}
 
-      {contractValidation && contractValidation.unverifiedWarnings.length > 0 && (
+      {contractNotices.unverified.show && (
         <div
           role="status"
           className="flex items-start gap-2.5 rounded-xl border border-dashed border-amber-500/50 bg-amber-500/5 px-4 py-3 text-xs text-amber-800 dark:text-amber-200"
@@ -116,7 +119,7 @@ export function ArbitrageModule({
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
           <div>
             <span className="font-semibold">Insumos não verificados oficialmente:</span>{' '}
-            {contractValidation.unverifiedWarnings.join(' · ')}. Os resultados são estimativas — confirme as regras no site do firmante antes de operar.
+            {contractNotices.unverified.message}
           </div>
         </div>
       )}
@@ -460,19 +463,19 @@ export function ArbitrageModule({
                         : 'text-red-600 dark:text-red-400'
                     }`}
                   >
-                    {isFeeOnly ? '$0,00' : formatUsd(outputs.scenarioA.propFirmLoss)}
+                    {scenario.scenarioA.propFirmLoss}
                   </dd>
                 </div>
                 <div className="flex items-center justify-between">
                   <dt className="text-slate-600 dark:text-slate-400">Custo da Taxa (-T)</dt>
                   <dd className="font-mono font-medium text-red-600 dark:text-red-400">
-                    {formatUsd(outputs.scenarioA.feeCost)}
+                    {scenario.scenarioA.feeCost}
                   </dd>
                 </div>
                 <div className="flex items-center justify-between">
                   <dt className="text-slate-600 dark:text-slate-400">Ganho na Corretora (DD × F)</dt>
                   <dd className="font-mono font-medium text-emerald-600 dark:text-emerald-400">
-                    {formatUsd(outputs.scenarioA.brokerGain, true)}
+                    {scenario.scenarioA.brokerGain}
                   </dd>
                 </div>
                 <div className="flex items-center justify-between border-t border-slate-200 pt-3 dark:border-slate-800">
@@ -480,7 +483,7 @@ export function ArbitrageModule({
                     Resultado Líquido Final
                   </dt>
                   <dd className="font-mono text-lg font-bold text-emerald-600 dark:text-emerald-400">
-                    {formatUsd(outputs.scenarioA.netResult, true)}
+                    {scenario.scenarioA.netResult}
                   </dd>
                 </div>
               </dl>
@@ -504,33 +507,33 @@ export function ArbitrageModule({
                 <div className="flex items-center justify-between">
                   <dt className="text-slate-600 dark:text-slate-400">Hedge Acumulado (-Meta × F)</dt>
                   <dd className="font-mono font-medium text-red-600 dark:text-red-400">
-                    {formatUsd(-outputs.scenarioB.accumulatedHedgeLoss)}
+                    {scenario.scenarioB.accumulatedHedgeLoss}
                   </dd>
                 </div>
                 <div className="flex items-center justify-between">
                   <dt className="text-slate-600 dark:text-slate-400">Taxa de Avaliação (-T_eval)</dt>
                   <dd className="font-mono font-medium text-red-600 dark:text-red-400">
-                    {formatUsd(-outputs.scenarioB.evaluationFeePaid)}
+                    {scenario.scenarioB.evaluationFeePaid}
                   </dd>
                 </div>
-                {outputs.scenarioB.activationFeePaid > 0 && (
+                {scenario.scenarioB.showActivationFee && (
                   <div className="flex items-center justify-between">
                     <dt className="text-slate-600 dark:text-slate-400">Taxa de Ativação (-T_act)</dt>
                     <dd className="font-mono font-medium text-red-600 dark:text-red-400">
-                      {formatUsd(-outputs.scenarioB.activationFeePaid)}
+                      {scenario.scenarioB.activationFeePaid}
                     </dd>
                   </div>
                 )}
                 <div className="flex items-center justify-between">
                   <dt className="text-slate-600 dark:text-slate-400">Payout Bruto da Mesa</dt>
                   <dd className="font-mono font-medium text-emerald-600 dark:text-emerald-400">
-                    {formatUsd(outputs.scenarioB.grossPayout, true)}
+                    {scenario.scenarioB.grossPayout}
                   </dd>
                 </div>
                 <div className="flex items-center justify-between">
                   <dt className="text-slate-600 dark:text-slate-400">Reembolso da Taxa (+T_eval)</dt>
                   <dd className="font-mono font-medium text-slate-700 dark:text-slate-300">
-                    {formatUsd(outputs.scenarioB.feeRefund, true)}
+                    {scenario.scenarioB.feeRefund}
                   </dd>
                 </div>
                 <div className="flex items-center justify-between border-t border-slate-200 pt-3 dark:border-slate-800">
@@ -539,18 +542,18 @@ export function ArbitrageModule({
                   </dt>
                   <dd
                     className={`font-mono text-lg font-bold ${
-                      outputs.scenarioB.firstPayoutNet >= 0
+                      !scenario.scenarioB.firstPayoutNetIsNegative
                         ? 'text-emerald-600 dark:text-emerald-400'
                         : 'text-amber-600 dark:text-amber-400'
                     }`}
                   >
-                    {formatUsd(outputs.scenarioB.firstPayoutNet, true)}
+                    {scenario.scenarioB.firstPayoutNet}
                   </dd>
                 </div>
                 <div className="flex items-center justify-between pt-1 text-xs">
                   <dt className="text-slate-500 dark:text-slate-400">Payouts Seguintes (Puros)</dt>
                   <dd className="font-mono font-semibold text-emerald-600 dark:text-emerald-400">
-                    {formatUsd(outputs.scenarioB.subsequentPayoutNet, true)}
+                    {scenario.scenarioB.subsequentPayoutNet}
                   </dd>
                 </div>
               </dl>
@@ -567,7 +570,7 @@ export function ArbitrageModule({
                 <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
                   Break-even do 1º saque exige{' '}
                   <span className="font-mono font-semibold text-slate-800 dark:text-slate-200">
-                    {formatUsd(outputs.scenarioB.breakEvenProfitNeeded)}
+                    {scenario.scenarioB.breakEvenProfitNeeded}
                   </span>{' '}
                   de lucro bruto na conta financiada.
                 </p>
@@ -678,7 +681,7 @@ export function ArbitrageModule({
                   ? 'cobre integralmente a taxa de inscrição (DD virtual), deixando '
                   : 'absorve integralmente o drawdown e a taxa, deixando '}
                 <strong className="font-mono text-emerald-600 dark:text-emerald-400">
-                  {formatUsd(outputs.scenarioA.netResult, true)}
+                  {scenario.scenarioA.netResult}
                 </strong>
                 .
               </span>

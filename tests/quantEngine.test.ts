@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { DEFAULT_PROP_FIRMS_2026 } from '../src/data/propFirms2026.ts';
-import type { ArbitrageInputs, DailyTradeEntry, PropFirmPreset } from '../src/types/quant.ts';
+import type {
+  ArbitrageInputs,
+  DailyTradeEntry,
+  PropFirmPreset,
+  SoftBreachEvent,
+} from '../src/types/quant.ts';
 import {
   buildFirmPreset,
   makeConsistencyRule,
@@ -9,6 +14,7 @@ import {
   makeDrawdownRule,
   makeMissing,
   makeVerified,
+  validateFirmContract,
 } from '../src/utils/contractual.ts';
 import {
   calculateArbitrage,
@@ -18,13 +24,18 @@ import {
   calculateStepPreview,
   calculateTradeSizing,
   calculateTradeSizingSensitivityMatrix,
+  computeIntradayWorstEquity,
   computePhaseDrawdownFloor,
   ContractIncompleteError,
+  createSeededPrng,
   evaluateConsistency,
+  evaluateDailyBreach,
+  evaluateFloorBreach,
   evaluatePayoutEligibility,
   exportSimulationsToCsv,
   generateApprovalTrajectory,
   generateRandomTrajectory,
+  generateStopOutTrajectory,
   roundCurrency,
   runDailySimulation,
   runMonteCarloSimulation,
@@ -1089,16 +1100,31 @@ describe('Subscription billing cycles & Nth-payout fee refund', () => {
   });
 
   it('refundOnPayoutNumber controls which payout refunds the fee (onefunded = 3)', () => {
+    const none = calculateArbitrage({ ...base, refundOnFirstPayout: false });
     const first = calculateArbitrage({ ...base, refundOnPayoutNumber: 1 });
     const third = calculateArbitrage({ ...base, refundOnPayoutNumber: 3 });
+
+    // N=1: comportamento historico inalterado (byte-identico).
     assert.equal(first.scenarioB.feeRefund, 207);
-    assert.equal(third.scenarioB.feeRefund, 0);
+    assert.equal(first.scenarioB.feeRefundPayoutNumber, 1);
+    assert.equal(first.scenarioB.firstPayoutNet, none.scenarioB.firstPayoutNet + 207);
+
+    // B-03: reembolso em N=3 e direito contratual — valor aparece e o
+    // break-even o considera, mas NAO infla o 1o payout (chega no 3o).
+    assert.equal(third.scenarioB.feeRefund, 207);
+    assert.equal(third.scenarioB.feeRefundPayoutNumber, 3);
+    assert.equal(third.scenarioB.firstPayoutNet, none.scenarioB.firstPayoutNet);
+    assert.ok(third.scenarioB.breakEvenProfitNeeded < none.scenarioB.breakEvenProfitNeeded);
+    // Sem regra de reembolso: zero + payoutNumber nulo.
+    assert.equal(none.scenarioB.feeRefund, 0);
+    assert.equal(none.scenarioB.feeRefundPayoutNumber, null);
 
     // Retrocompatibilidade do booleano refundOnFirstPayout.
     const legacyTrue = calculateArbitrage({ ...base, refundOnFirstPayout: true });
     const legacyFalse = calculateArbitrage({ ...base, refundOnFirstPayout: false });
     assert.equal(legacyTrue.scenarioB.feeRefund, 207);
     assert.equal(legacyFalse.scenarioB.feeRefund, 0);
+    assert.equal(legacyFalse.scenarioB.feeRefundPayoutNumber, null);
   });
 
   it('daily simulation charges subscription cycles in cumulative fees', () => {
@@ -1115,5 +1141,661 @@ describe('Subscription billing cycles & Nth-payout fee refund', () => {
     );
     // 100 (1ª taxa) + 50 × 2 ciclos extras = 200
     assert.equal(sim.feesPaidTotalUsd, 200);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// B-06 · Characterization tests (rede de segurança para as correções P0 B-01/B-02)
+// ---------------------------------------------------------------------------
+describe('B-06 · Characterization: stop-out trajectories, PRNG, method101 guard & MC golden', () => {
+  const baseArb: ArbitrageInputs = {
+    hedgeFactorMode: 'include_dd',
+    drawdownUsd: 2000,
+    evaluationFeeUsd: 98,
+    activationFeeUsd: 0,
+    additionalProfitUsd: 150,
+    totalTargetUsd: 3000,
+    payoutGrossProfitUsd: 2000,
+    profitSplitPct: 90,
+    refundOnFirstPayout: false,
+  };
+
+  it('generateStopOutTrajectory (default) yields 3 steps that breach the static drawdown floor', () => {
+    const firm = makeTestFirm();
+    const entries = generateStopOutTrajectory(firm, baseArb);
+    assert.equal(entries.length, 3);
+    assert.deepEqual(entries.map((e) => e.mesaPnlUsd), [-800, 400, -1600]);
+    const sim = runDailySimulation(
+      entries,
+      firm,
+      baseArb,
+      calculateArbitrage(baseArb).hedgeFactor,
+      true,
+      undefined,
+      true
+    );
+    assert.equal(sim.status, 'Reprovado (Stop)');
+    assert.match(sim.failureReason ?? '', /Drawdown máximo atingido/);
+  });
+
+  it('generateStopOutTrajectory (Trailing Intradiário) yields 2 steps breaching intraday trailing', () => {
+    const firm = DEFAULT_PROP_FIRMS_2026.find((f) => f.id === 'apex-50k');
+    assert.ok(firm);
+    assert.equal(firm.drawdownType, 'Trailing Intradiário');
+    const entries = generateStopOutTrajectory(firm, baseArb);
+    assert.equal(entries.length, 2);
+    assert.deepEqual(entries.map((e) => e.mesaPnlUsd), [700, -1300]);
+    assert.deepEqual(entries.map((e) => e.intradayPeakOffsetUsd), [1100, 900]);
+    const sim = runDailySimulation(
+      entries,
+      firm,
+      baseArb,
+      calculateArbitrage(baseArb).hedgeFactor,
+      true,
+      undefined,
+      true
+    );
+    assert.equal(sim.status, 'Reprovado (Stop)');
+    assert.match(sim.failureReason ?? '', /Trailing Intradiário violado/);
+  });
+
+  it('createSeededPrng is deterministic and coerces edge seeds', () => {
+    const a = createSeededPrng(42);
+    const b = createSeededPrng(42);
+    assert.deepEqual([a.next(), a.next(), a.next()], [b.next(), b.next(), b.next()]);
+    // Seed 0 é coercido para 1 (evita estado degenerado).
+    assert.equal(createSeededPrng(0).seed, createSeededPrng(1).seed);
+    // Seed automática é reproduzível ao ser re-passada.
+    const auto = createSeededPrng();
+    const replay = createSeededPrng(auto.seed);
+    assert.ok(auto.seed > 0);
+    assert.equal(auto.next(), replay.next());
+  });
+
+  it('calculateFundedMethod101 fails closed on non-positive inputs', () => {
+    const out = calculateFundedMethod101(
+      {
+        shortTargetUsd: 0,
+        remainingDrawdownUsd: 1500,
+        stopLossPoints: 100,
+        activeDaysTarget: 5,
+        statisticalWinRatePct: 92,
+      },
+      'US100',
+      1,
+      baseArb,
+      1.1,
+      true
+    );
+    assert.equal(out.isValid, false);
+    assert.match(out.validationError ?? '', /maiores que zero/);
+    assert.equal(out.propFirmLot, 0);
+    assert.equal(out.effectiveHedgeFactor, 0);
+  });
+
+  it('MC golden (seed 424242, lucid-50k-flex): frozen distribution guards B-01/B-02 refactors', () => {
+    const firm = makeTestFirm();
+    const out = calculateArbitrage(baseArb);
+    assert.equal(out.hedgeFactor, 1.124);
+    const run = runMonteCarloSimulation(firm, baseArb, out.hedgeFactor, {
+      numRuns: 200,
+      seed: 424242,
+      funded101Enabled: true,
+      fundedShortTargetUsd: 200,
+      fundedStopMaxUsd: 1500,
+    });
+    assert.equal(run.seedUsed, 424242);
+    // Contagens congeladas — qualquer mudança de semântica do MC altera estes números.
+    assert.deepEqual(
+      {
+        stopInEvalCount: run.stopInEvalCount,
+        stopInFundedCount: run.stopInFundedCount,
+        payoutCount: run.payoutCount,
+        incompleteCount: run.incompleteCount,
+      },
+      { stopInEvalCount: 74, stopInFundedCount: 20, payoutCount: 106, incompleteCount: 0 }
+    );
+    assert.equal(run.evalPassRatePct, 63);
+    assert.equal(run.payoutSuccessRatePct, 53);
+    assert.equal(run.stopOutRatePct, 47);
+    assert.equal(run.negativeOutcomeRatePct, 38);
+    assert.equal(run.expectedNetUsd, -2540.08);
+    assert.equal(run.medianNetUsd, 150);
+    assert.equal(run.p10NetUsd, -7908.11);
+    assert.equal(run.p90NetUsd, 2604.5);
+    assert.equal(run.avgDaysToFinish, 6.59);
+    assert.equal(run.avgMaxBrokerOutlayUsd, 4436.69);
+    assert.equal(run.minNetUsd, -7908.11);
+    assert.equal(run.maxNetUsd, 2645);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// B-01 (P0/Q-01) · Monte Carlo passa a obedecer breachMode soft via o helper
+// compartilhado evaluateDailyBreach (mesma semântica do runDailySimulation).
+// ---------------------------------------------------------------------------
+describe('B-01 · MC obeys breachMode soft via shared evaluateDailyBreach (Q-01)', () => {
+  const baseArb: ArbitrageInputs = {
+    hedgeFactorMode: 'include_dd',
+    drawdownUsd: 2000,
+    evaluationFeeUsd: 98,
+    activationFeeUsd: 0,
+    additionalProfitUsd: 150,
+    totalTargetUsd: 3000,
+    payoutGrossProfitUsd: 2000,
+    profitSplitPct: 90,
+    refundOnFirstPayout: false,
+  };
+
+  function makeDailyFirm(
+    breach?: { mode: 'hard' | 'soft'; maxOccurrences?: number | null; windowDays?: number | null }
+  ): PropFirmPreset {
+    const base = DEFAULT_PROP_FIRMS_2026.find((f) => f.id === 'lucid-50k-flex');
+    assert.ok(base);
+    const daily = makeDailyLossRule(
+      500,
+      'balance_based',
+      'verified',
+      '17:00',
+      'America/New_York',
+      '2026-11-01',
+      undefined,
+      breach
+    );
+    const dd = makeDrawdownRule(10000, 'static', 'equity', null, 'verified');
+    return {
+      ...base,
+      evaluationRules: { ...base.evaluationRules, dailyLossLimit: daily, maxDrawdown: dd },
+      fundedRules: { ...base.fundedRules, dailyLossLimit: daily, maxDrawdown: dd },
+    };
+  }
+
+  const hedge = calculateArbitrage(baseArb).hedgeFactor;
+  const mc = (breach?: { mode: 'hard' | 'soft'; maxOccurrences?: number | null; windowDays?: number | null }) =>
+    runMonteCarloSimulation(makeDailyFirm(breach), baseArb, hedge, {
+      numRuns: 200,
+      seed: 424242,
+      sizingMode: 'meta_dias_rr',
+      funded101Enabled: false,
+    });
+
+  it('evaluateDailyBreach: unit matrix hard/soft/window/phase', () => {
+    const rule = (
+      mode: 'hard' | 'soft' | undefined,
+      max: number | null,
+      win: number | null,
+      limit = 500
+    ) => ({ dailyLossLimitUsd: limit, breachMode: mode, maxOccurrences: max, windowDays: win });
+    const ev: SoftBreachEvent[] = [];
+
+    // Sem breach: acima do limite.
+    let r = evaluateDailyBreach({
+      dayIndex: 1,
+      worstDailyLossUsd: -400,
+      rule: rule('hard', null, null),
+      phase: 'Fase 1',
+      softBreachEvents: ev,
+    });
+    assert.deepEqual(r, {
+      softBreachToday: false,
+      isTerminalDailyBreach: false,
+      violationReason: undefined,
+    });
+
+    // Limite zerado = regra inexistente.
+    r = evaluateDailyBreach({
+      dayIndex: 1,
+      worstDailyLossUsd: -9999,
+      rule: rule('hard', null, null, 0),
+      phase: 'Fase 1',
+      softBreachEvents: ev,
+    });
+    assert.equal(r.isTerminalDailyBreach, false);
+
+    // Hard: primeira violação encerra.
+    r = evaluateDailyBreach({
+      dayIndex: 1,
+      worstDailyLossUsd: -600,
+      rule: rule('hard', null, null),
+      phase: 'Fase 1',
+      softBreachEvents: ev,
+    });
+    assert.equal(r.isTerminalDailyBreach, true);
+    assert.match(r.violationReason ?? '', /Perda diária excedeu/);
+
+    // Soft 1ª e 2ª ocorrência: sobrevive e registra.
+    r = evaluateDailyBreach({
+      dayIndex: 10,
+      worstDailyLossUsd: -600,
+      rule: rule('soft', 3, 30),
+      phase: 'Fase 1',
+      softBreachEvents: ev,
+    });
+    assert.equal(r.softBreachToday, true);
+    assert.equal(r.isTerminalDailyBreach, false);
+    r = evaluateDailyBreach({
+      dayIndex: 11,
+      worstDailyLossUsd: -600,
+      rule: rule('soft', 3, 30),
+      phase: 'Fase 1',
+      softBreachEvents: ev,
+    });
+    assert.equal(r.isTerminalDailyBreach, false);
+    // 3ª ocorrência na janela: encerra.
+    r = evaluateDailyBreach({
+      dayIndex: 12,
+      worstDailyLossUsd: -600,
+      rule: rule('soft', 3, 30),
+      phase: 'Fase 1',
+      softBreachEvents: ev,
+    });
+    assert.equal(r.isTerminalDailyBreach, true);
+    assert.match(r.violationReason ?? '', /soft breach 3x em 30 dias/);
+
+    // Janela expira: evento do dia 1 não conta no dia 8 com janela 5.
+    const ev2: SoftBreachEvent[] = [{ dayIndex: 1, phase: 'Fase 1' }];
+    r = evaluateDailyBreach({
+      dayIndex: 8,
+      worstDailyLossUsd: -600,
+      rule: rule('soft', 3, 5),
+      phase: 'Fase 1',
+      softBreachEvents: ev2,
+    });
+    assert.equal(r.isTerminalDailyBreach, false);
+    assert.equal(ev2.length, 2);
+
+    // Filtro por fase: eventos de eval não contam em funded.
+    const ev3: SoftBreachEvent[] = [
+      { dayIndex: 1, phase: 'Fase 1' },
+      { dayIndex: 2, phase: 'Fase 1' },
+      { dayIndex: 3, phase: 'Fase 1' },
+    ];
+    r = evaluateDailyBreach({
+      dayIndex: 4,
+      worstDailyLossUsd: -600,
+      rule: rule('soft', 3, 30),
+      phase: 'Funded',
+      softBreachEvents: ev3,
+    });
+    assert.equal(r.isTerminalDailyBreach, false);
+    assert.equal(ev3.length, 4);
+  });
+
+  it('MC same-seed: hard vs soft configs diverge as the contract requires', () => {
+    const stops = (breach?: { mode: 'hard' | 'soft'; maxOccurrences?: number | null; windowDays?: number | null }) => {
+      const r = mc(breach);
+      return {
+        eval: r.stopInEvalCount,
+        funded: r.stopInFundedCount,
+        total: r.stopInEvalCount + r.stopInFundedCount,
+        payout: r.payoutCount,
+        incomplete: r.incompleteCount,
+        evalPass: r.evalPassRatePct,
+      };
+    };
+
+    const hard = stops(undefined);
+    const soft3 = stops({ mode: 'soft', maxOccurrences: 3, windowDays: 30 });
+    const softInf = stops({ mode: 'soft' });
+
+    // Braço hard congelado — o fix não pode alterá-lo (regra de regressão).
+    assert.deepEqual(hard, {
+      eval: 80,
+      funded: 113,
+      total: 193,
+      payout: 7,
+      incomplete: 0,
+      evalPass: 60,
+    });
+    // Q-01: soft sobrevive mais que hard em ambos os presets de referência.
+    assert.ok(soft3.total < hard.total, `soft3 (${soft3.total}) deveria parar menos que hard (${hard.total})`);
+    assert.ok(softInf.total < hard.total, `soft∞ (${softInf.total}) deveria parar menos que hard (${hard.total})`);
+    // Regra mais permissiva nunca para MAIS que a restrita neste fixture.
+    assert.ok(softInf.total <= soft3.total, `soft∞ (${softInf.total}) não pode exceder soft3 (${soft3.total})`);
+    // Sobrevivência → mais saques aprovados.
+    assert.ok(soft3.payout > hard.payout);
+    assert.ok(softInf.payout >= soft3.payout);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// B-02 (P0/Q-02) · Excursão adversa intradiária no MC + correção do falso
+// positivo de piso trailing (vitória ≥ drawdown parava a conta indevidamente).
+// ---------------------------------------------------------------------------
+describe('B-02 · MC intraday adverse parity + trailing floor false-positive fix (Q-02)', () => {
+  const baseArb: ArbitrageInputs = {
+    hedgeFactorMode: 'include_dd',
+    drawdownUsd: 2000,
+    evaluationFeeUsd: 98,
+    activationFeeUsd: 0,
+    additionalProfitUsd: 150,
+    totalTargetUsd: 3000,
+    payoutGrossProfitUsd: 2000,
+    profitSplitPct: 90,
+    refundOnFirstPayout: false,
+  };
+
+  function makeFirm(
+    dailyLimit: number,
+    methodology: 'static' | 'trailing_intraday'
+  ): PropFirmPreset {
+    const base = DEFAULT_PROP_FIRMS_2026.find((f) => f.id === 'lucid-50k-flex');
+    assert.ok(base);
+    const daily = makeDailyLossRule(
+      dailyLimit,
+      'balance_based',
+      'verified',
+      '17:00',
+      'America/New_York',
+      '2026-11-01',
+      undefined,
+      undefined
+    );
+    const dd = makeDrawdownRule(10000, methodology, 'equity', null, 'verified');
+    return {
+      ...base,
+      evaluationRules: { ...base.evaluationRules, dailyLossLimit: daily, maxDrawdown: dd },
+      fundedRules: { ...base.fundedRules, dailyLossLimit: daily, maxDrawdown: dd },
+    };
+  }
+
+  const hedge = calculateArbitrage(baseArb).hedgeFactor;
+  const mc = (firm: PropFirmPreset, intradayAdverseOffsetUsd?: number) =>
+    runMonteCarloSimulation(firm, baseArb, hedge, {
+      numRuns: 200,
+      seed: 424242,
+      sizingMode: 'meta_dias_rr',
+      funded101Enabled: false,
+      intradayAdverseOffsetUsd,
+    });
+
+  it('computeIntradayWorstEquity: adverse > 0 usa abertura − dip; ausente usa fechamento', () => {
+    assert.equal(
+      computeIntradayWorstEquity({ openingEquityUsd: 50000, netMesaPnlUsd: 1500 }),
+      50000
+    );
+    assert.equal(
+      computeIntradayWorstEquity({ openingEquityUsd: 50000, netMesaPnlUsd: -2000 }),
+      48000
+    );
+    assert.equal(
+      computeIntradayWorstEquity({
+        openingEquityUsd: 50000,
+        netMesaPnlUsd: 1500,
+        intradayAdverseOffsetUsd: 3000,
+      }),
+      47000
+    );
+    // Adverse negativo é tratado como ausente (espelha o daily sim).
+    assert.equal(
+      computeIntradayWorstEquity({
+        openingEquityUsd: 50000,
+        netMesaPnlUsd: -2000,
+        intradayAdverseOffsetUsd: -500,
+      }),
+      48000
+    );
+  });
+
+  it('evaluateFloorBreach: matrix — sem adverse a base é o piso do início do dia', () => {
+    // Fechamento sempre conta.
+    assert.equal(
+      evaluateFloorBreach({
+        isIntradayMethodology: false,
+        nextEquityUsd: 47999,
+        floorUsd: 48000,
+        floorBeforeUsd: 48000,
+        intradayWorstEquityUsd: 47999,
+        intradayAdverseOffsetUsd: 0,
+      }),
+      true
+    );
+    // Não-trailing: excursão intradiária é ignorada.
+    assert.equal(
+      evaluateFloorBreach({
+        isIntradayMethodology: false,
+        nextEquityUsd: 53000,
+        floorUsd: 51000,
+        floorBeforeUsd: 48000,
+        intradayWorstEquityUsd: 50000,
+        intradayAdverseOffsetUsd: 0,
+      }),
+      false
+    );
+    // REGRESSÃO (bug latente corrigido): vitória eleva o piso acima da abertura
+    // — sem adverse, a abertura NÃO pode violar um piso que ainda não existia.
+    assert.equal(
+      evaluateFloorBreach({
+        isIntradayMethodology: true,
+        nextEquityUsd: 53000,
+        floorUsd: 51000,
+        floorBeforeUsd: 48000,
+        intradayWorstEquityUsd: 50000,
+        intradayAdverseOffsetUsd: 0,
+      }),
+      false
+    );
+    // Abertura abaixo do piso que já existia no início do dia = violação real.
+    assert.equal(
+      evaluateFloorBreach({
+        isIntradayMethodology: true,
+        nextEquityUsd: 50500,
+        floorUsd: 50000,
+        floorBeforeUsd: 50000,
+        intradayWorstEquityUsd: 49500,
+        intradayAdverseOffsetUsd: 0,
+      }),
+      true
+    );
+    // Com adverse observado, a base passa a ser o piso do dia (inclui o pico).
+    assert.equal(
+      evaluateFloorBreach({
+        isIntradayMethodology: true,
+        nextEquityUsd: 53000,
+        floorUsd: 51000,
+        floorBeforeUsd: 48000,
+        intradayWorstEquityUsd: 50500,
+        intradayAdverseOffsetUsd: 2500,
+      }),
+      true
+    );
+  });
+
+  it('daily sim regression: trailing win ≥ drawdown no longer stops the account', () => {
+    const firm = makeFirm(0, 'trailing_intraday');
+    // +3000 com piso de 2000 (input): o piso pós-fecho (51000) fica acima da
+    // abertura (50000) — o check antigo parava a conta; o novo não.
+    const sim = runDailySimulation(
+      [{ id: 'w1', mesaPnlUsd: 3000, intradayPeakOffsetUsd: 700 }],
+      firm,
+      baseArb,
+      hedge,
+      true,
+      undefined,
+      true
+    );
+    assert.notEqual(sim.status, 'Reprovado (Stop)');
+    // Com adverse real cruzando o piso do dia, continua parando.
+    const simAdverse = runDailySimulation(
+      [
+        { id: 'w1', mesaPnlUsd: 3000, intradayPeakOffsetUsd: 700, intradayAdverseOffsetUsd: 60000 },
+      ],
+      firm,
+      baseArb,
+      hedge,
+      true,
+      undefined,
+      true
+    );
+    assert.equal(simAdverse.status, 'Reprovado (Stop)');
+    assert.match(simAdverse.failureReason ?? '', /Trailing Intradiário violado|Drawdown máximo atingido/);
+  });
+
+  it('MC: intraday adverse option triggers floor stop; default keeps healthy baseline', () => {
+    const firmTrailing = makeFirm(0, 'trailing_intraday');
+    // Com adverse de 60000, TODAS as rodadas violam o piso no dia 1.
+    const withAdverse = mc(firmTrailing, 60000);
+    assert.deepEqual(
+      {
+        stopInEvalCount: withAdverse.stopInEvalCount,
+        stopInFundedCount: withAdverse.stopInFundedCount,
+        payoutCount: withAdverse.payoutCount,
+      },
+      { stopInEvalCount: 200, stopInFundedCount: 0, payoutCount: 0 }
+    );
+    // Sem adverse: baseline saudável congelada (era 200/200/0 pelo falso
+    // positivo antes da correção do piso).
+    const baseline = mc(firmTrailing);
+    assert.deepEqual(
+      {
+        stopInEvalCount: baseline.stopInEvalCount,
+        stopInFundedCount: baseline.stopInFundedCount,
+        payoutCount: baseline.payoutCount,
+      },
+      { stopInEvalCount: 77, stopInFundedCount: 49, payoutCount: 74 }
+    );
+  });
+
+  it('MC: adverse also feeds the daily-loss check (parity with daily sim)', () => {
+    const firmStatic = makeFirm(500, 'static');
+    // Adverse 600 > limite diário 500: qualquer dia (mesmo vencedor) estoura.
+    const withAdverse = mc(firmStatic, 600);
+    assert.deepEqual(
+      {
+        stopInEvalCount: withAdverse.stopInEvalCount,
+        stopInFundedCount: withAdverse.stopInFundedCount,
+        payoutCount: withAdverse.payoutCount,
+        incompleteCount: withAdverse.incompleteCount,
+      },
+      { stopInEvalCount: 200, stopInFundedCount: 0, payoutCount: 0, incompleteCount: 0 }
+    );
+    // Paridade: o daily sim com a mesma entrada para pelo mesmo motivo.
+    const dailySim = runDailySimulation(
+      [{ id: 'w1', mesaPnlUsd: 1500, intradayPeakOffsetUsd: 0, intradayAdverseOffsetUsd: 600 }],
+      firmStatic,
+      baseArb,
+      hedge,
+      true,
+      undefined,
+      true
+    );
+    assert.equal(dailySim.status, 'Reprovado (Stop)');
+    assert.match(dailySim.failureReason ?? '', /Perda diária excedeu/);
+    // Sem adverse o mesmo dia não estoura o limite diário.
+    const dailyNoAdverse = runDailySimulation(
+      [{ id: 'w1', mesaPnlUsd: 1500, intradayPeakOffsetUsd: 0 }],
+      firmStatic,
+      baseArb,
+      hedge,
+      true,
+      undefined,
+      true
+    );
+    assert.equal(dailyNoAdverse.status, 'Em Andamento');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// B-04 (P1/Q-09, Q-11) · Base do teto percentual de saque + invariante de
+// honestidade: pct > 0 com buffer > 0 nunca é silencioso.
+// ---------------------------------------------------------------------------
+describe('B-04 · Withdrawal pct base (profit vs profit-above-buffer) + honesty gate', () => {
+  const verified = <T>(value: T | null) => ({
+    value,
+    status: 'verified' as const,
+    effectiveDate: '2026-11-01',
+    lastVerifiedDate: '2026-11-01',
+  });
+
+  function makePctFirm(base: 'profit' | 'profit_above_buffer' | null): PropFirmPreset {
+    const apex = DEFAULT_PROP_FIRMS_2026.find((f) => f.id === 'apex-50k');
+    assert.ok(apex);
+    return {
+      ...apex,
+      fundedRules: {
+        ...apex.fundedRules,
+        maxWithdrawalPct: verified(50),
+        ...(base ? { maxWithdrawalPctBase: verified(base) } : {}),
+      },
+    };
+  }
+
+  const steps = Array.from({ length: 8 }, () => ({ netMesaPnlUsd: 450 })); // lucro 3600
+
+  it('base selection changes gross withdrawal exactly as contracted', () => {
+    // Apex: buffer 2600, lucro 3600 → acima do buffer 1000, teto 50%.
+    const defaulted = evaluatePayoutEligibility(53600, steps, makePctFirm(null));
+    const aboveBuffer = evaluatePayoutEligibility(53600, steps, makePctFirm('profit_above_buffer'));
+    const totalProfit = evaluatePayoutEligibility(53600, steps, makePctFirm('profit'));
+
+    // Default documentado = lucro acima do buffer (1000 × 50% = 500).
+    assert.equal(defaulted.grossEligibleWithdrawalUsd, 500);
+    assert.equal(aboveBuffer.grossEligibleWithdrawalUsd, 500);
+    // Base explícita 'profit' = lucro total (3600 × 50% = 1800).
+    assert.equal(totalProfit.grossEligibleWithdrawalUsd, 1800);
+    // Min withdrawal (500) não bloqueia nos dois casos.
+    assert.equal(defaulted.isEligible, true);
+    assert.equal(totalProfit.isEligible, true);
+  });
+
+  it('validateFirmContract warns when base matters (buffer > 0) and is unverified', () => {
+    const warned = validateFirmContract(makePctFirm(null));
+    assert.ok(
+      warned.unverifiedWarnings.some((w) => w.includes('Base do teto de saque não verificada')),
+      'base ausente com buffer > 0 deve avisar'
+    );
+    const verifiedBase = validateFirmContract(makePctFirm('profit'));
+    assert.ok(
+      !verifiedBase.unverifiedWarnings.some((w) => w.includes('Base do teto de saque')),
+      'base verificada não deve avisar'
+    );
+    // Buffer = 0: bases equivalentes → nenhuma premissa com consequência → sem aviso.
+    const lucid = DEFAULT_PROP_FIRMS_2026.find((f) => f.id === 'lucid-50k-flex');
+    assert.ok(lucid);
+    assert.equal(lucid.fundedRules.profitBufferUsd.value, 0);
+    const noBuffer = validateFirmContract(lucid);
+    assert.ok(
+      !noBuffer.unverifiedWarnings.some((w) => w.includes('Base do teto de saque')),
+      'buffer 0 não gera aviso de base'
+    );
+  });
+
+  it('invariant: every preset with pct > 0 AND buffer > 0 is explicit (verified base or warning)', () => {
+    let checked = 0;
+    for (const firm of DEFAULT_PROP_FIRMS_2026) {
+      const pct = firm.fundedRules.maxWithdrawalPct.value ?? 0;
+      const buffer = firm.fundedRules.profitBufferUsd.value ?? 0;
+      if (pct > 0 && buffer > 0) {
+        checked += 1;
+        const baseField = firm.fundedRules.maxWithdrawalPctBase;
+        const hasVerifiedBase =
+          baseField?.value != null && baseField.status === 'verified';
+        const warned = validateFirmContract(firm).unverifiedWarnings.some((w) =>
+          w.includes('Base do teto de saque')
+        );
+        assert.ok(
+          hasVerifiedBase || warned,
+          `${firm.id}: teto ${pct}% com buffer ${buffer} sem base verificada E sem warning (premissa silenciosa!)`
+        );
+      }
+    }
+    // Sanity: ao menos o Fxify Expert (pct 60 + buffer 1000) é coberto pela
+    // invariante; FundedNext Flex ficou com buffer 0 (oficial) e sai do escopo.
+    assert.ok(checked >= 1, `esperava >= 1 preset com pct>0 e buffer>0, vi ${checked}`);
+  });
+
+  it('target fallback (preset sem target) vira warning — nunca silencioso', () => {
+    const instant = DEFAULT_PROP_FIRMS_2026.find((f) => f.id === 'fundingtraders-instant-50k');
+    assert.ok(instant);
+    const res = validateFirmContract(instant);
+    assert.ok(
+      res.unverifiedWarnings.some((w) => w.includes('Target do preset ausente')),
+      'preset sem target deve avisar que a simulação usa o valor do usuário'
+    );
+    // Preset com target proveniente → sem esse warning.
+    const lucid = DEFAULT_PROP_FIRMS_2026.find((f) => f.id === 'lucid-50k-flex');
+    assert.ok(lucid);
+    const ok = validateFirmContract(lucid);
+    assert.ok(!ok.unverifiedWarnings.some((w) => w.includes('Target do preset ausente')));
   });
 });

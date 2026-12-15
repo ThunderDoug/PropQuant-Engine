@@ -1,0 +1,76 @@
+import { MonteCarloSummary } from '../../types/quant';
+import { formatUsd } from '../../utils/quantEngine';
+
+/**
+ * B-07 · Display model puro do MonteCarloModule.
+ *
+ * Funções puras "saída do engine → valores exibidos": sem DOM, sem JSX, sem
+ * estado — testáveis com node:test (o repo não tem infra DOM). O componente
+ * delega a formatação para cá; nenhuma regra de negócio vive aqui.
+ */
+
+export interface MonteCarloKpiDisplay {
+  /** Taxa de sucesso até 1º payout, ex.: '53.0%'. */
+  payoutSuccessPct: string;
+  /** Passam da avaliação, ex.: '63.0%'. */
+  evalPassPct: string;
+  /** Stop-out, ex.: '47.0%'. */
+  stopOutPct: string;
+  /** EV médio formatado (formatUsd com sinal), ex.: '-$2.540,08'. */
+  expectedNet: string;
+  expectedNetIsPositive: boolean;
+  /** Mediana P50 formatada com sinal. */
+  medianNet: string;
+  p10Net: string;
+  p90Net: string;
+  /** Resultados < $0, ex.: '38.0%'. */
+  negativeOutcomePct: string;
+  /** Limiar de destaque do bloco: <= 5% (espelha o JSX original). */
+  negativeOutcomeIsLow: boolean;
+  /** Desembolso P95 formatado. */
+  p95Outlay: string;
+  avgOutlay: string;
+  /** Média de dias até finalizar, ex.: '6.6d'. */
+  avgDays: string;
+}
+
+/** Mapeia o MonteCarloSummary do engine para os strings exibidos no KPI strip. */
+export function buildMonteCarloKpiDisplay(summary: MonteCarloSummary): MonteCarloKpiDisplay {
+  return {
+    payoutSuccessPct: `${summary.payoutSuccessRatePct.toFixed(1)}%`,
+    evalPassPct: `${summary.evalPassRatePct.toFixed(1)}%`,
+    stopOutPct: `${summary.stopOutRatePct.toFixed(1)}%`,
+    expectedNet: formatUsd(summary.expectedNetUsd, true),
+    expectedNetIsPositive: summary.expectedNetUsd >= 0,
+    medianNet: formatUsd(summary.medianNetUsd, true),
+    p10Net: formatUsd(summary.p10NetUsd, true),
+    p90Net: formatUsd(summary.p90NetUsd, true),
+    negativeOutcomePct: `${summary.negativeOutcomeRatePct.toFixed(1)}%`,
+    negativeOutcomeIsLow: summary.negativeOutcomeRatePct <= 5,
+    p95Outlay: formatUsd(summary.p95MaxBrokerOutlayUsd),
+    avgOutlay: formatUsd(summary.avgMaxBrokerOutlayUsd),
+    avgDays: `${summary.avgDaysToFinish.toFixed(1)}d`,
+  };
+}
+
+export interface ContractWarningDisplay {
+  show: boolean;
+  /** Warnings unidos + sufixo editorial do módulo (nada quando vazio). */
+  message: string;
+}
+
+/**
+ * Flags de contrato (unverifiedWarnings) → aviso exibido no topo do módulo.
+ * `show` espelha a condição original `length > 0`; `message` congela o texto.
+ */
+export function buildContractWarningDisplay(
+  unverifiedWarnings: readonly string[]
+): ContractWarningDisplay {
+  const show = unverifiedWarnings.length > 0;
+  return {
+    show,
+    message: show
+      ? `${unverifiedWarnings.join(' · ')}. Os resultados são estimativas — confirme as regras no site do firmante.`
+      : '',
+  };
+}

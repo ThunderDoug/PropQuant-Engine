@@ -78,7 +78,10 @@ export interface LifecycleScenarioSnapshot {
   activeAccountCount: number;
   accountStatuses: Record<string, LifecycleStatus>;
   realizedPayoutUsd: number;
+  /** Soma diária do payout disponível no cenário (cumulativa). */
   contractualPayoutOpportunityUsd: number;
+  /** Maior payout disponível em um único dia do cenário (pico). B-08. */
+  peakContractualPayoutOpportunityUsd: number;
 }
 
 export interface LifecycleTransition {
@@ -127,7 +130,12 @@ export interface ContractualLifecycleResult {
     realizedPayoutTotalUsd: number;
   }>;
   totalRealizedPayoutUsd: number;
+  /** Soma (legado) — alias de `cumulativeContractualPayoutOpportunityUsd`. */
   totalContractualPayoutOpportunityUsd: number;
+  /** Soma diária ao longo do replay (cenário "pago todo dia"). B-08. */
+  cumulativeContractualPayoutOpportunityUsd: number;
+  /** Maior payout disponível em um único dia (alinha com a Phase 9). B-08. */
+  peakContractualPayoutOpportunityUsd: number;
   breachedAccounts: string[];
   modelingNotes: string[];
 }
@@ -301,6 +309,7 @@ export function runContractualLifecycleSimulation(
   const scenarioSnapshots: LifecycleScenarioSnapshot[] = [];
   let totalRealizedPayoutUsd = 0;
   let totalContractualPayoutOpportunityUsd = 0;
+  let peakContractualPayoutOpportunityUsd = 0;
   let cumulativePortfolioPnlUsd = config.accounts.reduce((sum, account) => {
     const balance = account.initialBalanceUsd ?? account.firm.accountSize;
     return sum + (account.initialCumulativeProfitUsd ?? balance - account.firm.accountSize);
@@ -310,6 +319,7 @@ export function runContractualLifecycleSimulation(
   for (const scenario of config.scenarios) {
     let scenarioRealizedPayoutUsd = 0;
     let scenarioPayoutOpportunityUsd = 0;
+    let scenarioPeakPayoutOpportunityUsd = 0;
     for (const account of config.accounts) {
       const id = account.accountId;
       const state = runtimes[id];
@@ -466,6 +476,8 @@ export function runContractualLifecycleSimulation(
         ? payoff.contractualTraderPayoutUsd : 0;
       totalContractualPayoutOpportunityUsd += payoutOpportunity;
       scenarioPayoutOpportunityUsd += payoutOpportunity;
+      scenarioPeakPayoutOpportunityUsd = Math.max(scenarioPeakPayoutOpportunityUsd, payoutOpportunity);
+      peakContractualPayoutOpportunityUsd = Math.max(peakContractualPayoutOpportunityUsd, payoutOpportunity);
       steps.push({
         scenarioId: scenario.scenarioId,
         accountId: id,
@@ -498,6 +510,7 @@ export function runContractualLifecycleSimulation(
       accountStatuses,
       realizedPayoutUsd: scenarioRealizedPayoutUsd,
       contractualPayoutOpportunityUsd: scenarioPayoutOpportunityUsd,
+      peakContractualPayoutOpportunityUsd: scenarioPeakPayoutOpportunityUsd,
     });
 
     const stopRules = config.portfolioStopRules;
@@ -536,6 +549,8 @@ export function runContractualLifecycleSimulation(
     terminalAccounts,
     totalRealizedPayoutUsd,
     totalContractualPayoutOpportunityUsd,
+    cumulativeContractualPayoutOpportunityUsd: totalContractualPayoutOpportunityUsd,
+    peakContractualPayoutOpportunityUsd,
     breachedAccounts: config.accounts.filter((a) => runtimes[a.accountId].status !== 'active').map((a) => a.accountId),
     modelingNotes: [
       'Scenario order is chronological and deterministic; no Monte Carlo sampling is performed by this lifecycle replay.',

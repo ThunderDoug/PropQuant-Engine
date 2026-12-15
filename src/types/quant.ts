@@ -99,6 +99,10 @@ export interface EvaluationRules {
   weekendHoldingRestricted: boolean | null;
 }
 
+/** Base de cálculo do teto percentual de saque (B-04/Q-09):
+ *  'profit' = lucro total da conta; 'profit_above_buffer' = lucro acima do buffer. */
+export type WithdrawalPctBase = 'profit' | 'profit_above_buffer';
+
 export interface FundedAccountRules {
   dailyLossLimit: DailyLossRule;
   maxDrawdown: DrawdownRule;
@@ -109,6 +113,10 @@ export interface FundedAccountRules {
   minWithdrawalUsd: ContractualValue<number>;
   maxPayoutUsd: ContractualValue<number>;
   maxWithdrawalPct: ContractualValue<number>;
+  /** Base contratual do percentual (B-04). Ausente = default documentado
+   *  'profit_above_buffer'; só diverge quando buffer > 0 — nesse caso exige
+   *  status 'verified' ou o validateFirmContract emite warning (nunca silêncio). */
+  maxWithdrawalPctBase?: ContractualValue<WithdrawalPctBase>;
   payoutFrequency: string;
   payoutCycleDays: ContractualValue<number>;
   profitSplitPct: ContractualValue<number>;
@@ -224,7 +232,10 @@ export interface ArbitrageOutputs {
     subscriptionFeePaid?: number;
     activationFeePaid: number;
     grossPayout: number;
+    /** Valor contratual do reembolso (qualquer N; B-03). So entra em firstPayoutNet quando N=1. */
     feeRefund: number;
+    /** Em qual payout o reembolso e creditado (ex.: onefunded = 3); null = sem reembolso. */
+    feeRefundPayoutNumber?: number | null;
     firstPayoutNet: number;
     subsequentPayoutNet: number;
     breakEvenProfitNeeded: number;

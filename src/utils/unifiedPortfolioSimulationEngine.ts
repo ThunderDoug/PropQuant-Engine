@@ -85,6 +85,8 @@ export interface UnifiedPortfolioSimulationResult {
   firmAllAccountsSurvivalProbability: Record<string, number>;
   expectedGrossPnlUsd: number;
   expectedMaximumContractualPayoutOpportunityUsd: number;
+  /** Alias canônico do pico (B-08) — mesmo valor de `expectedMaximum…`. */
+  expectedPeakContractualPayoutOpportunityUsd: number;
   payoutOpportunityProbability: number;
   /** Distribution of the peak cash deficit; receipts are explicit cash flows only. */
   expectedExternalCapitalRequiredUsd: number;
@@ -319,6 +321,7 @@ export function runUnifiedPortfolioSimulation(
     firmAllAccountsSurvivalProbability: Object.fromEntries(firmIds.map((id) => [id, firmSurvivors[id] / config.iterations])),
     expectedGrossPnlUsd: mean(grossPnl),
     expectedMaximumContractualPayoutOpportunityUsd: mean(maximumPayoutOpportunity),
+    expectedPeakContractualPayoutOpportunityUsd: mean(maximumPayoutOpportunity),
     payoutOpportunityProbability: payoutOpportunityCount / config.iterations,
     expectedExternalCapitalRequiredUsd: mean(capitalRequired),
     externalCapitalRequiredP50Usd: quantile(capitalRequired, 0.5),
