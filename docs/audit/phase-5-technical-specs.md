@@ -43,6 +43,14 @@
 - **Testes:** unitários apenas (nenhuma mudança de código de produção).
 - **Riscos de regressão:** nenhum (só adições); executar 130+ atuais deve continuar verde.
 
+### B-06 — Implementado (Phase 6)
+
+- **Commit `4fc0fdf`** (test-only): rede de characterization — stop-out
+  trajectories (static + trailing intraday), `createSeededPrng` edge cases,
+  guard fail-closed do `calculateFundedMethod101`, **golden MC seedado**
+  (lucid, seed 424242) + erros de `jointScenarioEngine`.
+- Nenhuma mudança de código de produção; suíte 130 verde antes dos P0.
+
 ## B-01 (P0) — Monte Carlo single-firm respeita `breachMode: 'soft'`
 
 - **Problema:** o loop de `runMarcaCarloSimulation` marca `violatedDaily` para **qualquer**
@@ -82,6 +90,14 @@
   (dois cenários: 2 estouros vs 3 estouros); golden hard inalterado.
 - **Riscos de regressão:** tocar o daily sim (agora delega ao helper) — mitigar com os
   characterization tests do B-06 **antes** da refatoração; rodar suíte completa por commit.
+
+### B-01 — Implementado (Phase 6)
+
+- **Commit `a66c1be`**: helper compartilhado `evaluateDailyBreach` (janela
+  `dayIndex − windowDays`, hard/soft) consumido por `runDailySimulation` e pelo
+  MC single-firm (soft 3/30 e soft ∞ respeitados; hard byte-idêntico ao golden).
+- Registro no risk-register: **Q-01 ✅**. Testes: matriz do helper + MC seedado
+  (2 estouros vs 3 estouros) + paridade daily×MC + golden inalterado.
 
 ## B-02 (P0) — Monte Carlo amostra excursão adversa intradiária
 
@@ -132,6 +148,19 @@
   entre clamp (`max(...)`) e `throw`; **decisão: clamp + warning** (compatível com a
   tolerância já usada no MC: "adverse maior que a perda é truncado").
 
+### B-02 — Implementado (Phase 6)
+
+- **Commits `717fd1d` + `22788cb`**: MC amostra `intradayAdverseOffsetUsd`
+  (excursão adversa) e avalia `intradayWorstEquity ≤ floor` via
+  `computeIntradayWorstEquity`/`evaluateFloorBreach` — paridade com o daily;
+  **Q-15** (falso positivo de piso trailing: vitória ≥ drawdown parava a conta)
+  corrigido junto. `worstDailyLoss = min(net, −adverse)` alimenta o helper B-01.
+- Registro no risk-register: **Q-02 ✅, Q-15 ✅**. Golden hard inalterado
+  (`{80,113,7,0,60}`); exposição da fonte `intradayAdverseOffsetUsd` na UI
+  **ADIADO** com decisão registrada no Q-02 (nenhum módulo preenche o campo
+  hoje — expor só no MC criaria divergência daily×MC; follow-up para os dois
+  juntos).
+
 ## B-03 (P1) — Refund em payout N>1 no Cenário B (arbitrage)
 
 - **Problema:** `calculateArbitrage` só credita `feeRefund` quando
@@ -166,6 +195,14 @@
 - **Riscos de regressão:** mudança em totais do Cenário B para presets N>1 — é a
   correção, mas exige: rodar `audit-viability` antes/depois e anotar diffs (evidência
   de regressão na Phase 8); UI usa `scenarioBfeeRefund` — sem mudança de schema.
+
+### B-03 — Implementado (Phase 6)
+
+- **Commit `24faf5d`**: refund em payout N>1 creditado no Cenario B —
+  `feeRefundPayoutNumber = N` (só o payout N credita; total inclui o refund);
+  N=1 byte-idêntico ao baseline; preset sem refund → campos nulos/false.
+- Evidência de regressão: `audit-viability` 0 antes/depois; goldens do
+  arbitrage display atualizados e documentados na spec do B-04.
 
 ## B-04 (P1) — Base do `maxWithdrawalPct` e fallback de target: verificação + avisos
 
@@ -255,6 +292,14 @@
 - **Testes:** o próprio CI; verificação manual via `gh run list` na Phase 8.
 - **Riscos de regressão:** tempo de PR maior (~1–2 min); `audit-viability` deve
   sair 0 sempre (confirmado na baseline) — se flakar, tratar como P0 de CI.
+
+### B-05 — Implementado (Phase 6)
+
+- **Commit `854a8c6`**: `.github/workflows/ci.yml` em push/PR (main e arena/**):
+  Node 22 → `tsc --noEmit` → `npm test` → `npm run build` → `audit-data` →
+  `audit-viability`; falha em qualquer etapa bloqueia o PR.
+- Execução: todas as runs da Phase 6 verdes (última: run 49434518354,
+  `05c5877`, CI_EXIT=0).
 
 ## B-07 (P2) — Testes de UI: modelos de exibição puros
 
