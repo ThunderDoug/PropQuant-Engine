@@ -1,6 +1,7 @@
 // Extraído de utils/quantEngine.ts pela B-12 — movimento puro (sem mudança de lógica).
 import { validateFirmContract } from '../contractual.ts';
 import { createSeededPrng } from './prng';
+import { quantile as getQuantile, studentTCi95 } from './statistics';
 import { formatUsd, isFiniteNonNegative, roundCurrency, roundTo } from './format';
 import { computePhaseDrawdownFloor } from './drawdown';
 import { computeIntradayWorstEquity, evaluateDailyBreach, evaluateFloorBreach } from './daily';
@@ -39,19 +40,25 @@ export interface MonteCarloOptions extends RandomSimulationOptions {
    *   congelada nos goldens B-01/B-02/F/G).
    */
   journeyMode?: 'first_payout' | 'lifecycle';
+  /**
+   * R2 · estratégia de RNG dos runs:
+   * - 'shared_stream' (default, legado): um stream único sequencial — os
+   *   draws de todos os runs vêm do mesmo PRNG (goldens congelados);
+   * - 'per_run': cada run tem sub-stream derivado de (seed, índice) — runs
+   *   independentes entre cenários com o MESMO seed iniciam com os mesmos
+   *   uniforms (CRN p/ comparações pareadas). Muda os caminhos — NÃO usar
+   *   em testes de golden legado.
+   */
+  runSeedStrategy?: 'shared_stream' | 'per_run';
+  /**
+   * R2 · expor os líquidos por run (ordem do índice) no summary — necessário
+   * para comparações pareadas/Welch. Default false: goldens e superfícies
+   * não enxergam o campo (JSON byte-idêntico ao legado).
+   */
+  collectRunNets?: boolean;
 }
 
 
-function getQuantile(sorted: number[], q: number): number {
-  if (sorted.length === 0) return 0;
-  const pos = (sorted.length - 1) * q;
-  const base = Math.floor(pos);
-  const rest = pos - base;
-  if (sorted[base + 1] !== undefined) {
-    return sorted[base] + rest * (sorted[base + 1] - sorted[base]);
-  }
-  return sorted[base];
-}
 
 
 /** Um resultado bruto de run do MC — insumo da agregação (B-14). */
@@ -104,8 +111,13 @@ export function aggregateMonteCarloRuns(
   let sumPayoutsPerRun = 0;
   let sumGrossPayouts = 0;
 
+  let positiveOutcomeCount = 0;
+  let zeroOutcomeCount = 0;
+
   for (const res of results) {
     if (res.finalNetUsd < 0) negativeOutcomeCount++;
+    else if (res.finalNetUsd > 0) positiveOutcomeCount++;
+    else zeroOutcomeCount++;
     if (res.passedEval) evalPassedCount++;
     sumPayoutsPerRun += res.payoutsCount ?? 0;
     sumGrossPayouts += res.payoutsReceivedUsd ?? 0;
@@ -158,9 +170,19 @@ export function aggregateMonteCarloRuns(
   );
   const medianNetUsd = roundCurrency(getQuantile(sortedNets, 0.5));
   const p10NetUsd = roundCurrency(getQuantile(sortedNets, 0.1));
+  const p25NetUsd = roundCurrency(getQuantile(sortedNets, 0.25));
+  const p75NetUsd = roundCurrency(getQuantile(sortedNets, 0.75));
   const p90NetUsd = roundCurrency(getQuantile(sortedNets, 0.9));
   const minNetUsd = roundCurrency(sortedNets[0] ?? 0);
   const maxNetUsd = roundCurrency(sortedNets[sortedNets.length - 1] ?? 0);
+
+  // R2 · incerteza da média (IC95 Student-t) sobre a MESMA população da
+  // média (statNets = jornadas completas em lifecycle) — nunca só payouts.
+  const meanCi = studentTCi95(statNets);
+  const sampleStdDevUsd = roundCurrency(meanCi?.sd ?? 0);
+  const standardErrorUsd = roundCurrency(meanCi?.sem ?? 0);
+  const meanCi95LowUsd = roundCurrency(meanCi?.low ?? expectedNetUsd);
+  const meanCi95HighUsd = roundCurrency(meanCi?.high ?? expectedNetUsd);
   const p95MaxBrokerOutlayUsd = roundCurrency(getQuantile(sortedOutlays, 0.95));
 
   const stopCount = stopInEvalCount + stopInFundedCount;
@@ -262,9 +284,17 @@ export function aggregateMonteCarloRuns(
     expectedNetUsd,
     medianNetUsd,
     p10NetUsd,
+    p25NetUsd,
+    p75NetUsd,
     p90NetUsd,
     minNetUsd,
     maxNetUsd,
+    positiveOutcomeCount,
+    zeroOutcomeCount,
+    sampleStdDevUsd,
+    standardErrorUsd,
+    meanCi95LowUsd,
+    meanCi95HighUsd,
     avgDaysToFinish,
     avgMaxBrokerOutlayUsd,
     p95MaxBrokerOutlayUsd,
@@ -288,7 +318,8 @@ export function runMonteCarloSimulation(
   }
   // R1 · default 'lifecycle' (jornada de vida); goldens legados pinam 'first_payout'.
   const journeyMode: 'first_payout' | 'lifecycle' = options.journeyMode ?? 'lifecycle';
-  const { next: rand, seed: seedUsed } = createSeededPrng(options.seed);
+  const { next: sharedRand, seed: seedUsed } = createSeededPrng(options.seed);
+  const runSeedStrategy = options.runSeedStrategy ?? 'shared_stream';
   const numRuns = Math.max(100, Math.min(10000, Math.round(options.numRuns ?? 1000)));
   const requireHedgeCoverageForPayout = options.requireHedgeCoverageForPayout ?? false;
   const maxDays = Math.max(
@@ -358,6 +389,12 @@ export function runMonteCarloSimulation(
   let longestDay = 1;
 
   for (let r = 0; r < numRuns; r++) {
+    // R2 · CRN: sub-stream por run (mesmo seed ⇒ mesmo início de stream em
+    // qualquer cenário); default mantém o stream único legado bit-exato.
+    const rand =
+      runSeedStrategy === 'per_run'
+        ? createSeededPrng(((seedUsed + Math.imul(r + 1, 0x9e3779b9)) >>> 0) || 1).next
+        : sharedRand;
     let currentPhase: JourneyPhase = isInstant ? 'Funded' : 'Fase 1';
     let status: JourneyStatus = 'Em Andamento';
     let phaseEquity = firm.accountSize;
@@ -701,9 +738,17 @@ export function runMonteCarloSimulation(
     expectedNetUsd,
     medianNetUsd,
     p10NetUsd,
+    p25NetUsd,
+    p75NetUsd,
     p90NetUsd,
     minNetUsd,
     maxNetUsd,
+    positiveOutcomeCount,
+    zeroOutcomeCount,
+    sampleStdDevUsd,
+    standardErrorUsd,
+    meanCi95LowUsd,
+    meanCi95HighUsd,
     avgDaysToFinish,
     avgMaxBrokerOutlayUsd,
     p95MaxBrokerOutlayUsd,
@@ -717,6 +762,9 @@ export function runMonteCarloSimulation(
   return {
     numRuns,
     seedUsed,
+    /** R2 · nº de seeds independentes desta execução (análises multi-seed ficam em monteCarloAnalysis). */
+    independentSeeds: 1,
+    runSeedStrategy,
     journeyMode,
     horizonDays: maxDays,
     evalPassRatePct: roundTo((evalPassedCount / numRuns) * 100, 2),
@@ -735,10 +783,19 @@ export function runMonteCarloSimulation(
     expectedNetUsd,
     medianNetUsd,
     p10NetUsd,
+    p25NetUsd,
+    p75NetUsd,
     p90NetUsd,
     minNetUsd,
     maxNetUsd,
     negativeOutcomeRatePct: roundTo((negativeOutcomeCount / numRuns) * 100, 2),
+    positiveOutcomeRatePct: roundTo((positiveOutcomeCount / numRuns) * 100, 2),
+    zeroOutcomeRatePct: roundTo((zeroOutcomeCount / numRuns) * 100, 2),
+    completedAtHorizonRatePct: roundTo((completedAtHorizonCount / numRuns) * 100, 2),
+    sampleStdDevUsd,
+    standardErrorUsd,
+    meanCi95LowUsd,
+    meanCi95HighUsd,
     avgDaysToFinish,
     avgMaxBrokerOutlayUsd,
     p95MaxBrokerOutlayUsd,
@@ -747,5 +804,6 @@ export function runMonteCarloSimulation(
     samplePaths,
     percentilesByDay,
     histogram,
+    ...(options.collectRunNets ? { runNets: results.map((r) => r.finalNetUsd) } : {}),
   };
 }

@@ -543,6 +543,13 @@ export interface MonteCarloSummary {
   numRuns: number;
   seedUsed: number;
   /**
+   * R2 · nº de seeds independentes desta execução (1 por chamada; análises
+   * com K seeds rodam em monteCarloAnalysis e reportam o K usado).
+   */
+  independentSeeds: number;
+  /** R2 · como os runs consumiram o PRNG ('shared_stream' legado | 'per_run' CRN). */
+  runSeedStrategy: 'shared_stream' | 'per_run';
+  /**
    * R1 · semântica da jornada:
    * - 'first_payout' (legado): termina no 1º payout aprovado; censurados =
    *   'Em Andamento' no horizonte (população B-14).
@@ -596,6 +603,9 @@ export interface MonteCarloSummary {
   expectedNetUsd: number;
   medianNetUsd: number;
   p10NetUsd: number;
+  /** R2 · quartis intermediários (mesma população da média — type-7). */
+  p25NetUsd: number;
+  p75NetUsd: number;
   p90NetUsd: number;
   minNetUsd: number;
   maxNetUsd: number;
@@ -604,6 +614,21 @@ export interface MonteCarloSummary {
    * pelo valor interim de seus runs (contagem inclusiva B-14).
    */
   negativeOutcomeRatePct: number;
+  /** R2 · probabilidade de resultado POSITIVO (>$0), mesma população. */
+  positiveOutcomeRatePct: number;
+  /** R2 · probabilidade de resultado exatamente $0 (mesma população). */
+  zeroOutcomeRatePct: number;
+  /** R2 · % de jornadas que terminaram no horizonte sem stop (lifecycle). */
+  completedAtHorizonRatePct: number;
+  /**
+   * R2 · incerteza da média sobre a população de `expectedNetUsd`:
+   * desvio-padrão amostral (ddof=1), erro padrão (s/√n) e IC95 Student-t
+   * (mean ± t·SEM; premissas: runs i.i.d., n ≥ 100 — ver statistics.ts).
+   */
+  sampleStdDevUsd: number;
+  standardErrorUsd: number;
+  meanCi95LowUsd: number;
+  meanCi95HighUsd: number;
   avgDaysToFinish: number;
   avgMaxBrokerOutlayUsd: number;
   p95MaxBrokerOutlayUsd: number;
@@ -618,4 +643,9 @@ export interface MonteCarloSummary {
   samplePaths: MonteCarloSamplePath[];
   percentilesByDay: MonteCarloPercentilePoint[];
   histogram: MonteCarloHistogramBin[];
+  /**
+   * R2 · líquido final de cada run (ordem do índice) — presente apenas com
+   * `collectRunNets: true` (análises/estatística); nunca em goldens.
+   */
+  runNets?: number[];
 }
