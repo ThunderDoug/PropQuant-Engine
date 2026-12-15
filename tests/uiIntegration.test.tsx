@@ -80,6 +80,9 @@ test('integração: MonteCarloModule renderiza config + nova entrada de excursã
   assert.ok(html.includes('Média do Líquido'), 'novo rótulo da média ausente');
   assert.ok(html.includes('runs terminais'), 'divulgação da população ausente');
   assert.ok(html.includes('todos os runs'), 'divulgação da contagem negativa ausente');
+  // Ciclo G · B: o cone de percentis diários também divulga a população.
+  assert.ok(html.includes('Percentis diários'), 'divulgação do cone ausente');
+  assert.ok(html.includes('runs terminais'), 'população do cone ausente');
   assert.ok(html.includes('92%'), 'win rate funded default exposto');
 });
 
@@ -163,4 +166,9 @@ test('integração: PortfolioQuantModule renderiza cabeçalho e abas do portfól
   // B-17 (Q-12): toggle de encerrar fluxos ao breach.
   assert.ok(html.includes('stop-flows-on-breach'), 'toggle B-17 ausente');
   assert.ok(html.includes('Encerrar fluxos de caixa'), 'label B-17 ausente');
+  // Ciclo G · B: KPIs da Fase 11 divulgam o denominador (iterações).
+  assert.ok(
+    html.includes('iterações do Monte Carlo de portfólio'),
+    'denominador das iterações da Fase 11 ausente'
+  );
 });

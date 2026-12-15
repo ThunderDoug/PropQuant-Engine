@@ -771,6 +771,9 @@ export function MonteCarloModule({
                   Evolução diária do caixa consolidado (Mesa + Corretora − Taxa) em{' '}
                   {summary.samplePaths.length} trajetórias representativas.
                 </p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Percentis diários (P10/P50/P90) · {kpi.statDisclosure}
+                </p>
               </div>
 
               <div className="flex flex-wrap items-center gap-3 text-[11px]">
