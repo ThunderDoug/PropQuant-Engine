@@ -13,6 +13,7 @@ import {
 import { PropFirmsModule } from './components/PropFirmsModule';
 import { TradeSizingModule } from './components/TradeSizingModule';
 import { DEFAULT_PROP_FIRMS_2026 } from './data/propFirms2026';
+import { buildScenarioEvidence } from './utils/quant/provenance';
 import {
   ArbitrageInputs,
   CapitalBonusInputs,
@@ -365,6 +366,8 @@ export default function App() {
       firmModel: activeFirm.model,
       contractVersion: activeFirm.contractVersion,
       unverifiedWarningCount: contractValidation?.unverifiedWarnings.length ?? 0,
+      // R3 · proveniência preservada no registro salvo (sobrevive a load/clone)
+      evidenceSnapshot: activeFirm ? buildScenarioEvidence(activeFirm) : undefined,
       arbitrageInputs: { ...arbitrageInputs },
       hedgeFactor: arbitrageOutputs.hedgeFactor,
       scenarioANet: arbitrageOutputs.scenarioA.netResult,
@@ -472,6 +475,20 @@ export default function App() {
         diaNormalLiquidoUSD: Number(funded101Outputs.normalDay.netAfterSplitUsd.toFixed(2)),
         diaFalhaLiquidoSemTaxaUSD: Number(funded101Outputs.failureDay.netBeforeFeeUsd.toFixed(2)),
       },
+      // R3 · qualidade de evidência das premissas (nunca 'validado' sem fonte)
+      evidenciaCenario: activeFirm
+        ? (() => {
+            const ev = buildScenarioEvidence(activeFirm);
+            return {
+              veredito: ev.verdict,
+              rotulo: ev.label,
+              contagens: ev.counts,
+              ultimaVerificacao: ev.lastVerifiedDate,
+              registro: ev.registryVersion,
+              lacunas: ev.gapIds,
+            };
+          })()
+        : null,
       monteCarlo: monteCarloSummary
         ? {
             rodadas: monteCarloSummary.numRuns,

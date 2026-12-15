@@ -278,6 +278,12 @@ function getVerificationBadge(status: VerificationStatus, isComplete: boolean) {
         label: 'Histórico',
         className: 'bg-slate-500/10 text-slate-700 dark:text-slate-300 border-slate-500/30',
       };
+    case 'calibrated':
+      // R3 · calibrado ≠ verificado: selo azul (derivado de dados), nunca verde.
+      return {
+        label: 'Calibrado',
+        className: 'bg-blue-500/10 text-blue-700 dark:text-blue-300 border-blue-500/30',
+      };
     default:
       return {
         label: 'Pendente',

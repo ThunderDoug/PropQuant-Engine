@@ -42,3 +42,6 @@ jobs:
 
       - name: Audit viability
         run: node_modules/.bin/tsx scripts/audit-viability.ts
+
+      - name: Audit provenance (R3 · fail-closed de evidência)
+        run: node_modules/.bin/tsx scripts/audit-provenance.ts

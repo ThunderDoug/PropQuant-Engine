@@ -15,6 +15,7 @@ import {
   runMonteCarloSimulation,
 } from '../utils/quantEngine';
 import { buildContractWarningDisplay, buildMonteCarloKpiDisplay } from './monteCarlo/displayModel';
+import { buildScenarioEvidence } from '../utils/quant/provenance';
 
 interface MonteCarloModuleProps {
   firm: PropFirmPreset;
@@ -202,9 +203,23 @@ export function MonteCarloModule({
   const maxHistCount = Math.max(1, ...summary.histogram.map((b) => b.count));
   const kpi = buildMonteCarloKpiDisplay(summary);
   const contractWarning = buildContractWarningDisplay(contractValidation.unverifiedWarnings);
+  // R3 · qualidade de evidência do cenário (registro + contrato) — rótulo
+  // honesto: lacunas nunca são apresentadas como previsão validada.
+  const scenarioEvidence = useMemo(() => buildScenarioEvidence(firm), [firm]);
 
   return (
     <div className="space-y-8">
+      <div
+        role="status"
+        data-testid="mc-evidence-summary"
+        className="rounded-lg border border-slate-300 bg-slate-50 px-4 py-2.5 text-xs leading-relaxed text-slate-600 dark:border-slate-700 dark:bg-[#0B0F17] dark:text-slate-300"
+        title="R3 · proveniência dos insumos do cenário (registro + campos contratuais do firmante)"
+      >
+        <span className="font-semibold text-slate-700 dark:text-slate-200">Premissas do cenário:</span>{' '}
+        {scenarioEvidence.label} · registro{' '}
+        <span className="font-mono">{scenarioEvidence.registryVersion}</span> · matriz de
+        evidências em <span className="font-mono">docs/audit/r3-scenario-evidence-matrix.md</span>
+      </div>
       {contractWarning.show && (
         <div
           role="status"

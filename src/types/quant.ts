@@ -36,9 +36,42 @@ export type VerificationStatus =
   | 'unverified'
   | 'historical'
   | 'missing'
-  | 'user_assumed';
+  | 'user_assumed'
+  /** R3 · estimado de um dataset com método documentado — NÃO é verified. */
+  | 'calibrated';
 
 export type ArbitrageViability = 'Ideal' | 'Moderada' | 'Incompatível';
+
+/** R3 · contagem por status de evidência (registro + contrato). */
+export interface EvidenceCounts {
+  verified: number;
+  unverified: number;
+  user_assumed: number;
+  calibrated: number;
+  missing: number;
+  historical: number;
+}
+
+/**
+ * R3 · veredito de qualidade de evidência de um cenário:
+ * - 'empirical': TODOS os insumos verified (calibrated não conta);
+ * - 'mixed': mistura com lacunas declaradas;
+ * - 'illustrative': nenhum verified.
+ * Um cenário com lacunas NUNCA é previsão validada.
+ */
+export type EvidenceVerdict = 'empirical' | 'mixed' | 'illustrative';
+
+export interface EvidenceSummary {
+  registryVersion: string;
+  total: number;
+  counts: EvidenceCounts;
+  hasUnsupported: boolean;
+  verdict: EvidenceVerdict;
+  /** Rótulo honesto (pt-BR) — nunca promete validação sem evidência. */
+  label: string;
+  lastVerifiedDate: string | null;
+  gapIds: string[];
+}
 
 export interface ContractualValue<T> {
   value: T | null;
@@ -324,6 +357,11 @@ export interface SavedSimulation {
   bonusPct: number;
   /** Quantidade de insumos 'unverified' do contrato no momento de salvar. */
   unverifiedWarningCount?: number;
+  /**
+   * R3 · snapshot da qualidade de evidência do cenário no momento de salvar
+   * — a proveniência sobrevive a salvar/carregar/clonar (JSON canônico).
+   */
+  evidenceSnapshot?: EvidenceSummary;
 }
 
 export type ConsultIntent = 'A' | 'B' | 'C' | 'D' | 'E' | 'CUSTOM';

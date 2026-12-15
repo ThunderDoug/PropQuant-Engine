@@ -1367,7 +1367,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
     fundedRules: {
       dailyLossLimit: makeDailyLossRule(null, 'none', 'unverified', '17:00', 'America/New_York', EFF_2026, 'Freedom funded: sem daily loss; Lightning funded: 2% (fontes divergem 2% vs 4%) — confirmar plano'),
       maxDrawdown: makeDrawdownRule(2500, 'static', 'balance', null, 'unverified'),
-      consistency: makeConsistencyRule(null, 'unknown', 'missing'),
+      consistency: makeConsistencyRule(null, 'unknown', 'missing', EFF_2026, 'Regra de consistência funded não documentada na fonte deste plano — preencher na re-verificação'),
       profitBufferUsd: makeMissing('N/C', EFF_2026),
       minProfitableDays: makeVerified(1, EFF_2026),
       minDailyProfitUsd: makeVerified(0, EFF_2026),
