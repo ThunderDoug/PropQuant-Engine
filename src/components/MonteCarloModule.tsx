@@ -250,7 +250,7 @@ export function MonteCarloModule({
             onClick={() =>
               onConsultIntent(
                 'A',
-                `Audite esta simulação Monte Carlo (${summary.numRuns} rodadas) para a mesa ${firm.name} (${firm.model}): Taxa de 1º Payout ${kpi.payoutSuccessPct}, Passam da Avaliação ${kpi.evalPassPct}, Valor Esperado (EV) ${kpi.expectedNet}, Mediana P50 ${kpi.medianNet}, P10 ${kpi.p10Net}, P90 ${kpi.p90Net}, Probabilidade de resultado < $0 de ${kpi.negativeOutcomePct} e Capital Real P95 exigido na corretora de ${kpi.p95Outlay}. Proteção Anti-Loss Duplo: ${protectDoubleLoss ? 'ATIVA' : 'DESATIVADA'}. Funded 10:1: ${funded101Enabled ? `ATIVO (alvo ${formatUsd(funded101Inputs.shortTargetUsd)}, win ${funded101Inputs.statisticalWinRatePct}%)` : 'DESATIVADO'}. Avalie se a estratégia tem expectativa matemática positiva e onde estão os maiores riscos.`
+                `Audite esta simulação Monte Carlo (${summary.numRuns} rodadas) para a mesa ${firm.name} (${firm.model}): Taxa de 1º Payout ${kpi.payoutSuccessPct}, Passam da Avaliação ${kpi.evalPassPct}, Média do líquido (${kpi.statDisclosure}) ${kpi.expectedNet}, Mediana P50 ${kpi.medianNet}, P10 ${kpi.p10Net}, P90 ${kpi.p90Net}, Probabilidade de resultado < $0 sobre todos os runs (inclui censurados) de ${kpi.negativeOutcomePct} e Capital Real P95 exigido na corretora de ${kpi.p95Outlay}. Proteção Anti-Loss Duplo: ${protectDoubleLoss ? 'ATIVA' : 'DESATIVADA'}. Funded 10:1: ${funded101Enabled ? `ATIVO (alvo ${formatUsd(funded101Inputs.shortTargetUsd)}, win ${funded101Inputs.statisticalWinRatePct}%)` : 'DESATIVADO'}. Avalie se a estratégia tem expectativa matemática positiva e onde estão os maiores riscos.`
               )
             }
             className="inline-flex h-10 items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 text-xs font-semibold text-slate-800 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-[#111827] dark:text-slate-100 dark:hover:bg-slate-800 whitespace-nowrap shrink-0"
@@ -294,7 +294,7 @@ export function MonteCarloModule({
 
         <div className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-[#111827]">
           <div className="text-xs text-slate-500 dark:text-slate-400">
-            Valor Esperado (EV Médio)
+            {kpi.expectedNetLabel}
           </div>
           <div
             className={`mt-1.5 font-mono text-2xl font-bold tabular-nums ${
@@ -304,6 +304,9 @@ export function MonteCarloModule({
             }`}
           >
             {kpi.expectedNet}
+          </div>
+          <div className="mt-1 text-[11px] leading-snug text-slate-500 dark:text-slate-400">
+            {kpi.statDisclosure}
           </div>
           <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">
             Mediana (P50):{' '}
@@ -323,7 +326,7 @@ export function MonteCarloModule({
             {kpi.p90Net}
           </div>
           <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-            Saídas negativas (&lt;$0):{' '}
+            Saídas negativas (&lt;$0 · todos os runs):{' '}
             <span
               className={`font-mono font-medium ${
                 kpi.negativeOutcomeIsLow

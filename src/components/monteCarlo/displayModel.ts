@@ -19,6 +19,10 @@ export interface MonteCarloKpiDisplay {
   /** EV médio formatado (formatUsd com sinal), ex.: '-$2.540,08'. */
   expectedNet: string;
   expectedNetIsPositive: boolean;
+  /** Rótulo honesto da média (sem EV enganoso), conforme a população. */
+  expectedNetLabel: string;
+  /** Divulgação do denominador/população usado pela média e percentis. */
+  statDisclosure: string;
   /** Mediana P50 formatada com sinal. */
   medianNet: string;
   p10Net: string;
@@ -42,6 +46,17 @@ export function buildMonteCarloKpiDisplay(summary: MonteCarloSummary): MonteCarl
     stopOutPct: `${summary.stopOutRatePct.toFixed(1)}%`,
     expectedNet: formatUsd(summary.expectedNetUsd, true),
     expectedNetIsPositive: summary.expectedNetUsd >= 0,
+    expectedNetLabel:
+      summary.statPopulation === 'all_runs_fallback'
+        ? 'Média do Líquido (fallback: todos os runs)'
+        : 'Média do Líquido (runs terminais)',
+    statDisclosure:
+      summary.statPopulation === 'all_runs_fallback'
+        ? `sem runs terminais — média sobre todos os ${summary.numRuns} runs`
+        : `${summary.statSampleSize} de ${summary.numRuns} runs terminais · ${(
+            (summary.incompleteCount / Math.max(1, summary.numRuns)) *
+            100
+          ).toFixed(1)}% censurados excluídos`,
     medianNet: formatUsd(summary.medianNetUsd, true),
     p10Net: formatUsd(summary.p10NetUsd, true),
     p90Net: formatUsd(summary.p90NetUsd, true),

@@ -75,6 +75,11 @@ test('integração: MonteCarloModule renderiza config + nova entrada de excursã
   assert.ok(html.includes('padrão 58'), 'default do win rate exposto');
   assert.ok(html.includes('padrão 0,75'), 'default do R:R exposto');
   assert.ok(html.includes('Parâmetros estilizados'), 'nota de estilização ausente');
+  // Ciclo F · B: sem rótulo de EV enganoso; população/denominador divulgados.
+  assert.ok(!html.includes('Valor Esperado (EV'), 'rótulo EV enganoso ainda presente');
+  assert.ok(html.includes('Média do Líquido'), 'novo rótulo da média ausente');
+  assert.ok(html.includes('runs terminais'), 'divulgação da população ausente');
+  assert.ok(html.includes('todos os runs'), 'divulgação da contagem negativa ausente');
   assert.ok(html.includes('92%'), 'win rate funded default exposto');
 });
 

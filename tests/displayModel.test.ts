@@ -93,6 +93,10 @@ describe('B-07 · MonteCarlo displayModel (puro)', () => {
     assert.equal(kpi.p95Outlay, formatUsd(summary.p95MaxBrokerOutlayUsd));
     assert.equal(kpi.expectedNetIsPositive, summary.expectedNetUsd >= 0);
     assert.equal(kpi.negativeOutcomeIsLow, summary.negativeOutcomeRatePct <= 5);
+    // Ciclo F · B: rótulo honesto (sem EV enganoso) + divulgação da população.
+    assert.equal(kpi.expectedNetLabel, 'Média do Líquido (runs terminais)');
+    assert.match(kpi.statDisclosure, /200 de 200 runs terminais/);
+    assert.match(kpi.statDisclosure, /censurados/);
     assert.match(kpi.payoutSuccessPct, /^\d+\.\d%$/);
     assert.match(kpi.avgDays, /^\d+\.\dd$/);
   });

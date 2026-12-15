@@ -544,12 +544,31 @@ export interface MonteCarloSummary {
   stopInFundedCount: number;
   payoutCount: number;
   incompleteCount: number;
+  /**
+   * Denominador das métricas de distribuição (média, percentis, min/max,
+   * histograma, curva diária, outlay) — política B-14.
+   */
+  statSampleSize: number;
+  /**
+   * População estatística dessas métricas:
+   * - 'terminal_only': apenas runs terminais (payout/stop);
+   * - 'all_runs_fallback': nenhum run terminal — fallback para todos.
+   */
+  statPopulation: 'terminal_only' | 'all_runs_fallback';
+  /**
+   * Média do líquido final sobre a população estatística acima — NÃO é uma
+   * expectativa incondicional quando há runs censurados (Ciclo F · B).
+   */
   expectedNetUsd: number;
   medianNetUsd: number;
   p10NetUsd: number;
   p90NetUsd: number;
   minNetUsd: number;
   maxNetUsd: number;
+  /**
+   * Taxa de runs com líquido < $0 sobre TODOS os runs; censurados entram
+   * pelo valor interim de seus runs (contagem inclusiva B-14).
+   */
   negativeOutcomeRatePct: number;
   avgDaysToFinish: number;
   avgMaxBrokerOutlayUsd: number;

@@ -1264,6 +1264,9 @@ describe('B-06 · Characterization: stop-out trajectories, PRNG, method101 guard
     assert.equal(run.medianNetUsd, 150);
     assert.equal(run.p10NetUsd, -7908.11);
     assert.equal(run.p90NetUsd, 2604.5);
+    // Ciclo F · B: população estatística explícita no summary (golden sem censurados).
+    assert.equal(run.statPopulation, 'terminal_only');
+    assert.equal(run.statSampleSize, 200);
     assert.equal(run.avgDaysToFinish, 6.59);
     assert.equal(run.avgMaxBrokerOutlayUsd, 4436.69);
     assert.equal(run.minNetUsd, -7908.11);
@@ -1876,6 +1879,8 @@ describe('B-14 · política de runs censurados no MC', () => {
     const histTotal = agg.histogram.reduce((acc, bin) => acc + bin.count, 0);
     assert.equal(histTotal, 2);
     assert.ok(agg.percentilesByDay.length > 0);
+    assert.equal(agg.statPopulation, 'terminal_only');
+    assert.equal(agg.statSampleSize, 2);
   });
 
   it('fallback: sem run terminal, distribuições usam todos (não NaN/vazio)', () => {
@@ -1888,5 +1893,48 @@ describe('B-14 · política de runs censurados no MC', () => {
     assert.equal(agg.expectedNetUsd, -200); // média de todos
     const histTotal = agg.histogram.reduce((acc, bin) => acc + bin.count, 0);
     assert.equal(histTotal, 2);
+    assert.equal(agg.statPopulation, 'all_runs_fallback');
+    assert.equal(agg.statSampleSize, 2);
+  });
+
+  it('B-14/F: zero payouts → avgPayout 0 sem inventar valor', () => {
+    const results = [
+      outcome('Reprovado (Stop)', -500, 4, { stoppedInEval: true }),
+      outcome('Reprovado (Stop)', -800, 6, { stoppedInFunded: true }),
+    ];
+    const agg = aggregateMonteCarloRuns(results, { numRuns: 2, longestDay: 10 });
+    assert.equal(agg.payoutCount, 0);
+    assert.equal(agg.avgPayoutNetUsd, 0);
+    assert.equal(agg.statPopulation, 'terminal_only');
+    assert.equal(agg.statSampleSize, 2);
+    assert.equal(agg.avgStopNetUsd, -650); // média só dos stops
+  });
+
+  it('B-14/F: curva diária respeita o horizonte informado (horizons distintos)', () => {
+    const results = [
+      outcome('Aprovado para Saque', 400, 3),
+      outcome('Reprovado (Stop)', -200, 2, { stoppedInEval: true }),
+    ];
+    const short = aggregateMonteCarloRuns(results, { numRuns: 2, longestDay: 3 });
+    const long = aggregateMonteCarloRuns(results, { numRuns: 2, longestDay: 9 });
+    assert.equal(short.percentilesByDay.length, 3);
+    assert.equal(long.percentilesByDay.length, 9);
+    // Mesma população em ambos.
+    assert.equal(short.statSampleSize, 2);
+    assert.equal(long.statSampleSize, 2);
+  });
+
+  it('B-14/F: sinais dos terminais — média positiva só com positivos, negativa só com negativos', () => {
+    const positive = aggregateMonteCarloRuns(
+      [outcome('Aprovado para Saque', 900, 5), outcome('Aprovado para Saque', 300, 7)],
+      { numRuns: 2, longestDay: 10 }
+    );
+    assert.ok(positive.expectedNetUsd > 0);
+    const negative = aggregateMonteCarloRuns(
+      [outcome('Reprovado (Stop)', -900, 5, { stoppedInEval: true }),
+       outcome('Reprovado (Stop)', -300, 7, { stoppedInFunded: true })],
+      { numRuns: 2, longestDay: 10 }
+    );
+    assert.ok(negative.expectedNetUsd < 0);
   });
 });
