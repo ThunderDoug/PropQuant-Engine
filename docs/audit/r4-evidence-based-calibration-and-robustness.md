@@ -202,8 +202,10 @@ Sensibilidade **moderada e linear** (±US$ 111 por ±US$ 50 de fee; ±~180 por
 | 15 | −1.333,20 | −4.152,74 | **SIM** (lacuna 2.819) |
 | 30 | −1.499,02 | −4.589,48 | **SIM** (lacuna 3.090) |
 
-A lacuna **amplia** com custos. Junto com R3 (6 configs) e R2 (significância
-estatística), a relação negativa **persiste em 9 configurações testadas**.
+A lacuna **amplia** com custos. Junto com as 6 configs do R3, a relação
+negativa **persiste em 8 configurações distintas** testadas (base/funded99/
+hedgeOFF/protectOFF/R:R1,5/offset200 + custo15 + custo30), com
+significância estatística estabelecida no R2.
 
 ### 5.5 Multi-seed K=3 (seeds 424242/43/44, N=1000)
 
