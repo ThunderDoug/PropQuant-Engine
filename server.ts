@@ -82,12 +82,24 @@ function logServerEvent(
   }
 }
 
+/**
+ * Identidade do cliente para rate limit/logs.
+ *
+ * Ciclo G (H1): NUNCA lê X-Forwarded-For diretamente — com `trust proxy`
+ * desabilitado (default) `req.ip` é o IP do socket e headers forjados são
+ * ignorados; com TRUST_PROXY explícito o Express interpreta o XFF com o
+ * número de hops configurado.
+ */
 function getClientIp(req: Request): string {
-  const forwarded = req.headers['x-forwarded-for'];
-  if (typeof forwarded === 'string' && forwarded.trim().length > 0) {
-    return forwarded.split(',')[0].trim();
-  }
   return req.ip || req.socket.remoteAddress || 'unknown';
+}
+
+/** Interpreta TRUST_PROXY de forma explícita e fail-safe (default: não confiar). */
+function parseTrustProxy(raw: string | undefined): number | boolean {
+  if (raw === undefined || raw.trim() === '' || raw === 'false') return false;
+  if (raw === 'true') return true;
+  const n = Number(raw);
+  return Number.isInteger(n) && n >= 0 ? n : false;
 }
 
 /** Fronteira mínima do cliente IA usada pela rota de consult (mockável em testes). */
@@ -114,6 +126,14 @@ export interface CreateAppOptions {
   createAiClient?: (apiKey: string) => ConsultAiClient;
   /** Timeout do stream de consult em ms (default 45s). */
   consultTimeoutMs?: number;
+  /**
+   * Confiança no proxy reverso (Express `trust proxy`). Default: lido de
+   * TRUST_PROXY; ausente/false = NÃO confiar (identidade de rate limit =
+   * IP do socket — imune a X-Forwarded-For forjado).
+   */
+  trustProxy?: number | boolean;
+  /** Teto de consultas SSE simultâneas por instância (default 8). */
+  maxConcurrentConsults?: number;
 }
 
 function defaultCreateAiClient(apiKey: string): ConsultAiClient {
@@ -136,10 +156,13 @@ function defaultCreateAiClient(apiKey: string): ConsultAiClient {
 export function createApp(options: CreateAppOptions = {}): express.Express {
   const consultTimeoutMs = options.consultTimeoutMs ?? 45_000;
   const consultRateLimiter = new SlidingWindowRateLimiter(20, 60_000);
+  const maxConcurrentConsults = options.maxConcurrentConsults ?? 8;
+  let activeConsults = 0;
   const createAiClient = options.createAiClient ?? defaultCreateAiClient;
   const app = express();
   app.disable('x-powered-by');
-  app.set('trust proxy', 1);
+  const trustProxy = options.trustProxy ?? parseTrustProxy(process.env.TRUST_PROXY);
+  app.set('trust proxy', trustProxy);
 
   // Security headers (iframe-compatible for AI Studio preview)
   app.use((_req: Request, res: Response, next: NextFunction) => {
@@ -223,6 +246,16 @@ export function createApp(options: CreateAppOptions = {}): express.Express {
       res.status(400).json({ error: validation.error || 'Requisição inválida.' });
       return;
     }
+
+    // M1: teto de streams simultâneos (custo/DoS) — slot ocupado só enquanto
+    // a análise está em andamento; liberado no finally.
+    if (activeConsults >= maxConcurrentConsults) {
+      res.status(503).json({
+        error: 'Servidor ocupado com análises em andamento. Tente novamente em instantes.',
+      });
+      return;
+    }
+    activeConsults += 1;
 
     res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
     res.setHeader('Cache-Control', 'no-cache, no-transform');
@@ -320,6 +353,7 @@ export function createApp(options: CreateAppOptions = {}): express.Express {
       }
     } finally {
       clearTimeout(timeoutHandle);
+      activeConsults -= 1;
     }
   });
 

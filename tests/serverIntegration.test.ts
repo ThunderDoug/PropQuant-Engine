@@ -442,3 +442,147 @@ describe('Server integration — fluxo com IA mockada (sem rede)', () => {
     }
   });
 });
+
+describe('Server security — identidade de rate limit e trust proxy (Ciclo G)', () => {
+  it('H1: X-Forwarded-For forjado NÃO cria nova identidade (trust proxy off por padrão)', async () => {
+    delete process.env.GEMINI_API_KEY;
+    const app = await startApp();
+    try {
+      //20 requisições cada uma forjando um IP diferente no XFF: se o header
+      //forjasse identidade, nunca ocorreria 429.
+      for (let i = 0; i < 20; i++) {
+        const res = await fetch(`${app.base}/api/quant/consult`, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'x-forwarded-for': `10.9.8.${i + 1}`,
+          },
+          body: '{}',
+        });
+        assert.equal(res.status, 503, `requisição ${i + 1} deveria passar pelo gate`);
+      }
+      const blocked = await fetch(`${app.base}/api/quant/consult`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-forwarded-for': '10.9.8.99',
+        },
+        body: '{}',
+      });
+      assert.equal(
+        blocked.status,
+        429,
+        'identidade deve ser o IP do socket, não o XFF forjado'
+      );
+    } finally {
+      await app.close();
+      restoreEnv();
+    }
+  });
+
+  it('H1: com trust proxy explícito, a identidade segue o XFF do proxy legítimo', async () => {
+    delete process.env.GEMINI_API_KEY;
+    const app = await startApp({ trustProxy: 1 });
+    try {
+      for (let i = 0; i < 20; i++) {
+        const res = await fetch(`${app.base}/api/quant/consult`, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'x-forwarded-for': '10.1.1.1',
+          },
+          body: '{}',
+        });
+        assert.equal(res.status, 503);
+      }
+      const sameIdentity = await fetch(`${app.base}/api/quant/consult`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-forwarded-for': '10.1.1.1' },
+        body: '{}',
+      });
+      assert.equal(sameIdentity.status, 429);
+      const otherIdentity = await fetch(`${app.base}/api/quant/consult`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-forwarded-for': '10.2.2.2' },
+        body: '{}',
+      });
+      assert.equal(otherIdentity.status, 503, 'outro cliente atrás do proxy tem cota própria');
+    } finally {
+      await app.close();
+      restoreEnv();
+    }
+  });
+
+  it('H1: TRUST_PROXY via variável de ambiente é honrado (configuração explícita)', async () => {
+    delete process.env.GEMINI_API_KEY;
+    process.env.TRUST_PROXY = '1';
+    try {
+      const app = await startApp();
+      try {
+        // XFFs diferentes com TRUST_PROXY=1: identidades diferentes → nenhum
+        // 429. Se a env fosse ignorada (identidade = socket), a 21ª daria 429.
+        for (let i = 0; i < 21; i++) {
+          const res = await fetch(`${app.base}/api/quant/consult`, {
+            method: 'POST',
+            headers: {
+              'content-type': 'application/json',
+              'x-forwarded-for': `172.16.0.${i + 1}`,
+            },
+            body: '{}',
+          });
+          assert.equal(res.status, 503, `requisição ${i + 1}: env TRUST_PROXY deve ser honrada`);
+        }
+      } finally {
+        await app.close();
+      }
+    } finally {
+      delete process.env.TRUST_PROXY;
+      restoreEnv();
+    }
+  });
+
+  it('M1: teto de consultas concorrentes → 503 seguro e slot liberado ao final', async () => {
+    process.env.GEMINI_API_KEY = TEST_API_KEY;
+    const app = await startApp({
+      ...fakeAiClient(['x'], {}, { hangAtEnd: true }),
+      maxConcurrentConsults: 1,
+      consultTimeoutMs: 10_000,
+    });
+    try {
+      const controller1 = new AbortController();
+      const first = await fetch(`${app.base}/api/quant/consult`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: validConsultBody(),
+        signal: controller1.signal,
+      });
+      assert.equal(first.status, 200); // stream aberto, slot ocupado
+
+      const second = await fetch(`${app.base}/api/quant/consult`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: validConsultBody(),
+      });
+      assert.equal(second.status, 503);
+      const body = (await second.json()) as { error: string };
+      assert.match(body.error, /análises em andamento/);
+      assert.ok(!('stack' in body));
+
+      controller1.abort();
+      await new Promise((r) => setTimeout(r, 250)); // finally libera o slot
+
+      const controller2 = new AbortController();
+      const third = await fetch(`${app.base}/api/quant/consult`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: validConsultBody(),
+        signal: controller2.signal,
+      });
+      assert.equal(third.status, 200, 'slot deveria estar liberado após o abort');
+      controller2.abort();
+    } finally {
+      await app.close();
+      restoreEnv();
+    }
+  });
+});
