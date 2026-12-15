@@ -36,6 +36,8 @@
 | **B-10** | **Consolidar/verificar os 2 MCs + 3 caminhos de portfólio** — matriz de semânticas (seeds, amostragem, payout, breach) e convergência documentada | A2, A4 | `MonteCarloModule`→quantEngine; `PortfolioQuantModule`→3 engines | engines de MC/portfólio | tabela de equivalência + teste de convergência para cenário comum; eliminar divergências ou justificá-las |
 | **B-11** | **Migração de persistência (localStorage versionada)** — cobrir campos novos (positionLimits/notes já em código; estados futuros) sem quebra silenciosa | A7 | `STORAGE_KEYS` + `CURRENT_CATALOG_VERSION` em `App.tsx` | `App.tsx`/storage | teste de migração vN→vN+1; política documentada |
 | **B-12** | **Decomposição gradual do god-module `quantEngine.ts`** (2.437 LOC, 21 exports) — **somente após B-01/B-02/B-06**, em commits pequenos e test-gated | A1 | `grep '^export'` | `quantEngine.ts` | semântica idêntica (130+ testes verdes antes/depois); extrair MC/sizing/trajetórias em módulos internos |
+| **B-23** | **Unificar soft-breach do lifecycle com `evaluateDailyBreach`** — mesma semântica escrita 2× (drift futuro) | B-10 (matriz, D2) | `docs/audit/simulation-semantics-matrix.md` D2; teste de convergência soft verde | `contractualLifecycleEngine.ts` | teste de convergência B-10 continua 4/4; mensagens de breach alinhadas; sem mudança de cálculo |
+| **B-24** | **Renderizar `modelingNotes` na UI** (Phase 9/11 e demais engines) — a justificativa das simplificações hoje é invisível ao usuário | B-10 (matriz, D1) | grep `modelingNotes` em `src/components/*.tsx` = 0 ocorrências | `PortfolioQuantModule` (+ displayModel) | notas sempre visíveis junto ao resultado (mesmo padrão do B-09) |
 
 ## P3 — UX / reportagem
 
@@ -44,7 +46,7 @@
 | **B-13** | Aviso de **hedge perfeito** (espelho −mesa×F, sem slippage/basis risk) no módulo Arbitragem | Q-06 | `ArbitrageModule` | aviso visível + nota nas modelingNotes |
 | **B-14** | **Runs censurados no MC**: excluir de médias/percentis ou destacar `incompleteCount` no display | Q-08 | `quantEngine` MC + `MonteCarloModule` | política definida (excluir+contar, recomendado) e testada |
 | **B-15** | Expor **defaults do MC** (fundedWinRate 92%, eval 58%, RR 0.75) como estilizados na UI | Q-10 | `MonteCarloModule` | defaults rotulados; nota "parâmetro estilizado" |
-| **B-16** | Banner âmbar para **fallback de target** (preset ausente → input do usuário) | Q-11 | warnings UI | mesmo padrão de `unverifiedWarnings` |
+| **B-16** | Banner âmbar para **fallback de target** (preset ausente → input do usuário) | Q-11 | warnings UI | mesmo padrão de `unverifiedWarnings` — **feito via B-04** (warning em `validateFirmContract`, renderizado nos 4 módulos) |
 | **B-17** | Helper UX **"encerrar fluxos de caixa ao breach"** no path-dependent portfolio (armadilha documentada) | Q-12 | `PortfolioQuantModule` | toggle/ajuda; modelingNote reforçada |
 
 ## P4 — Futuras (exigem justificativa própria antes de virar trabalho)

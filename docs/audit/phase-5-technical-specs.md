@@ -422,6 +422,23 @@
 - **Riscos de regressão:** nenhum (só leitura + teste novo). Itens "corrigir"
   descobertos entram no backlog (não implementar aqui).
 
+### B-10 — Implementado (Phase 6)
+
+- **Documento**: `docs/audit/simulation-semantics-matrix.md` — matriz dos 4
+  caminhos (fonte de aleatoriedade, seed, amostragem de dia, breach
+  drawdown/daily-loss, ciclo, horizonte/censura, hedge mirror, payout
+  opportunity, fonte do piso) com **9 divergências vereditadas**
+  (D1–D9: 7 intencionais com justificativa, D2 → corrigir, D9 convergido).
+- **Itens "corrigir" → backlog**: **B-23** (unificar soft-breach no lifecycle)
+  e **B-24** (renderizar `modelingNotes` — descoberto ao justificar D1: grep
+  em componentes = 0 ocorrências). B-16 anotado como **feito via B-04**.
+- **Teste**: `tests/simulationConvergence.test.ts` (4/4) — piso/breach/saldo
+  idênticos daily↔Phase 10 (`[48500,48800,48800,49000,49000]`), soft 3x/30d
+  com exaustão no mesmo dia, wrapper Phase 11 == replay Phase 10, invariantes
+  (piso monotone sob vitórias; piso ≥ inicial−risco sob perdas).
+  Complementado pela paridade de pico do B-08.
+- Nenhuma mudança de API/cálculo. **162/162** (158 + 4 novos), tsc/build/audits 0.
+
 ## B-11 (P2) — Migração de persistência testável
 
 - **Problema:** a migração do catálogo está embutida em `App.tsx` (L48–97) sem teste;
