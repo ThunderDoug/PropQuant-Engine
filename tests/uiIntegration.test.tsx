@@ -71,6 +71,11 @@ test('integração: MonteCarloModule renderiza config + nova entrada de excursã
   assert.ok(html.includes('Win Rate'), 'label Win Rate ausente');
   assert.ok(html.includes('mc-adverse-offset'), 'input de excursão adversa ausente');
   assert.ok(html.includes('Risco/Retorno'), 'label R:R ausente');
+  // B-15 (Q-10): defaults expostos nos labels + nota de parâmetro estilizado.
+  assert.ok(html.includes('padrão 58'), 'default do win rate exposto');
+  assert.ok(html.includes('padrão 0,75'), 'default do R:R exposto');
+  assert.ok(html.includes('Parâmetros estilizados'), 'nota de estilização ausente');
+  assert.ok(html.includes('92%'), 'win rate funded default exposto');
 });
 
 test('integração: ArbitrageModule renderiza cenários com valores do engine', () => {

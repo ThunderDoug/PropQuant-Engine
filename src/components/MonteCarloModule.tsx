@@ -448,13 +448,23 @@ export function MonteCarloModule({
                 })}
               </div>
 
+              <p className="mb-2 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+                <span className="font-semibold text-slate-600 dark:text-slate-300">
+                  Parâmetros estilizados:
+                </span>{' '}
+                Win Rate 58% (eval), 92% (funded, quando o Funded 10:1 está desligado) e
+                Risco/Retorno 0,75 são padrões heurísticos de conveniência — não
+                verificados em dados do firmante. Ajuste-os à sua estratégia antes de
+                confiar nos resultados (Q-10).
+              </p>
+
               <div className="grid grid-cols-3 gap-2.5">
                 <div>
                   <label
                     htmlFor="mc-win-rate"
                     className="block text-[11px] text-slate-500 dark:text-slate-400"
                   >
-                    Win Rate (%)
+                    Win Rate (% · padrão 58)
                   </label>
                   <input
                     id="mc-win-rate"
@@ -472,7 +482,7 @@ export function MonteCarloModule({
                     htmlFor="mc-rr"
                     className="block text-[11px] text-slate-500 dark:text-slate-400"
                   >
-                    Risco/Retorno
+                    Risco/Retorno (padrão 0,75)
                   </label>
                   <input
                     id="mc-rr"
