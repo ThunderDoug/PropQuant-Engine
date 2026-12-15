@@ -3,6 +3,7 @@ import express from 'express';
 import type { NextFunction, Request, Response } from 'express';
 import { existsSync } from 'fs';
 import path from 'path';
+import { pathToFileURL } from 'node:url';
 import { GoogleGenAI, ThinkingLevel } from '@google/genai';
 import {
   isAllowedOrigin,
@@ -19,8 +20,6 @@ const PORT = isDev
   ? envPort
   : 3000;
 
-const CONSULT_TIMEOUT_MS = 45_000;
-const consultRateLimiter = new SlidingWindowRateLimiter(20, 60_000);
 
 const SYSTEM_INSTRUCTION = `Você é o "Prop Firm Quant & Hedging Engine", um assistente computacional e consultor sênior de engenharia de risco financeiro especializado em:
 1. Modelagem matemática de avaliações em mesas proprietárias (Forex, CFDs e Futuros).
@@ -91,209 +90,253 @@ function getClientIp(req: Request): string {
   return req.ip || req.socket.remoteAddress || 'unknown';
 }
 
-const app = express();
-app.disable('x-powered-by');
-app.set('trust proxy', 1);
+/** Fronteira mínima do cliente IA usada pela rota de consult (mockável em testes). */
+export interface ConsultAiStreamChunk {
+  text?: string;
+}
 
-// Security headers (iframe-compatible for AI Studio preview)
-app.use((_req: Request, res: Response, next: NextFunction) => {
-  res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
-  res.setHeader('X-DNS-Prefetch-Control', 'off');
-  next();
-});
-
-// Origin / CORS validation for API routes
-app.use('/api', (req: Request, res: Response, next: NextFunction) => {
-  const origin = typeof req.headers.origin === 'string' ? req.headers.origin : undefined;
-  const host = typeof req.headers.host === 'string' ? req.headers.host : undefined;
-  if (!isAllowedOrigin(origin, host, process.env.APP_URL)) {
-    logServerEvent('warn', 'api_origin_rejected', { origin, path: req.path });
-    res.status(403).json({ error: 'Origem da requisição não autorizada.' });
-    return;
-  }
-  if (origin) {
-    res.setHeader('Access-Control-Allow-Origin', origin);
-    res.setHeader('Vary', 'Origin');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
-  }
-  if (req.method === 'OPTIONS') {
-    res.status(204).end();
-    return;
-  }
-  next();
-});
-
-app.use(express.json({ limit: '128kb' }));
-
-// Handle malformed JSON payloads safely without leaking stack traces
-app.use((err: unknown, _req: Request, res: Response, next: NextFunction) => {
-  if (err && typeof err === 'object' && 'type' in err && (err as { type?: string }).type === 'entity.parse.failed') {
-    res.status(400).json({ error: 'JSON malformado no corpo da requisição.' });
-    return;
-  }
-  if (err && typeof err === 'object' && 'type' in err && (err as { type?: string }).type === 'entity.too.large') {
-    res.status(413).json({ error: 'Tamanho da requisição excedeu o limite permitido (128 KB).' });
-    return;
-  }
-  next(err);
-});
-
-app.get('/api/health', (_req: Request, res: Response) => {
-  res.json({
-    ok: true,
-    service: 'propquant-engine',
-    geminiConfigured: Boolean(process.env.GEMINI_API_KEY),
-  });
-});
-
-app.post('/api/quant/consult', async (req: Request, res: Response) => {
-  const startedAt = Date.now();
-  const clientIp = getClientIp(req);
-  const rateDecision = consultRateLimiter.check(clientIp);
-  res.setHeader('X-RateLimit-Remaining', String(rateDecision.remaining));
-
-  if (!rateDecision.allowed) {
-    res.setHeader('Retry-After', String(rateDecision.retryAfterSeconds));
-    logServerEvent('warn', 'consult_rate_limited', { clientIp });
-    res.status(429).json({
-      error: `Limite de consultas atingido. Aguarde ${rateDecision.retryAfterSeconds}s antes de tentar novamente.`,
-    });
-    return;
-  }
-
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) {
-    res.status(503).json({
-      error: 'Consultor IA indisponível no momento: GEMINI_API_KEY não configurada no servidor.',
-    });
-    return;
-  }
-
-  const validation = validateConsultPayload(req.body);
-  if (!validation.ok || !validation.messages) {
-    res.status(400).json({ error: validation.error || 'Requisição inválida.' });
-    return;
-  }
-
-  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
-  res.setHeader('Cache-Control', 'no-cache, no-transform');
-  res.setHeader('Connection', 'keep-alive');
-
-  const abortController = new AbortController();
-  let clientDisconnected = false;
-
-  const timeoutHandle = setTimeout(() => {
-    abortController.abort();
-  }, CONSULT_TIMEOUT_MS);
-
-  res.on('close', () => {
-    if (!res.writableEnded) {
-      clientDisconnected = true;
-      abortController.abort();
-    }
-  });
-
-  const sendEvent = (event: string, payload: unknown) => {
-    if (clientDisconnected || res.writableEnded) return;
-    res.write(`event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`);
-  };
-
-  try {
-    const ai = new GoogleGenAI({
-      apiKey,
-      httpOptions: {
-        headers: {
-          'User-Agent': 'aistudio-build',
-        },
-      },
-    });
-
-    const contextBlock = validation.workspaceContext
-      ? `\n\n[SNAPSHOT ATUAL DO WORKSPACE DO TRADER]\n${JSON.stringify(validation.workspaceContext, null, 2)}`
-      : '';
-
-    const intentHeader =
-      validation.intent && validation.intent !== 'CUSTOM'
-        ? `[INTENÇÃO PROTOCOLO: ${validation.intent}]\n`
-        : '';
-
-    const contents = validation.messages.map((msg, idx) => {
-      const isLastUser = idx === validation.messages!.length - 1 && msg.role === 'user';
-      return {
-        role: msg.role === 'assistant' ? 'model' : 'user',
-        parts: [
-          {
-            text: isLastUser ? `${intentHeader}${msg.content}${contextBlock}` : msg.content,
-          },
-        ],
-      };
-    });
-
-    const stream = await ai.models.generateContentStream({
-      model: 'gemini-4-hydrogen',
-      contents,
+export interface ConsultAiClient {
+  models: {
+    generateContentStream(options: {
+      model: string;
+      contents: unknown;
       config: {
-        systemInstruction: SYSTEM_INSTRUCTION,
-        abortSignal: abortController.signal,
-        thinkingConfig: {
-          thinkingLevel: ThinkingLevel.MEDIUM,
-        },
+        systemInstruction: string;
+        abortSignal: AbortSignal;
+        thinkingConfig: { thinkingLevel: unknown };
+      };
+    }): Promise<AsyncIterable<ConsultAiStreamChunk>> | AsyncIterable<ConsultAiStreamChunk>;
+  };
+}
+
+export interface CreateAppOptions {
+  /** Fronteira de mock do Gemini — testes injetam cliente falso (zero rede). */
+  createAiClient?: (apiKey: string) => ConsultAiClient;
+  /** Timeout do stream de consult em ms (default 45s). */
+  consultTimeoutMs?: number;
+}
+
+function defaultCreateAiClient(apiKey: string): ConsultAiClient {
+  const ai = new GoogleGenAI({
+    apiKey,
+    httpOptions: {
+      headers: {
+        'User-Agent': 'aistudio-build',
       },
+    },
+  });
+  return ai as unknown as ConsultAiClient;
+}
+
+/**
+ * Constrói a aplicação Express completa (rotas + middleware) sem escutar
+ * porta — usado por `startServer()` em produção e pelos testes de
+ * integração HTTP. Cada instância recebe seu próprio rate limiter.
+ */
+export function createApp(options: CreateAppOptions = {}): express.Express {
+  const consultTimeoutMs = options.consultTimeoutMs ?? 45_000;
+  const consultRateLimiter = new SlidingWindowRateLimiter(20, 60_000);
+  const createAiClient = options.createAiClient ?? defaultCreateAiClient;
+  const app = express();
+  app.disable('x-powered-by');
+  app.set('trust proxy', 1);
+
+  // Security headers (iframe-compatible for AI Studio preview)
+  app.use((_req: Request, res: Response, next: NextFunction) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    res.setHeader('X-DNS-Prefetch-Control', 'off');
+    next();
+  });
+
+  // Origin / CORS validation for API routes
+  app.use('/api', (req: Request, res: Response, next: NextFunction) => {
+    const origin = typeof req.headers.origin === 'string' ? req.headers.origin : undefined;
+    const host = typeof req.headers.host === 'string' ? req.headers.host : undefined;
+    if (!isAllowedOrigin(origin, host, process.env.APP_URL)) {
+      logServerEvent('warn', 'api_origin_rejected', { origin, path: req.path });
+      res.status(403).json({ error: 'Origem da requisição não autorizada.' });
+      return;
+    }
+    if (origin) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    }
+    if (req.method === 'OPTIONS') {
+      res.status(204).end();
+      return;
+    }
+    next();
+  });
+
+  app.use(express.json({ limit: '128kb' }));
+
+  // Handle malformed JSON payloads safely without leaking stack traces
+  app.use((err: unknown, _req: Request, res: Response, next: NextFunction) => {
+    if (err && typeof err === 'object' && 'type' in err && (err as { type?: string }).type === 'entity.parse.failed') {
+      res.status(400).json({ error: 'JSON malformado no corpo da requisição.' });
+      return;
+    }
+    if (err && typeof err === 'object' && 'type' in err && (err as { type?: string }).type === 'entity.too.large') {
+      res.status(413).json({ error: 'Tamanho da requisição excedeu o limite permitido (128 KB).' });
+      return;
+    }
+    next(err);
+  });
+
+  app.get('/api/health', (_req: Request, res: Response) => {
+    res.json({
+      ok: true,
+      service: 'propquant-engine',
+      geminiConfigured: Boolean(process.env.GEMINI_API_KEY),
     });
+  });
 
-    for await (const chunk of stream) {
-      if (clientDisconnected || abortController.signal.aborted) break;
-      if (chunk.text) {
-        sendEvent('chunk', { text: chunk.text });
-      }
-    }
+  app.post('/api/quant/consult', async (req: Request, res: Response) => {
+    const startedAt = Date.now();
+    const clientIp = getClientIp(req);
+    const rateDecision = consultRateLimiter.check(clientIp);
+    res.setHeader('X-RateLimit-Remaining', String(rateDecision.remaining));
 
-    if (!clientDisconnected && !abortController.signal.aborted) {
-      sendEvent('done', { ok: true });
-      logServerEvent('info', 'consult_completed', {
-        durationMs: Date.now() - startedAt,
-        intent: validation.intent,
-      });
-    }
-    if (!res.writableEnded) {
-      res.end();
-    }
-  } catch (err: unknown) {
-    if (clientDisconnected) {
-      logServerEvent('info', 'consult_client_aborted', {
-        durationMs: Date.now() - startedAt,
+    if (!rateDecision.allowed) {
+      res.setHeader('Retry-After', String(rateDecision.retryAfterSeconds));
+      logServerEvent('warn', 'consult_rate_limited', { clientIp });
+      res.status(429).json({
+        error: `Limite de consultas atingido. Aguarde ${rateDecision.retryAfterSeconds}s antes de tentar novamente.`,
       });
       return;
     }
 
-    const mapped = mapSafeServerError(err);
-    logServerEvent('error', 'consult_failed', {
-      code: mapped.code,
-      status: mapped.status,
-      durationMs: Date.now() - startedAt,
-    });
-    sendEvent('error', { error: mapped.publicMessage, code: mapped.code });
-    if (!res.writableEnded) {
-      res.end();
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey) {
+      res.status(503).json({
+        error: 'Consultor IA indisponível no momento: GEMINI_API_KEY não configurada no servidor.',
+      });
+      return;
     }
-  } finally {
-    clearTimeout(timeoutHandle);
-  }
-});
 
-// Fallback unexpected API error handler (never expose internal exception details)
-app.use('/api', (err: unknown, _req: Request, res: Response, _next: NextFunction) => {
-  const mapped = mapSafeServerError(err);
-  logServerEvent('error', 'api_unhandled_error', { code: mapped.code });
-  if (!res.headersSent) {
-    res.status(mapped.status).json({ error: mapped.publicMessage });
-  }
-});
+    const validation = validateConsultPayload(req.body);
+    if (!validation.ok || !validation.messages) {
+      res.status(400).json({ error: validation.error || 'Requisição inválida.' });
+      return;
+    }
+
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+
+    const abortController = new AbortController();
+    let clientDisconnected = false;
+
+    const timeoutHandle = setTimeout(() => {
+      abortController.abort();
+    }, consultTimeoutMs);
+
+    res.on('close', () => {
+      if (!res.writableEnded) {
+        clientDisconnected = true;
+        abortController.abort();
+      }
+    });
+
+    const sendEvent = (event: string, payload: unknown) => {
+      if (clientDisconnected || res.writableEnded) return;
+      res.write(`event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`);
+    };
+
+    try {
+      const ai = createAiClient(apiKey);
+
+      const contextBlock = validation.workspaceContext
+        ? `\n\n[SNAPSHOT ATUAL DO WORKSPACE DO TRADER]\n${JSON.stringify(validation.workspaceContext, null, 2)}`
+        : '';
+
+      const intentHeader =
+        validation.intent && validation.intent !== 'CUSTOM'
+          ? `[INTENÇÃO PROTOCOLO: ${validation.intent}]\n`
+          : '';
+
+      const contents = validation.messages.map((msg, idx) => {
+        const isLastUser = idx === validation.messages!.length - 1 && msg.role === 'user';
+        return {
+          role: msg.role === 'assistant' ? 'model' : 'user',
+          parts: [
+            {
+              text: isLastUser ? `${intentHeader}${msg.content}${contextBlock}` : msg.content,
+            },
+          ],
+        };
+      });
+
+      const stream = await ai.models.generateContentStream({
+        model: 'gemini-4-hydrogen',
+        contents,
+        config: {
+          systemInstruction: SYSTEM_INSTRUCTION,
+          abortSignal: abortController.signal,
+          thinkingConfig: {
+            thinkingLevel: ThinkingLevel.MEDIUM,
+          },
+        },
+      });
+
+      for await (const chunk of stream) {
+        if (clientDisconnected || abortController.signal.aborted) break;
+        if (chunk.text) {
+          sendEvent('chunk', { text: chunk.text });
+        }
+      }
+
+      if (!clientDisconnected && !abortController.signal.aborted) {
+        sendEvent('done', { ok: true });
+        logServerEvent('info', 'consult_completed', {
+          durationMs: Date.now() - startedAt,
+          intent: validation.intent,
+        });
+      }
+      if (!res.writableEnded) {
+        res.end();
+      }
+    } catch (err: unknown) {
+      if (clientDisconnected) {
+        logServerEvent('info', 'consult_client_aborted', {
+          durationMs: Date.now() - startedAt,
+        });
+        return;
+      }
+
+      const mapped = mapSafeServerError(err);
+      logServerEvent('error', 'consult_failed', {
+        code: mapped.code,
+        status: mapped.status,
+        durationMs: Date.now() - startedAt,
+      });
+      sendEvent('error', { error: mapped.publicMessage, code: mapped.code });
+      if (!res.writableEnded) {
+        res.end();
+      }
+    } finally {
+      clearTimeout(timeoutHandle);
+    }
+  });
+
+  // Fallback unexpected API error handler (never expose internal exception details)
+  app.use('/api', (err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    const mapped = mapSafeServerError(err);
+    logServerEvent('error', 'api_unhandled_error', { code: mapped.code });
+    if (!res.headersSent) {
+      res.status(mapped.status).json({ error: mapped.publicMessage });
+    }
+  });
+
+  return app;
+}
 
 async function startServer() {
+  const app = createApp();
   if (isDev) {
     const viteReady = import('vite').then(({ createServer }) =>
       createServer({
@@ -341,4 +384,11 @@ async function startServer() {
   });
 }
 
-startServer();
+// Só escuta quando executado diretamente (`tsx server.ts` / `node server.ts`);
+// importar o módulo (testes) não inicia o servidor.
+const isDirectRun =
+  process.argv[1] !== undefined &&
+  import.meta.url === pathToFileURL(process.argv[1]).href;
+if (isDirectRun) {
+  startServer();
+}
