@@ -76,7 +76,7 @@ export interface ParameterProvenance {
 }
 
 /** Versão do registro — cenários salvos guardam a versão da época. */
-export const PROVENANCE_REGISTRY_VERSION = 'r3-2026-12-10';
+export const PROVENANCE_REGISTRY_VERSION = 'r4-2026-12-10';
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -236,7 +236,8 @@ export const SCENARIO_INPUTS: readonly ParameterProvenance[] = [
     source: 'src/components/MonteCarloModule.tsx (useState 58) — default do Ciclo B, sem dataset',
     observedDate: '2026-12-10',
     limitations:
-      'Ilustrativo: não é amostra de traders reais; motor aplica clamp 5–95%; sensibilidade medida em docs/audit/r3-scenario-provenance-and-calibration.md',
+      'Ilustrativo: não é amostra de traders reais; motor aplica clamp 5–95%; sensibilidade em docs/audit/r3-scenario-provenance-and-calibration.md. ' +
+      'R4: nenhuma fonte publica win rate DIÁRIO de avaliação — manter ilustrativo (dataset necessário: trades diários de avaliação por firmante)',
     notes: 'Selecionado pelo usuário na UI (user input quando alterado).',
   },
   {
@@ -247,7 +248,9 @@ export const SCENARIO_INPUTS: readonly ParameterProvenance[] = [
     origin: 'illustrative_default',
     source: 'src/components/MonteCarloModule.tsx (useState 0.75)',
     observedDate: '2026-12-10',
-    limitations: 'Ilustrativo; interage com o sizing (TP/SL diários) — não calibrado',
+    limitations:
+      'Ilustrativo; interage com o sizing (TP/SL diários) — não calibrado. ' +
+      'R4: FundedNext Fev/2026 reporta R:R mediano 1,49 por trade entre recipients de payout (semântica ≠ TP/SL diário do sizing); inerte no modo de sizing padrão (R3 §7.2)',
   },
   {
     id: 'trading.dailyModel',
@@ -293,7 +296,9 @@ export const SCENARIO_INPUTS: readonly ParameterProvenance[] = [
     source: 'src/utils/quant/monteCarlo.ts (brokerDailyPnl sem custos)',
     observedDate: '2026-12-10',
     limitations:
-      'Assume execução perfeita — otimista; qualquer custo real reduz o resultado consolidado',
+      'Assume execução perfeita — otimista; qualquer custo real reduz o resultado consolidado. ' +
+      'R4: opção executionCostPerDayUsd (default 0 = idealizado) com bandas EXPLÍCITAS 2/15/30 USD/dia derivadas de faixas publicadas de custos de futuros 2026 ' +
+      '(MNQ RT $0,60–1,10 + 1 tick/lado; NQ RT $3,30–5,30 + 1 tick/lado) — cenários rotulados, NUNCA medições do nosso hedge; ver docs/audit/r4-evidence-based-calibration-and-robustness.md',
   },
   {
     id: 'hedge.hedgeDuringFundedDefault',
@@ -317,7 +322,9 @@ export const SCENARIO_INPUTS: readonly ParameterProvenance[] = [
     source: 'src/utils/quant/monteCarlo.ts (fundedWinRatePct ?? 92, clamp 50–99)',
     observedDate: '2026-12-10',
     limitations:
-      'Global e ilustrativo (não é por firmante); separado do win rate do usuário (só avaliação). Dataset necessário: resultado de contas funded reais por plano',
+      'Global e ilustrativo (não é por firmante); separado do win rate do usuário (só avaliação). ' +
+      'R4 (bounding, NÃO calibra): FundedNext Fev/2026 — win rate por trade mediano 50% CFD / 63% futuros entre recipients, 82,1% com ≥1 semana perdedora; Topstep 2025 — 33,3% dos funded recebem payout; FPFX (300k contas) — 45% dos funded pagam. ' +
+      'Nenhuma fonte publica win rate DIÁRIO de funded → 92% preservado como ilustrativo. Dataset necessário: resultado diário de contas funded reais por firmante/plano. Bounding em docs/audit/r4-evidence-based-calibration-and-robustness.md',
   },
   {
     id: 'sim.horizonDays',
@@ -379,7 +386,8 @@ export const SCENARIO_INPUTS: readonly ParameterProvenance[] = [
     source: 'src/components/PortfolioQuantModule.tsx (defaults da Fase 8)',
     observedDate: '2026-12-10',
     limitations:
-      'Ilustrativas (Ciclo H: autoria do usuário, sem proveniência) — nunca usar como taxas empíricas',
+      'Ilustrativas (Ciclo H: autoria do usuário, sem proveniência) — nunca usar como taxas empíricas. ' +
+      'R4: literatura mostra correlação entre estratégias temporalmente variável (≈1–25% entre estratégias distintas) e dependência em cauda em crises — matriz constante é simplificação hipotética rótulada',
   },
   {
     id: 'sim.accountResetBehavior',
@@ -409,7 +417,7 @@ export function collectContractEvidence(firm: PropFirmPreset): ParameterProvenan
   const out: ParameterProvenance[] = [];
   const source = firm.sourceUrls?.[0];
 
-  const isContractualValue = (n: unknown): n is { value: unknown; status: VerificationStatus; effectiveDate: string; lastVerifiedDate?: string; missingReason?: string } =>
+  const isContractualValue = (n: unknown): n is { value: unknown; status: VerificationStatus; effectiveDate: string; lastVerifiedDate?: string; missingReason?: string; sourceUrl?: string } =>
     typeof n === 'object' &&
     n !== null &&
     'value' in n &&
@@ -429,7 +437,10 @@ export function collectContractEvidence(firm: PropFirmPreset): ParameterProvenan
         value: node.value === null ? 'null' : String(node.value),
         status: node.status,
         origin: 'preset_contract',
-        source,
+        // R4 · evidência por campo: URL do ContractualValue tem precedência
+        // sobre a fonte genérica do preset.
+        source: node.sourceUrl ?? source,
+        sourceUrl: node.sourceUrl,
         observedDate: node.lastVerifiedDate,
         effectiveDate: node.effectiveDate,
         firmId: firm.id,
@@ -458,11 +469,14 @@ export function collectContractEvidence(firm: PropFirmPreset): ParameterProvenan
     source,
     effectiveDate: firm.effectiveDate,
     firmId: firm.id,
-    limitations: firm.sourceUrls?.length
-      ? undefined
-      : 'Preset sem sourceUrls registradas — rastreabilidade da verificação incompleta',
+    limitations:
+      firm.sourceUrls?.length
+        ? undefined
+        : 'Preset sem sourceUrls registradas — rastreabilidade da verificação incompleta',
+    // R4: mesmo com fonte(s) registrada(s), status geral segue declarado —
+    // URL por preset NÃO cobre todos os campos (fail-closed exige a nota).
     notes: firm.sourceUrls?.length
-      ? undefined
+      ? 'Fonte(s) registrada(s) no preset; status geral unverified — URL por preset não cobre todos os campos (lacunas na matriz R4)'
       : 'Re-verificação manual pendente (workflow em docs/audit/r3-scenario-provenance-and-calibration.md)',
   });
 

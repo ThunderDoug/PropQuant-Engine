@@ -532,6 +532,7 @@ export default function App() {
               jornadasConcluidasNoHorizonte: monteCarloSummary.completedAtHorizonCount,
             },
             populacaoEstatistica: monteCarloSummary.statPopulation,
+            custoExecucaoDiarioUsd: monteCarloSummary.executionCostPerDayUsd,
             amostraEstatisticaN: monteCarloSummary.statSampleSize,
             runsCensurados: monteCarloSummary.incompleteCount,
             medianaP50_USD: Number(monteCarloSummary.medianNetUsd.toFixed(2)),

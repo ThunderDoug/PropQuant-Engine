@@ -56,6 +56,17 @@ export interface MonteCarloOptions extends RandomSimulationOptions {
    * não enxergam o campo (JSON byte-idêntico ao legado).
    */
   collectRunNets?: boolean;
+  /**
+   * R4 · custo de execução do hedge em USD por dia em que o espelho está
+   * ativo (fase avaliativa sempre; funded quando `hedgeDuringFunded`).
+   * Default 0 = cenário idealizado (bit-idêntico ao legado — goldens R1/R2
+   * preservados). Cenários explícitos (docs/audit/r4-*.md §custos):
+   * 2 ≈ MNQ (1 round-turn de taxas + 1 tick/lado de slippage),
+   * 15 ≈ NQ (1 round-turn + 1 tick/lado), 30 ≈ NQ intradiário (2 RT + slip).
+   * NUNCA é observação de mercado do hedge — é banda derivada de faixas
+   * publicadas de custos de futuros (CME/brokers, 2026), rotulada.
+   */
+  executionCostPerDayUsd?: number;
 }
 
 
@@ -341,6 +352,11 @@ export function runMonteCarloSimulation(
   const baseRisk = Math.max(25, options.baseRiskUsd ?? fallbackRisk);
   const hedgeDuringFunded = options.hedgeDuringFunded ?? true;
   const protectDoubleLoss = options.protectDoubleLoss ?? true;
+  // R4 · custo de execução (default 0 = idealizado; negativos/NaN → 0).
+  const executionCostPerDayUsd =
+    Number.isFinite(options.executionCostPerDayUsd) && (options.executionCostPerDayUsd ?? 0) > 0
+      ? roundCurrency(options.executionCostPerDayUsd as number)
+      : 0;
   const isFeeOnly = (arbitrageInputs.hedgeFactorMode ?? 'include_dd') === 'fee_only';
   const evalFee = isFiniteNonNegative(arbitrageInputs.evaluationFeeUsd)
     ? arbitrageInputs.evaluationFeeUsd
@@ -535,7 +551,14 @@ export function runMonteCarloSimulation(
       const brokerDailyPnl = isHedgeActiveToday
         ? roundCurrency(-mirroredMesaPnlForBroker * appliedHedgeFactor)
         : 0;
-      brokerCumulativePnl += brokerDailyPnl;
+      // R4 · custo de execução do espelho: só há custo quando o hedge existe
+      // (dia ativo e modo ≠ fee_only). Sai do líquido do hedge — reduz
+      // brokerCum, aumenta outlay máximo e a pendência coberta pelo F.
+      const hedgeExecutionCostUsd =
+        executionCostPerDayUsd > 0 && isHedgeActiveToday && !isFeeOnly
+          ? executionCostPerDayUsd
+          : 0;
+      brokerCumulativePnl += roundCurrency(brokerDailyPnl - hedgeExecutionCostUsd);
       maxBrokerOutlayUsd = Math.max(
         maxBrokerOutlayUsd,
         feesPaidCumulativeUsd - brokerCumulativePnl
@@ -762,6 +785,8 @@ export function runMonteCarloSimulation(
   return {
     numRuns,
     seedUsed,
+    /** R4 · custo diário do hedge aplicado nesta execução (0 = idealizado). */
+    executionCostPerDayUsd,
     /** R2 · nº de seeds independentes desta execução (análises multi-seed ficam em monteCarloAnalysis). */
     independentSeeds: 1,
     runSeedStrategy,

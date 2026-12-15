@@ -581,6 +581,11 @@ export interface MonteCarloSummary {
   numRuns: number;
   seedUsed: number;
   /**
+   * R4 · custo de execução do hedge aplicado por dia ativo (USD), ecoado do
+   * input. 0 = cenário idealizado (comportamento legado bit-idêntico).
+   */
+  executionCostPerDayUsd: number;
+  /**
    * R2 · nº de seeds independentes desta execução (1 por chamada; análises
    * com K seeds rodam em monteCarloAnalysis e reportam o K usado).
    */

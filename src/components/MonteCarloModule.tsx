@@ -63,6 +63,9 @@ export function MonteCarloModule({
   const [minDaysDivisor, setMinDaysDivisor] = useState<number>(Math.max(1, firm.minTradingDays));
   const [seedInput, setSeedInput] = useState<string>('202611');
   const [intradayAdverseOffsetUsd, setIntradayAdverseOffsetUsd] = useState<number>(0);
+  // R4 · cenários de custo de execução do hedge (0 = idealizado; bandas
+  // derivadas de faixas publicadas — NUNCA observação do nosso hedge).
+  const [executionCostPerDayUsd, setExecutionCostPerDayUsd] = useState<number>(0);
   const [runNonce, setRunNonce] = useState<number>(1);
   const [hoveredBinIndex, setHoveredBinIndex] = useState<number | null>(null);
 
@@ -101,6 +104,7 @@ export function MonteCarloModule({
       fundedStopMaxUsd: funded101Inputs.remainingDrawdownUsd,
       protectDoubleLoss,
       requireHedgeCoverageForPayout,
+      executionCostPerDayUsd,
     });
   }, [
     contractValidation,
@@ -124,6 +128,7 @@ export function MonteCarloModule({
     funded101Inputs.remainingDrawdownUsd,
     protectDoubleLoss,
     requireHedgeCoverageForPayout,
+    executionCostPerDayUsd,
   ]);
 
   useEffect(() => {
@@ -744,6 +749,30 @@ export function MonteCarloModule({
                     }`}
                   />
                 </button>
+              </div>
+
+              <div className="pt-2 border-t border-slate-200 dark:border-slate-800">
+                <label
+                  htmlFor="mc-exec-cost"
+                  className="block text-[11px] font-medium text-slate-700 dark:text-slate-200"
+                >
+                  Custo de Execução do Hedge (por dia ativo)
+                </label>
+                <select
+                  id="mc-exec-cost"
+                  value={executionCostPerDayUsd}
+                  onChange={(e) => setExecutionCostPerDayUsd(Number(e.target.value))}
+                  className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-700 dark:border-slate-700 dark:bg-[#0B0F17] dark:text-slate-200"
+                >
+                  <option value={0}>0 — Idealizado (sem custos, padrão)</option>
+                  <option value={2}>2 — Banda MNQ (1 RT taxas + 1 tick/lado)</option>
+                  <option value={15}>15 — Banda NQ (1 RT + 1 tick/lado)</option>
+                  <option value={30}>30 — Stress NQ (2 RT + slippage)</option>
+                </select>
+                <span className="mt-1 block text-[10px] text-slate-500 dark:text-slate-400">
+                  Bandas explícitas derivadas de faixas publicadas de custos de futuros
+                  (2026) — cenários, não medições do nosso hedge.
+                </span>
               </div>
 
               <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">

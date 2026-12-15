@@ -52,6 +52,7 @@ const perFirm: Array<{
   counts: Record<string, number>;
   verifiedWithoutSource: number;
   historical: number;
+  fieldLevelUrls: number;
   evidence: ReturnType<typeof summarizeEvidence>;
 }> = [];
 
@@ -61,10 +62,12 @@ for (const firm of DEFAULT_PROP_FIRMS_2026) {
   const counts: Record<string, number> = {};
   let verifiedWithoutSource = 0;
   let historical = 0;
+  let fieldLevelUrls = 0;
   for (const it of items) {
     counts[it.status] = (counts[it.status] ?? 0) + 1;
     if (it.status === 'verified' && !it.source) verifiedWithoutSource += 1;
     if (it.status === 'historical') historical += 1;
+    if (it.sourceUrl) fieldLevelUrls += 1;
   }
   perFirm.push({
     firmId: firm.id,
@@ -74,6 +77,7 @@ for (const firm of DEFAULT_PROP_FIRMS_2026) {
     counts,
     verifiedWithoutSource,
     historical,
+    fieldLevelUrls,
     evidence: summarizeEvidence(items),
   });
 }
@@ -90,19 +94,20 @@ for (const f of perFirm) {
 }
 const withoutSource = perFirm.filter((f) => !f.hasSource);
 const verifiedNoSourceFields = perFirm.reduce((a, f) => a + f.verifiedWithoutSource, 0);
+const fieldLevelUrlTotal = perFirm.reduce((a, f) => a + f.fieldLevelUrls, 0);
 
 if (emitMatrix) {
   // Cabeçalho da matriz (seção de cobertura por firmante — regenerável).
   console.log(`<!-- gerado por scripts/audit-provenance.ts --matrix · registro ${PROVENANCE_REGISTRY_VERSION} -->`);
   console.log('');
-  console.log('| Firmante (preset) | Status geral | Fonte (sourceUrls) | Campos por status | Verified s/ fonte |');
-  console.log('|---|---|---|---|---|');
+  console.log('| Firmante (preset) | Status geral | Fonte (sourceUrls) | Campos por status | Verified s/ fonte | URLs por campo |');
+  console.log('|---|---|---|---|---|---|');
   for (const f of perFirm) {
     const c = Object.entries(f.counts)
       .map(([k, v]) => `${k}:${v}`)
       .join(' ');
     console.log(
-      `| ${f.firmId} | ${f.overall} | ${f.hasSource ? 'sim' : 'NÃO'} | ${c} | ${f.verifiedWithoutSource || '—'} |`
+      `| ${f.firmId} | ${f.overall} | ${f.hasSource ? 'sim' : 'NÃO'} | ${c} | ${f.verifiedWithoutSource || '—'} | ${f.fieldLevelUrls || '—'} |`
     );
   }
 } else {
@@ -112,6 +117,7 @@ if (emitMatrix) {
   console.log(`  campos contratuais: ${Object.values(totals).reduce((a, b) => a + b, 0)} (${Object.entries(totals).map(([k, v]) => `${k}=${v}`).join(', ')})`);
   console.log(`  presets SEM sourceUrls (lacuna de rastreabilidade): ${withoutSource.length}/${perFirm.length}`);
   console.log(`  campos verified SEM fonte por campo: ${verifiedNoSourceFields} (lacunas de rastreabilidade listadas no modo --matrix)`);
+  console.log(`  campos com sourceUrl POR CAMPO (evidência nível-campo): ${fieldLevelUrlTotal}`);
   const historical = perFirm.reduce((a, f) => a + f.historical, 0);
   console.log(`  campos históricos em presets vigentes: ${historical} (devem ser listados à parte, nunca misturados)`);
   if (withoutSource.length > 0) {
