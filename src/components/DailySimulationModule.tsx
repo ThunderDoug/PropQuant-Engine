@@ -56,7 +56,7 @@ interface DailySimulationModuleProps {
   customPointValueUsd: number;
   onChangeInstrument: (id: InstrumentId, customVal?: number) => void;
   onAddEntry: (entry: DailyTradeEntry) => void;
-  onUpdateEntry: (id: string, mesaPnlUsd: number, intradayPeakOffsetUsd: number) => void;
+  onUpdateEntry: (id: string, mesaPnlUsd: number, intradayPeakOffsetUsd: number, intradayAdverseOffsetUsd: number) => void;
   onRemoveEntry: (id: string) => void;
   onRunRandomSimulation: (options: RandomSimulationOptions) => void;
   onLoadApprovalPreset: () => void;
@@ -97,6 +97,7 @@ export function DailySimulationModule({
 }: DailySimulationModuleProps) {
   const [newPnl, setNewPnl] = useState<number>(Math.round(desiredRiskUsd * 2));
   const [newPeakOffset, setNewPeakOffset] = useState<number>(0);
+  const [newAdverseOffset, setNewAdverseOffset] = useState<number>(0);
   const [newNote, setNewNote] = useState<string>('');
   const [sizingMode, setSizingMode] = useState<RandomSizingMode>('dd_max_meta_dias');
   const [winRatePct, setWinRatePct] = useState<number>(58);
@@ -176,9 +177,11 @@ export function DailySimulationModule({
       id: `day-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       mesaPnlUsd: newPnl,
       intradayPeakOffsetUsd: Math.max(0, newPeakOffset),
+      intradayAdverseOffsetUsd: Math.max(0, newAdverseOffset),
       note: newNote.trim() || undefined,
     });
     setNewNote('');
+    setNewAdverseOffset(0);
   };
 
   const handleCopy = async (val: string, key: 'lm' | 'lc') => {
@@ -616,6 +619,29 @@ export function DailySimulationModule({
                   </div>
                 </div>
               )}
+
+              <div>
+                <label
+                  htmlFor="daily-adverse-input"
+                  className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+                >
+                  Excursão Adversa Intradiária (−USD, magnitude ≥ 0)
+                </label>
+                <div className="relative mt-1.5">
+                  <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 font-mono text-xs text-slate-400">
+                    −$
+                  </span>
+                  <input
+                    id="daily-adverse-input"
+                    type="number"
+                    min={0}
+                    step="50"
+                    value={newAdverseOffset}
+                    onChange={(e) => setNewAdverseOffset(Math.max(0, Number(e.target.value)))}
+                    className="h-10 w-full rounded-lg border border-slate-300 bg-slate-50 pl-8 pr-3 font-mono text-sm text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-[#0B0F17] dark:text-slate-100"
+                  />
+                </div>
+              </div>
 
               <div>
                 <label
@@ -1232,7 +1258,8 @@ export function DailySimulationModule({
                               onUpdateEntry(
                                 step.entryId,
                                 Number(e.target.value),
-                                step.intradayPeakOffsetUsd
+                                step.intradayPeakOffsetUsd,
+                                step.intradayAdverseOffsetUsd
                               )
                             }
                             className={`h-8 w-24 rounded border border-slate-300 bg-slate-50 px-2 text-right font-mono text-xs focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-[#0B0F17] ${

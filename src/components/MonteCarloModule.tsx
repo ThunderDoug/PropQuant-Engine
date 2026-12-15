@@ -61,6 +61,7 @@ export function MonteCarloModule({
   const [rewardToRisk, setRewardToRisk] = useState<number>(0.75);
   const [minDaysDivisor, setMinDaysDivisor] = useState<number>(Math.max(1, firm.minTradingDays));
   const [seedInput, setSeedInput] = useState<string>('202611');
+  const [intradayAdverseOffsetUsd, setIntradayAdverseOffsetUsd] = useState<number>(0);
   const [runNonce, setRunNonce] = useState<number>(1);
   const [hoveredBinIndex, setHoveredBinIndex] = useState<number | null>(null);
 
@@ -88,6 +89,7 @@ export function MonteCarloModule({
       sizingMode,
       winRatePct,
       rewardToRisk,
+      intradayAdverseOffsetUsd,
       minDaysDivisor: Math.max(1, minDaysDivisor),
       baseRiskUsd: desiredRiskUsd,
       hedgeDuringFunded,
@@ -110,6 +112,7 @@ export function MonteCarloModule({
     sizingMode,
     winRatePct,
     rewardToRisk,
+    intradayAdverseOffsetUsd,
     minDaysDivisor,
     desiredRiskUsd,
     hedgeDuringFunded,
@@ -497,6 +500,23 @@ export function MonteCarloModule({
                     step={1}
                     value={minDaysDivisor}
                     onChange={(e) => setMinDaysDivisor(Number(e.target.value))}
+                    className="mt-1 h-9 w-full rounded-lg border border-slate-300 bg-slate-50 px-2 font-mono text-xs text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-[#0B0F17] dark:text-slate-100"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="mc-adverse-offset"
+                    className="block text-[11px] text-slate-500 dark:text-slate-400"
+                  >
+                    Excursão Adversa (−USD)
+                  </label>
+                  <input
+                    id="mc-adverse-offset"
+                    type="number"
+                    min={0}
+                    step={50}
+                    value={intradayAdverseOffsetUsd}
+                    onChange={(e) => setIntradayAdverseOffsetUsd(Math.max(0, Number(e.target.value)))}
                     className="mt-1 h-9 w-full rounded-lg border border-slate-300 bg-slate-50 px-2 font-mono text-xs text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-[#0B0F17] dark:text-slate-100"
                   />
                 </div>

@@ -414,6 +414,8 @@ export interface DailySimulationStep {
   commissionAndFeesUsd: number;
   netMesaPnlUsd: number;
   intradayPeakOffsetUsd: number;
+  /** Excursão adversa intradiária informada na entry (magnitude ≥ 0; B-02 UI). */
+  intradayAdverseOffsetUsd: number;
   mesaPhaseEquityUsd: number;
   mesaPhasePnlUsd: number;
   drawdownFloorUsd: number;

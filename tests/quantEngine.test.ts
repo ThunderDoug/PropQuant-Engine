@@ -1693,6 +1693,33 @@ describe('B-02 · MC intraday adverse parity + trailing floor false-positive fix
     );
     assert.equal(dailyNoAdverse.status, 'Em Andamento');
   });
+
+  it('B-02 UI: DailySimulationStep expõe intradayAdverseOffsetUsd da entry', () => {
+    // Ciclo A: a fonte da excursão adversa precisa estar visível no passo
+    // (o editor de linha faz passthrough, como o pico).
+    const firmStatic = makeFirm(500, 'static');
+    const sim = runDailySimulation(
+      [{ id: 'w1', mesaPnlUsd: 1000, intradayPeakOffsetUsd: 0, intradayAdverseOffsetUsd: 600 }],
+      firmStatic,
+      baseArb,
+      hedge,
+      true,
+      undefined,
+      true
+    );
+    assert.equal(sim.steps[0]!.intradayAdverseOffsetUsd, 600);
+    // Sem adverse informado → 0 (default honesto).
+    const simNoAdverse = runDailySimulation(
+      [{ id: 'w1', mesaPnlUsd: 1000, intradayPeakOffsetUsd: 0 }],
+      firmStatic,
+      baseArb,
+      hedge,
+      true,
+      undefined,
+      true
+    );
+    assert.equal(simNoAdverse.steps[0]!.intradayAdverseOffsetUsd, 0);
+  });
 });
 
 // ---------------------------------------------------------------------------
