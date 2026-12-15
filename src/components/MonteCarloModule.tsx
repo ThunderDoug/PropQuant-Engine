@@ -61,6 +61,7 @@ export function MonteCarloModule({
   const [rewardToRisk, setRewardToRisk] = useState<number>(0.75);
   const [minDaysDivisor, setMinDaysDivisor] = useState<number>(Math.max(1, firm.minTradingDays));
   const [seedInput, setSeedInput] = useState<string>('202611');
+  const [intradayAdverseOffsetUsd, setIntradayAdverseOffsetUsd] = useState<number>(0);
   const [runNonce, setRunNonce] = useState<number>(1);
   const [hoveredBinIndex, setHoveredBinIndex] = useState<number | null>(null);
 
@@ -88,6 +89,7 @@ export function MonteCarloModule({
       sizingMode,
       winRatePct,
       rewardToRisk,
+      intradayAdverseOffsetUsd,
       minDaysDivisor: Math.max(1, minDaysDivisor),
       baseRiskUsd: desiredRiskUsd,
       hedgeDuringFunded,
@@ -110,6 +112,7 @@ export function MonteCarloModule({
     sizingMode,
     winRatePct,
     rewardToRisk,
+    intradayAdverseOffsetUsd,
     minDaysDivisor,
     desiredRiskUsd,
     hedgeDuringFunded,
@@ -445,13 +448,23 @@ export function MonteCarloModule({
                 })}
               </div>
 
+              <p className="mb-2 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+                <span className="font-semibold text-slate-600 dark:text-slate-300">
+                  Parâmetros estilizados:
+                </span>{' '}
+                Win Rate 58% (eval), 92% (funded, quando o Funded 10:1 está desligado) e
+                Risco/Retorno 0,75 são padrões heurísticos de conveniência — não
+                verificados em dados do firmante. Ajuste-os à sua estratégia antes de
+                confiar nos resultados (Q-10).
+              </p>
+
               <div className="grid grid-cols-3 gap-2.5">
                 <div>
                   <label
                     htmlFor="mc-win-rate"
                     className="block text-[11px] text-slate-500 dark:text-slate-400"
                   >
-                    Win Rate (%)
+                    Win Rate (% · padrão 58)
                   </label>
                   <input
                     id="mc-win-rate"
@@ -469,7 +482,7 @@ export function MonteCarloModule({
                     htmlFor="mc-rr"
                     className="block text-[11px] text-slate-500 dark:text-slate-400"
                   >
-                    Risco/Retorno
+                    Risco/Retorno (padrão 0,75)
                   </label>
                   <input
                     id="mc-rr"
@@ -497,6 +510,23 @@ export function MonteCarloModule({
                     step={1}
                     value={minDaysDivisor}
                     onChange={(e) => setMinDaysDivisor(Number(e.target.value))}
+                    className="mt-1 h-9 w-full rounded-lg border border-slate-300 bg-slate-50 px-2 font-mono text-xs text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-[#0B0F17] dark:text-slate-100"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="mc-adverse-offset"
+                    className="block text-[11px] text-slate-500 dark:text-slate-400"
+                  >
+                    Excursão Adversa (−USD)
+                  </label>
+                  <input
+                    id="mc-adverse-offset"
+                    type="number"
+                    min={0}
+                    step={50}
+                    value={intradayAdverseOffsetUsd}
+                    onChange={(e) => setIntradayAdverseOffsetUsd(Math.max(0, Number(e.target.value)))}
                     className="mt-1 h-9 w-full rounded-lg border border-slate-300 bg-slate-50 px-2 font-mono text-xs text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-[#0B0F17] dark:text-slate-100"
                   />
                 </div>
@@ -1005,7 +1035,7 @@ export function MonteCarloModule({
                   {summary.incompleteCount > 0 && (
                     <tr>
                       <td className="px-6 py-3.5 font-medium text-slate-500 dark:text-slate-400">
-                        Em Andamento (acima de 50 dias)
+                        Em Andamento (censurados)
                       </td>
                       <td className="px-4 py-3.5 text-right font-mono tabular-nums text-slate-500 dark:text-slate-400">
                         {summary.incompleteCount.toLocaleString('pt-BR')}
@@ -1014,12 +1044,20 @@ export function MonteCarloModule({
                         {((summary.incompleteCount / summary.numRuns) * 100).toFixed(1)}%
                       </td>
                       <td className="px-6 py-3.5 text-right text-slate-500 dark:text-slate-400">
-                        Jornada lenta / consistência
+                        Excluídos de médias/percentis (B-14)
                       </td>
                     </tr>
                   )}
                 </tbody>
               </table>
+              {summary.incompleteCount > 0 && (
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-2">
+                  Runs censurados (sem estado terminal no limite de dias): contam em todos os
+                  totais, mas ficam <strong>fora</strong> de médias, percentis, min/max,
+                  histograma e curva diária — essas métricas usam apenas runs terminais
+                  (payout/stop).
+                </p>
+              )}
             </div>
           </div>
         </div>

@@ -564,6 +564,7 @@ export function runDailySimulation(
       commissionAndFeesUsd,
       netMesaPnlUsd,
       intradayPeakOffsetUsd: entry.intradayPeakOffsetUsd,
+      intradayAdverseOffsetUsd: entry.intradayAdverseOffsetUsd ?? 0,
       mesaPhaseEquityUsd: nextEquity,
       mesaPhasePnlUsd: phasePnl,
       drawdownFloorUsd: floorUsd,

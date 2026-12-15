@@ -6,7 +6,8 @@
  * and explicit realized withdrawals across a chronological scenario path.
  */
 
-import type { PropFirmPreset, DrawdownMethodology } from '../types/quant.ts';
+import type { PropFirmPreset, DrawdownMethodology, JourneyPhase, SoftBreachEvent } from '../types/quant.ts';
+import { evaluateDailyBreach } from './quant/daily.ts';
 import {
   calculateContractualPayoff,
   type ContractualAccountState,
@@ -157,7 +158,7 @@ interface RuntimeAccount {
   /** Dias processados (indice p/ janela de soft breach de daily loss). */
   processedDays: number;
   /** Dias em que houve soft breach de daily loss (conta sobreviveu). */
-  softBreachDays: number[];
+  softBreachEvents: SoftBreachEvent[];
 }
 
 const EPSILON = 1e-8;
@@ -200,6 +201,12 @@ function getRules(account: LifecycleAccountConfig) {
   }
   if (funded) requiredRuleValue(account.firm.fundedRules.payoutCycleDays, `${account.accountId} payoutCycleDays`);
   return { drawdown, drawdownUsd, dailyLoss, dailyLossUsd };
+}
+
+/** Mapeia a fase do lifecycle para o vocabulário JourneyPhase do helper compartilhado. */
+function toJourneyPhase(phase: ContractualPayoffPhase): JourneyPhase {
+  if (phase === 'funded') return 'Funded';
+  return phase === 'evaluation_phase_2' ? 'Fase 2' : 'Fase 1';
 }
 
 function drawdownFloor(
@@ -300,7 +307,7 @@ export function runContractualLifecycleSimulation(
       priorTradingDays: account.initialPriorTradingDays ?? 0,
       realizedPayoutTotalUsd: 0,
       processedDays: 0,
-      softBreachDays: [],
+      softBreachEvents: [],
     };
   }
 
@@ -360,26 +367,26 @@ export function runContractualLifecycleSimulation(
         ? (intradayDrawdown ? adverseEquity : candidateEquity)
         : (intradayDrawdown ? adverseBalance : candidateBalance);
       let violation: string | null = null;
-      if (dailyLossRemaining !== null && dailyLossRemaining <= EPSILON) {
+      if (dailyRules.dailyLossUsd !== null) {
+        // B-23: delega ao avaliador compartilhado (o mesmo do daily e do MC) —
+        // janela/fase/contagem em fonte única; mensagens de breach alinhadas
+        // entre os três caminhos. Semântica preservada: o uso de perda da
+        // sessão alimenta o gatilho (used >= limit ⇔ remaining <= 0).
         const dailyRule = dailyRules.dailyLoss;
-        if (dailyRule.breachMode === 'soft') {
-          // Soft breach: a conta sobrevive ao estouro do limite diario e so e
-          // encerrada ao atingir maxOccurrences dentro da janela windowDays
-          // (dias processados; ex.: goat 3x em 30 dias). Sem maxOccurrences
-          // (ex.: blue-guardian) nunca reprova por daily loss.
-          state.softBreachDays.push(state.processedDays);
-          const maxOccurrences = dailyRule.softBreach?.maxOccurrences ?? null;
-          const windowDays = dailyRule.softBreach?.windowDays ?? null;
-          if (maxOccurrences !== null && windowDays !== null && windowDays > 0) {
-            const inWindow = state.softBreachDays.filter(
-              (day) => day > state.processedDays - windowDays
-            );
-            if (inWindow.length >= maxOccurrences) {
-              violation = 'daily_loss_limit_soft_exhausted';
-            }
-          }
-        } else {
-          violation = 'daily_loss_limit_breached';
+        const dailyBreach = evaluateDailyBreach({
+          dayIndex: state.processedDays + 1,
+          worstDailyLossUsd: -dailyLossUsed,
+          rule: {
+            dailyLossLimitUsd: dailyRules.dailyLossUsd,
+            breachMode: dailyRule.breachMode,
+            maxOccurrences: dailyRule.softBreach?.maxOccurrences ?? null,
+            windowDays: dailyRule.softBreach?.windowDays ?? null,
+          },
+          phase: toJourneyPhase(state.phase),
+          softBreachEvents: state.softBreachEvents,
+        });
+        if (dailyBreach.isTerminalDailyBreach) {
+          violation = dailyBreach.violationReason ?? 'daily_loss_limit_breached';
         }
       }
       if (drawdownTestValue <= floor + EPSILON) violation = violation
@@ -456,14 +463,14 @@ export function runContractualLifecycleSimulation(
           state.phase = 'evaluation_phase_2';
           state.priorDailyPnlUsd = [];
           state.priorTradingDays = 0;
-          state.softBreachDays = [];
+          state.softBreachEvents = [];
           transitions.push({ scenarioId: scenario.scenarioId, accountId: id, from: 'evaluation_phase_1', to: 'evaluation_phase_2', reason: 'phase_1_target_days_and_consistency_satisfied' });
         } else if (state.phase === 'evaluation_phase_2') {
           state.phase = 'funded';
           state.priorDailyPnlUsd = [];
           state.priorTradingDays = 0;
           state.payoutCycleElapsedDays = 0;
-          state.softBreachDays = [];
+          state.softBreachEvents = [];
           transitions.push({ scenarioId: scenario.scenarioId, accountId: id, from: 'evaluation_phase_2', to: 'funded', reason: 'phase_2_target_days_and_consistency_satisfied' });
         }
       }

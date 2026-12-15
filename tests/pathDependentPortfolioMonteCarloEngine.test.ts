@@ -286,3 +286,45 @@ test('rejects incomplete session calendars and invalid cash flows', () => {
     /requires sessionIdByPeriod/,
   );
 });
+
+test('B-17: stopCashFlowsOnBreach encerra fluxos da conta breachada', () => {
+  const second: PathDependentPortfolioAccount = { ...account, accountId: 'A-2' };
+  const scenario: PathDependentJointScenario = {
+    ...jointScenario('mixed-day', -1000),
+    outcomes: {
+      'A-1': {
+        grossPnlUsd: -1000,
+        outcomeType: 'loss',
+        accountStatus: 'active',
+        payoutStatus: 'not_eligible',
+      },
+      'A-2': {
+        grossPnlUsd: 0,
+        outcomeType: 'flat',
+        accountStatus: 'active',
+        payoutStatus: 'not_eligible',
+      },
+    },
+    accountPaths: { 'A-1': { sessionId: 's1' }, 'A-2': { sessionId: 's1' } },
+    cashFlows: { 'A-1': { cashOutflowUsd: 5 } },
+  };
+  const base: PathDependentMonteCarloConfig = {
+    accounts: [account, second],
+    scenarios: [scenario],
+    iterations: 1,
+    horizonPeriods: 4,
+    seed: 12345,
+    availableCashUsd: 100,
+    minimumActiveAccounts: 1,
+    samplePathCount: 1,
+  };
+
+  // Default (flag ausente): fluxos continuam após o breach (armadilha Q-12).
+  const off = runPathDependentPortfolioMonteCarlo({ ...base });
+  assert.equal(off.samplePaths[0].periodsSimulated, 4);
+  assert.equal(off.samplePaths[0].minimumCashBalanceUsd, 80); // 4 × $5
+
+  // B-17: com a flag, a conta breachada não gera mais fluxo de caixa.
+  const on = runPathDependentPortfolioMonteCarlo({ ...base, stopCashFlowsOnBreach: true });
+  assert.equal(on.samplePaths[0].minimumCashBalanceUsd, 100); // nenhum $5 aplicado
+});

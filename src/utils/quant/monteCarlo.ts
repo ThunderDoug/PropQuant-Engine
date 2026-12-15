@@ -44,6 +44,182 @@ function getQuantile(sorted: number[], q: number): number {
 }
 
 
+/** Um resultado bruto de run do MC — insumo da agregação (B-14). */
+export interface MonteCarloRunOutcome {
+  id: number;
+  status: JourneyStatus;
+  stoppedInEval: boolean;
+  stoppedInFunded: boolean;
+  passedEval: boolean;
+  finalNetUsd: number;
+  daysTaken: number;
+  maxBrokerOutlayUsd: number;
+  series: number[];
+}
+
+/**
+ * B-14 (Q-08) — Agrega os resultados do MC:
+ * - contagens/rates (stop, payout, censurados, evalPass, negativos) sobre
+ *   TODOS os runs;
+ * - distribuições (média, mediana, p10/p90, min/max, avgDays, outlay,
+ *   histograma, curva diária) somente sobre runs TERMINAIS (payout/stop) —
+ *   censurados não misturam estados intermediários com terminais; fallback:
+ *   sem terminal, usa todos (nunca vazio/NaN);
+ * - samplePaths mantém todos (ilustração com rótulo de status).
+ */
+export function aggregateMonteCarloRuns(
+  results: readonly MonteCarloRunOutcome[],
+  opts: { numRuns: number; longestDay: number }
+) {
+  const { longestDay } = opts;
+  let stopInEvalCount = 0;
+  let stopInFundedCount = 0;
+  let payoutCount = 0;
+  let incompleteCount = 0;
+  let evalPassedCount = 0;
+  let negativeOutcomeCount = 0;
+  let sumPayoutNet = 0;
+  let sumStopNet = 0;
+
+  for (const res of results) {
+    if (res.finalNetUsd < 0) negativeOutcomeCount++;
+    if (res.passedEval) evalPassedCount++;
+    if (res.status === 'Aprovado para Saque') {
+      payoutCount++;
+      sumPayoutNet += res.finalNetUsd;
+    } else if (res.status === 'Reprovado (Stop)') {
+      sumStopNet += res.finalNetUsd;
+      if (res.stoppedInFunded) stopInFundedCount++;
+      else stopInEvalCount++;
+    } else {
+      incompleteCount++;
+    }
+  }
+
+  // População estatística: apenas terminais; fallback para todos.
+  const terminalRuns = results.filter(
+    (r) => r.status === 'Aprovado para Saque' || r.status === 'Reprovado (Stop)'
+  );
+  const statRuns = terminalRuns.length > 0 ? terminalRuns : [...results];
+  const statNets = statRuns.map((r) => r.finalNetUsd);
+  const statOutlays = statRuns.map((r) => r.maxBrokerOutlayUsd);
+
+  const sortedNets = [...statNets].sort((a, b) => a - b);
+  const sortedOutlays = [...statOutlays].sort((a, b) => a - b);
+
+  const expectedNetUsd = roundCurrency(
+    statNets.reduce((acc, net) => acc + net, 0) / Math.max(1, statNets.length)
+  );
+  const medianNetUsd = roundCurrency(getQuantile(sortedNets, 0.5));
+  const p10NetUsd = roundCurrency(getQuantile(sortedNets, 0.1));
+  const p90NetUsd = roundCurrency(getQuantile(sortedNets, 0.9));
+  const minNetUsd = roundCurrency(sortedNets[0] ?? 0);
+  const maxNetUsd = roundCurrency(sortedNets[sortedNets.length - 1] ?? 0);
+  const p95MaxBrokerOutlayUsd = roundCurrency(getQuantile(sortedOutlays, 0.95));
+
+  const stopCount = stopInEvalCount + stopInFundedCount;
+  const avgPayoutNetUsd = payoutCount > 0 ? roundCurrency(sumPayoutNet / payoutCount) : 0;
+  const avgStopNetUsd = stopCount > 0 ? roundCurrency(sumStopNet / stopCount) : 0;
+  const avgDaysToFinish = roundTo(
+    statRuns.reduce((acc, r) => acc + r.daysTaken, 0) / Math.max(1, statRuns.length),
+    2
+  );
+  const avgMaxBrokerOutlayUsd = roundCurrency(
+    statOutlays.reduce((acc, v) => acc + v, 0) / Math.max(1, statOutlays.length)
+  );
+
+  const percentilesByDay: MonteCarloPercentilePoint[] = [];
+  const dayValues = new Array<number>(statRuns.length);
+  for (let d = 0; d < longestDay; d++) {
+    for (let r = 0; r < statRuns.length; r++) {
+      const run = statRuns[r]!;
+      const series = run.series;
+      dayValues[r] = d < series.length ? series[d]! : series[series.length - 1] ?? run.finalNetUsd;
+    }
+    const sortedDay = [...dayValues].sort((a, b) => a - b);
+    percentilesByDay.push({
+      day: d + 1,
+      p10: roundCurrency(getQuantile(sortedDay, 0.1)),
+      p50: roundCurrency(getQuantile(sortedDay, 0.5)),
+      p90: roundCurrency(getQuantile(sortedDay, 0.9)),
+    });
+  }
+
+  const sortedResults = [...results].sort((a, b) => a.finalNetUsd - b.finalNetUsd);
+  const sampleCount = Math.min(24, Math.max(1, sortedResults.length));
+  const samplePaths: MonteCarloSamplePath[] = [];
+  for (let i = 0; i < sampleCount; i++) {
+    const idx =
+      sampleCount === 1
+        ? 0
+        : Math.round((i / (sampleCount - 1)) * (sortedResults.length - 1));
+    const picked = sortedResults[idx]!;
+    samplePaths.push({
+      id: picked.id,
+      outcome: picked.status,
+      finalNetUsd: picked.finalNetUsd,
+      points: picked.series,
+    });
+  }
+
+  const binCount = 9;
+  const span = maxNetUsd - minNetUsd;
+  const histogram: MonteCarloHistogramBin[] = [];
+  if (span < 1) {
+    histogram.push({
+      label: formatUsd(minNetUsd, true),
+      minUsd: minNetUsd,
+      maxUsd: maxNetUsd,
+      count: statRuns.length,
+      pct: statRuns.length > 0 ? 100 : 0,
+    });
+  } else {
+    const step = span / binCount;
+    const counts = new Array<number>(binCount).fill(0);
+    for (const val of statNets) {
+      const rawBin = Math.floor((val - minNetUsd) / step);
+      const binIdx = Math.max(0, Math.min(binCount - 1, rawBin));
+      counts[binIdx]! += 1;
+    }
+    for (let b = 0; b < binCount; b++) {
+      const binMin = roundCurrency(minNetUsd + b * step);
+      const binMax = roundCurrency(minNetUsd + (b + 1) * step);
+      const mid = (binMin + binMax) / 2;
+      histogram.push({
+        label: `${mid >= 0 ? '+' : '-'}$${Math.round(Math.abs(mid))}`,
+        minUsd: binMin,
+        maxUsd: binMax,
+        count: counts[b]!,
+        pct: roundTo((counts[b]! / Math.max(1, statRuns.length)) * 100, 2),
+      });
+    }
+  }
+
+  return {
+    stopInEvalCount,
+    stopInFundedCount,
+    stopCount,
+    payoutCount,
+    incompleteCount,
+    evalPassedCount,
+    negativeOutcomeCount,
+    expectedNetUsd,
+    medianNetUsd,
+    p10NetUsd,
+    p90NetUsd,
+    minNetUsd,
+    maxNetUsd,
+    avgDaysToFinish,
+    avgMaxBrokerOutlayUsd,
+    p95MaxBrokerOutlayUsd,
+    avgPayoutNetUsd,
+    avgStopNetUsd,
+    samplePaths,
+    percentilesByDay,
+    histogram,
+  };
+}
+
 export function runMonteCarloSimulation(
   firm: PropFirmPreset,
   arbitrageInputs: ArbitrageInputs,
@@ -120,19 +296,7 @@ export function runMonteCarloSimulation(
 
   const isInstant = firm.evaluationType === 'Instant' || (phase1Target <= 0 && phase2Target <= 0);
 
-  interface RunResult {
-    id: number;
-    status: JourneyStatus;
-    stoppedInEval: boolean;
-    stoppedInFunded: boolean;
-    passedEval: boolean;
-    finalNetUsd: number;
-    daysTaken: number;
-    maxBrokerOutlayUsd: number;
-    series: number[];
-  }
-
-  const results: RunResult[] = new Array(numRuns);
+  const results: MonteCarloRunOutcome[] = new Array(numRuns);
   let longestDay = 1;
 
   for (let r = 0; r < numRuns; r++) {
@@ -426,124 +590,29 @@ export function runMonteCarloSimulation(
     };
   }
 
-  let payoutCount = 0;
-  let stopInEvalCount = 0;
-  let stopInFundedCount = 0;
-  let incompleteCount = 0;
-  let evalPassedCount = 0;
-  let negativeOutcomeCount = 0;
-
-  let sumNet = 0;
-  let sumDays = 0;
-  let sumOutlay = 0;
-  let sumPayoutNet = 0;
-  let sumStopNet = 0;
-
-  const finalNets: number[] = new Array(numRuns);
-  const outlays: number[] = new Array(numRuns);
-
-  for (let i = 0; i < numRuns; i++) {
-    const res = results[i];
-    finalNets[i] = res.finalNetUsd;
-    outlays[i] = res.maxBrokerOutlayUsd;
-    sumNet += res.finalNetUsd;
-    sumDays += res.daysTaken;
-    sumOutlay += res.maxBrokerOutlayUsd;
-    if (res.finalNetUsd < 0) negativeOutcomeCount++;
-    if (res.passedEval) evalPassedCount++;
-    if (res.status === 'Aprovado para Saque') {
-      payoutCount++;
-      sumPayoutNet += res.finalNetUsd;
-    } else if (res.status === 'Reprovado (Stop)') {
-      sumStopNet += res.finalNetUsd;
-      if (res.stoppedInFunded) stopInFundedCount++;
-      else stopInEvalCount++;
-    } else {
-      incompleteCount++;
-    }
-  }
-
-  const sortedNets = [...finalNets].sort((a, b) => a - b);
-  const sortedOutlays = [...outlays].sort((a, b) => a - b);
-
-  const expectedNetUsd = roundCurrency(sumNet / numRuns);
-  const medianNetUsd = roundCurrency(getQuantile(sortedNets, 0.5));
-  const p10NetUsd = roundCurrency(getQuantile(sortedNets, 0.1));
-  const p90NetUsd = roundCurrency(getQuantile(sortedNets, 0.9));
-  const minNetUsd = roundCurrency(sortedNets[0] ?? 0);
-  const maxNetUsd = roundCurrency(sortedNets[sortedNets.length - 1] ?? 0);
-  const p95MaxBrokerOutlayUsd = roundCurrency(getQuantile(sortedOutlays, 0.95));
-
-  const stopCount = stopInEvalCount + stopInFundedCount;
-  const avgPayoutNetUsd = payoutCount > 0 ? roundCurrency(sumPayoutNet / payoutCount) : 0;
-  const avgStopNetUsd = stopCount > 0 ? roundCurrency(sumStopNet / stopCount) : 0;
-
-  const percentilesByDay: MonteCarloPercentilePoint[] = [];
-  const dayValues = new Array<number>(numRuns);
-  for (let d = 0; d < longestDay; d++) {
-    for (let r = 0; r < numRuns; r++) {
-      const s = results[r].series;
-      dayValues[r] = d < s.length ? s[d] : s[s.length - 1] ?? results[r].finalNetUsd;
-    }
-    const sortedDay = [...dayValues].sort((a, b) => a - b);
-    percentilesByDay.push({
-      day: d + 1,
-      p10: roundCurrency(getQuantile(sortedDay, 0.1)),
-      p50: roundCurrency(getQuantile(sortedDay, 0.5)),
-      p90: roundCurrency(getQuantile(sortedDay, 0.9)),
-    });
-  }
-
-  const sortedResults = [...results].sort((a, b) => a.finalNetUsd - b.finalNetUsd);
-  const sampleCount = Math.min(24, numRuns);
-  const samplePaths: MonteCarloSamplePath[] = [];
-  for (let i = 0; i < sampleCount; i++) {
-    const idx =
-      sampleCount === 1
-        ? 0
-        : Math.round((i / (sampleCount - 1)) * (sortedResults.length - 1));
-    const picked = sortedResults[idx];
-    samplePaths.push({
-      id: picked.id,
-      outcome: picked.status,
-      finalNetUsd: picked.finalNetUsd,
-      points: picked.series,
-    });
-  }
-
-  const binCount = 9;
-  const span = maxNetUsd - minNetUsd;
-  const histogram: MonteCarloHistogramBin[] = [];
-  if (span < 1) {
-    histogram.push({
-      label: formatUsd(minNetUsd, true),
-      minUsd: minNetUsd,
-      maxUsd: maxNetUsd,
-      count: numRuns,
-      pct: 100,
-    });
-  } else {
-    const step = span / binCount;
-    const counts = new Array<number>(binCount).fill(0);
-    for (let i = 0; i < numRuns; i++) {
-      const val = finalNets[i];
-      const rawBin = Math.floor((val - minNetUsd) / step);
-      const binIdx = Math.max(0, Math.min(binCount - 1, rawBin));
-      counts[binIdx] += 1;
-    }
-    for (let b = 0; b < binCount; b++) {
-      const binMin = roundCurrency(minNetUsd + b * step);
-      const binMax = roundCurrency(minNetUsd + (b + 1) * step);
-      const mid = (binMin + binMax) / 2;
-      histogram.push({
-        label: `${mid >= 0 ? '+' : '-'}$${Math.round(Math.abs(mid))}`,
-        minUsd: binMin,
-        maxUsd: binMax,
-        count: counts[b],
-        pct: roundTo((counts[b] / numRuns) * 100, 2),
-      });
-    }
-  }
+  const {
+    stopInEvalCount,
+    stopInFundedCount,
+    stopCount,
+    payoutCount,
+    incompleteCount,
+    evalPassedCount,
+    negativeOutcomeCount,
+    expectedNetUsd,
+    medianNetUsd,
+    p10NetUsd,
+    p90NetUsd,
+    minNetUsd,
+    maxNetUsd,
+    avgDaysToFinish,
+    avgMaxBrokerOutlayUsd,
+    p95MaxBrokerOutlayUsd,
+    avgPayoutNetUsd,
+    avgStopNetUsd,
+    samplePaths,
+    percentilesByDay,
+    histogram,
+  } = aggregateMonteCarloRuns(results, { numRuns, longestDay });
 
   return {
     numRuns,
@@ -562,8 +631,8 @@ export function runMonteCarloSimulation(
     minNetUsd,
     maxNetUsd,
     negativeOutcomeRatePct: roundTo((negativeOutcomeCount / numRuns) * 100, 2),
-    avgDaysToFinish: roundTo(sumDays / numRuns, 2),
-    avgMaxBrokerOutlayUsd: roundCurrency(sumOutlay / numRuns),
+    avgDaysToFinish,
+    avgMaxBrokerOutlayUsd,
     p95MaxBrokerOutlayUsd,
     avgPayoutNetUsd,
     avgStopNetUsd,

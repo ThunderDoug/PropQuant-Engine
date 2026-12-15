@@ -593,10 +593,12 @@ export default function App() {
                 }))
               }
               onAddEntry={(entry) => setDailyEntries((prev) => [...prev, entry])}
-              onUpdateEntry={(id, mesaPnlUsd, intradayPeakOffsetUsd) =>
+              onUpdateEntry={(id, mesaPnlUsd, intradayPeakOffsetUsd, intradayAdverseOffsetUsd) =>
                 setDailyEntries((prev) =>
                   prev.map((item) =>
-                    item.id === id ? { ...item, mesaPnlUsd, intradayPeakOffsetUsd } : item
+                    item.id === id
+                      ? { ...item, mesaPnlUsd, intradayPeakOffsetUsd, intradayAdverseOffsetUsd }
+                      : item
                   )
                 )
               }

@@ -38,6 +38,7 @@ import {
   generateStopOutTrajectory,
   roundCurrency,
   runDailySimulation,
+  aggregateMonteCarloRuns,
   runMonteCarloSimulation,
 } from '../src/utils/quantEngine.ts';
 
@@ -1693,6 +1694,33 @@ describe('B-02 · MC intraday adverse parity + trailing floor false-positive fix
     );
     assert.equal(dailyNoAdverse.status, 'Em Andamento');
   });
+
+  it('B-02 UI: DailySimulationStep expõe intradayAdverseOffsetUsd da entry', () => {
+    // Ciclo A: a fonte da excursão adversa precisa estar visível no passo
+    // (o editor de linha faz passthrough, como o pico).
+    const firmStatic = makeFirm(500, 'static');
+    const sim = runDailySimulation(
+      [{ id: 'w1', mesaPnlUsd: 1000, intradayPeakOffsetUsd: 0, intradayAdverseOffsetUsd: 600 }],
+      firmStatic,
+      baseArb,
+      hedge,
+      true,
+      undefined,
+      true
+    );
+    assert.equal(sim.steps[0]!.intradayAdverseOffsetUsd, 600);
+    // Sem adverse informado → 0 (default honesto).
+    const simNoAdverse = runDailySimulation(
+      [{ id: 'w1', mesaPnlUsd: 1000, intradayPeakOffsetUsd: 0 }],
+      firmStatic,
+      baseArb,
+      hedge,
+      true,
+      undefined,
+      true
+    );
+    assert.equal(simNoAdverse.steps[0]!.intradayAdverseOffsetUsd, 0);
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -1797,5 +1825,68 @@ describe('B-04 · Withdrawal pct base (profit vs profit-above-buffer) + honesty 
     assert.ok(lucid);
     const ok = validateFirmContract(lucid);
     assert.ok(!ok.unverifiedWarnings.some((w) => w.includes('Target do preset ausente')));
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Ciclo C · B-14 (Q-08) — runs censurados: contagens inclusivas,
+// distribuições (média/percentis/min-max/histograma/curva diária) SOMENTE
+// sobre runs terminais (payout/stop), com fallback quando não há terminal.
+// ---------------------------------------------------------------------------
+
+describe('B-14 · política de runs censurados no MC', () => {
+  const outcome = (
+    status: 'Aprovado para Saque' | 'Reprovado (Stop)' | 'Em Andamento',
+    finalNetUsd: number,
+    daysTaken: number,
+    extra: { stoppedInEval?: boolean; stoppedInFunded?: boolean } = {}
+  ) => ({
+    id: Math.round(Math.abs(finalNetUsd)),
+    status,
+    stoppedInEval: extra.stoppedInEval ?? false,
+    stoppedInFunded: extra.stoppedInFunded ?? false,
+    passedEval: status !== 'Reprovado (Stop)' || !extra.stoppedInEval,
+    finalNetUsd,
+    daysTaken,
+    maxBrokerOutlayUsd: 4000,
+    series: [finalNetUsd / 2, finalNetUsd],
+  });
+
+  it('distribuições excluem censurados; contagens permanecem inclusivas', () => {
+    const results = [
+      outcome('Aprovado para Saque', 1000, 10),
+      outcome('Reprovado (Stop)', -500, 5, { stoppedInEval: true }),
+      outcome('Em Andamento', -99999, 15), // censurado com valor extremo
+    ];
+    const agg = aggregateMonteCarloRuns(results, { numRuns: 3, longestDay: 15 });
+
+    // A política: a média NÃO mistura o censurado extremo.
+    assert.equal(agg.expectedNetUsd, 250); // (1000 + −500) / 2
+    assert.equal(agg.minNetUsd, -500); // não −99999
+    assert.equal(agg.maxNetUsd, 1000);
+    assert.equal(agg.avgDaysToFinish, 7.5); // (10 + 5) / 2, não inclui 15
+
+    // Contagens continuam sobre TODOS os runs.
+    assert.equal(agg.payoutCount, 1);
+    assert.equal(agg.stopInEvalCount, 1);
+    assert.equal(agg.stopInFundedCount, 0);
+    assert.equal(agg.incompleteCount, 1);
+
+    // Histograma e curva diária sobre a população terminal.
+    const histTotal = agg.histogram.reduce((acc, bin) => acc + bin.count, 0);
+    assert.equal(histTotal, 2);
+    assert.ok(agg.percentilesByDay.length > 0);
+  });
+
+  it('fallback: sem run terminal, distribuições usam todos (não NaN/vazio)', () => {
+    const results = [
+      outcome('Em Andamento', -100, 15),
+      outcome('Em Andamento', -300, 15),
+    ];
+    const agg = aggregateMonteCarloRuns(results, { numRuns: 2, longestDay: 15 });
+    assert.equal(agg.incompleteCount, 2);
+    assert.equal(agg.expectedNetUsd, -200); // média de todos
+    const histTotal = agg.histogram.reduce((acc, bin) => acc + bin.count, 0);
+    assert.equal(histTotal, 2);
   });
 });

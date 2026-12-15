@@ -58,5 +58,5 @@ export { exportSimulationsToCsv } from './quant/csv';
 
 // Module 6: Seeded Monte Carlo Stochastic Stress Engine (quant/monteCarlo)
 export type { MonteCarloOptions } from './quant/monteCarlo';
-export { runMonteCarloSimulation } from './quant/monteCarlo';
+export { aggregateMonteCarloRuns, runMonteCarloSimulation } from './quant/monteCarlo';
 

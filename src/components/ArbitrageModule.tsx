@@ -124,6 +124,19 @@ export function ArbitrageModule({
         </div>
       )}
 
+      {contractNotices.hedgePerfect.show && (
+        <div
+          role="note"
+          className="flex items-start gap-2.5 rounded-xl border border-dashed border-sky-500/50 bg-sky-500/5 px-4 py-3 text-xs text-sky-800 dark:text-sky-200"
+        >
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+          <div>
+            <span className="font-semibold">Pressuposto de hedge perfeito:</span>{' '}
+            {contractNotices.hedgePerfect.message.replace(/^Pressuposto de hedge perfeito:\s*/, '')}
+          </div>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
         {/* Input Parameters Column */}
         <div className="lg:col-span-5 rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-[#111827]">

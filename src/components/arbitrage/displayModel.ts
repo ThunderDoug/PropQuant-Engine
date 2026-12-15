@@ -58,11 +58,23 @@ export function buildArbitrageScenarioDisplay(
   };
 }
 
+/**
+ * B-13 (Q-06) — Aviso de pressuposto de hedge perfeito. Sempre exibido no
+ * módulo Arbitragem: o modelo espelha a mesa (−mesa × fator) sem custo de
+ * execução, slippage ou basis risk — perda real do hedge pode ser maior.
+ */
+export const HEDGE_PERFECT_MESSAGE =
+  'Pressuposto de hedge perfeito: o hedge é modelado como espelho exato da mesa ' +
+  '(−mesa × fator), sem slippage, basis risk nem custo de execução — a perda real ' +
+  'do hedge pode ser maior que a modelada (Q-06).';
+
 export interface ArbitrageContractNotices {
   /** Banner de campos críticos ausentes (condição: contrato incompleto). */
   missing: { show: boolean; message: string };
   /** Banner de insumos não verificados (condição: warnings > 0). */
   unverified: { show: boolean; message: string };
+  /** Aviso fixo de pressuposto de hedge perfeito (B-13 — sempre visível). */
+  hedgePerfect: { show: boolean; message: string };
 }
 
 /** Flags de contrato → os dois banners do topo do ArbitrageModule. */
@@ -86,5 +98,6 @@ export function buildArbitrageContractNotices(
         ? `${warnings.join(' · ')}. Os resultados são estimativas — confirme as regras no site do firmante antes de operar.`
         : '',
     },
+    hedgePerfect: { show: true, message: HEDGE_PERFECT_MESSAGE },
   };
 }

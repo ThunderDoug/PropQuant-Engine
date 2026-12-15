@@ -58,6 +58,7 @@ import { formatFactor, formatUsd } from '../utils/quantEngine';
 import {
   buildAccountContractBadge,
   buildPhase11KpiDisplay,
+  extractModelingNotes,
   formatPct,
 } from './portfolioQuant/displayModel';
 import {
@@ -355,6 +356,8 @@ export function PortfolioQuantModule({
   const [seed, setSeed] = useState<number>(202611);
   const [minimumActiveAccounts, setMinimumActiveAccounts] = useState<number>(1);
   const [maxPortfolioLossUsd, setMaxPortfolioLossUsd] = useState<number>(4500);
+  // B-17 (Q-12): encerrar fluxos de caixa da conta a partir do breach.
+  const [stopCashFlowsOnBreach, setStopCashFlowsOnBreach] = useState<boolean>(false);
 
   // External capital parameters (Phase 5)
   const [minimumReserveUsd, setMinimumReserveUsd] = useState<number>(300);
@@ -541,6 +544,7 @@ export function PortfolioQuantModule({
         minimumActiveAccounts: effectiveMinActiveAccounts,
         maxPortfolioLossUsd: maxPortfolioLossUsd > 0 ? maxPortfolioLossUsd : null,
         samplePathCount: Math.min(8, iterations),
+        stopCashFlowsOnBreach,
       });
     });
   }, [
@@ -554,6 +558,7 @@ export function PortfolioQuantModule({
     availableCashUsd,
     effectiveMinActiveAccounts,
     maxPortfolioLossUsd,
+    stopCashFlowsOnBreach,
   ]);
 
   const phase11Kpi = phase11Result.data
@@ -1795,6 +1800,19 @@ export function PortfolioQuantModule({
                 />
               </label>
 
+              <label className="flex items-center gap-2 self-end pb-2">
+                <input
+                  id="stop-flows-on-breach"
+                  type="checkbox"
+                  checked={stopCashFlowsOnBreach}
+                  onChange={(e) => setStopCashFlowsOnBreach(e.target.checked)}
+                  className="h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 dark:border-slate-600 dark:bg-slate-900"
+                />
+                <span className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                  Encerrar fluxos de caixa após breach
+                </span>
+              </label>
+
               <label className="space-y-1">
                 <span className="block text-xs font-medium text-slate-600 dark:text-slate-400">
                   Caixa Disponível ($)
@@ -1937,6 +1955,34 @@ export function PortfolioQuantModule({
                   </p>
                 </div>
               </div>
+
+              {/* B-24 — Premissas dos modelos sempre visíveis junto ao resultado */}
+              {extractModelingNotes(phase11Result.data).length > 0 && (
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-800 dark:bg-[#0B0F17]">
+                  <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    Premissas do modelo — Phase 11 (replay Phase 10) ·{' '}
+                    {extractModelingNotes(phase11Result.data).length} notas
+                  </p>
+                  <ul className="mt-2 list-disc space-y-1 pl-4 text-[11px] leading-relaxed text-slate-600 dark:text-slate-400">
+                    {extractModelingNotes(phase11Result.data).map((note) => (
+                      <li key={note}>{note}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {phase9Result.data && extractModelingNotes(phase9Result.data).length > 0 && (
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-800 dark:bg-[#0B0F17]">
+                  <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    Premissas do modelo — Phase 9 (snapshot de caixa/sobrevivência) ·{' '}
+                    {extractModelingNotes(phase9Result.data).length} notas
+                  </p>
+                  <ul className="mt-2 list-disc space-y-1 pl-4 text-[11px] leading-relaxed text-slate-600 dark:text-slate-400">
+                    {extractModelingNotes(phase9Result.data).map((note) => (
+                      <li key={note}>{note}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
 
               {/* Survival Breakdown + Failure Attribution + Phase 9 Cross-check */}
               <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">

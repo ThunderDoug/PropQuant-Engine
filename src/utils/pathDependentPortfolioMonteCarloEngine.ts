@@ -70,6 +70,13 @@ export interface PathDependentMonteCarloConfig {
   minimumActiveAccounts?: number;
   /** Optional positive cumulative portfolio trading-loss stop threshold. */
   maxPortfolioLossUsd?: number | null;
+  /**
+   * B-17 (Q-12): quando true, um fluxo de caixa deixa de ser aplicado a partir
+   * do período em que a conta não está mais 'active' (breached/restricted/
+   * terminated). Default false preserva o comportamento histórico (fluxos
+   * continuam após a falha — armadilha documentada).
+   */
+  stopCashFlowsOnBreach?: boolean;
   /** Number of detailed paths retained for audit; defaults to zero. */
   samplePathCount?: number;
 }
@@ -384,7 +391,12 @@ export function runPathDependentPortfolioMonteCarlo(
       const sampledScenario = selectedScenarios[period];
       for (const accountId of accountIds) {
         const flow = sampledScenario.cashFlows?.[accountId];
-        cash += (flow?.realizedCashInflowUsd ?? 0) - (flow?.cashOutflowUsd ?? 0);
+        if (!flow) continue;
+        if (config.stopCashFlowsOnBreach === true) {
+          const status = lifecycle.scenarioSnapshots[period].accountStatuses[accountId];
+          if (status !== undefined && status !== 'active') continue;
+        }
+        cash += (flow.realizedCashInflowUsd ?? 0) - (flow.cashOutflowUsd ?? 0);
       }
       // This amount is validated by Phase 10 as an actual account withdrawal;
       // it is counted as trader cash only after that lifecycle replay succeeds.
@@ -503,7 +515,7 @@ export function runPathDependentPortfolioMonteCarlo(
       'Intraday excursions are multiplied by the same hedge ratio as daily P&L; realized payout amounts are explicit fixed cash amounts and are not scaled.',
       'Session IDs must be generated from each contract resetTime/timezone. sessionIdByPeriod should be used when a scenario template can recur across multiple session dates.',
       'Contractual payout opportunity is not cash. Only Phase 10-validated realizedPayoutUsd and explicitly supplied non-payout cash inflows enter the cash ledger.',
-      'Cash outflows/inflows are applied for every sampled period and configured account, even after account failure; set future flows to zero in the scenario inputs when they should cease.',
+      'Cash outflows/inflows are applied for every sampled period and configured account, even after account failure; set future flows to zero in the scenario inputs when they should cease. Enable stopCashFlowsOnBreach to stop applying an account cash flow from the period its status is no longer active.',
       'External capital required is the maximum cash deficit after upfront commitments and explicit cash flows. No hypothetical injection is added to the cash balance.',
       'Portfolio loss stops use cumulative account trading P&L and exclude realized withdrawals and cash fees; fees affect cash only when explicitly entered as cash outflows.',
       'A portfolio stop is evaluated after all configured accounts process the same sampled period. Account failures are absorbing within each replay.',
