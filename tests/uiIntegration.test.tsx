@@ -77,12 +77,21 @@ test('integração: MonteCarloModule renderiza config + nova entrada de excursã
   assert.ok(html.includes('Parâmetros estilizados'), 'nota de estilização ausente');
   // Ciclo F · B: sem rótulo de EV enganoso; população/denominador divulgados.
   assert.ok(!html.includes('Valor Esperado (EV'), 'rótulo EV enganoso ainda presente');
-  assert.ok(html.includes('Média do Líquido'), 'novo rótulo da média ausente');
-  assert.ok(html.includes('runs terminais'), 'divulgação da população ausente');
+  // R1: o default passou a ser a JORNADA COMPLETA — o rótulo precisa nomear
+  // a estimativa (incondicional, fim por stop ou horizonte) e divulgar o
+  // horizonte; o modo legado '1º Pقيto' continua coberto no displayModel.test.
+  assert.ok(html.includes('Resultado da Jornada'), 'rótulo da jornada ausente');
+  assert.ok(html.includes('incondicional'), 'estimativa incondicional não divulgada');
+  assert.ok(html.includes('Jornada Concluída'), 'linha de horizonte ausente');
   assert.ok(html.includes('todos os runs'), 'divulgação da contagem negativa ausente');
   // Ciclo G · B: o cone de percentis diários também divulga a população.
+  // R1: o texto da população é por modo (lifecycle: 'incondicional sobre N de M
+  // runs'; legado: 'N de M runs terminais') — o cone nunca fica sem denominador.
   assert.ok(html.includes('Percentis diários'), 'divulgação do cone ausente');
-  assert.ok(html.includes('runs terminais'), 'população do cone ausente');
+  assert.ok(
+    html.includes('runs terminais') || html.includes('incondicional sobre'),
+    'população do cone ausente'
+  );
   assert.ok(html.includes('92%'), 'win rate funded default exposto');
 });
 

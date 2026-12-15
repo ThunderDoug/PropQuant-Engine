@@ -46,17 +46,30 @@ export function buildMonteCarloKpiDisplay(summary: MonteCarloSummary): MonteCarl
     stopOutPct: `${summary.stopOutRatePct.toFixed(1)}%`,
     expectedNet: formatUsd(summary.expectedNetUsd, true),
     expectedNetIsPositive: summary.expectedNetUsd >= 0,
+    // R1 · rótulo por modo de jornada — o mesmo número não significa a mesma
+    // coisa nos dois modos (curto-corte no 1º payout vs. jornada completa):
+    // o rótulo impede confundir "lucro do 1º payout" com "rentabilidade".
     expectedNetLabel:
-      summary.statPopulation === 'all_runs_fallback'
-        ? 'Média do Líquido (fallback: todos os runs)'
-        : 'Média do Líquido (runs terminais)',
+      summary.journeyMode === 'lifecycle'
+        ? 'Resultado da Jornada (incondicional · stop ou horizonte)'
+        : summary.statPopulation === 'all_runs_fallback'
+          ? 'Média do Líquido (fallback: todos os runs)'
+          : 'Média do Líquido (1º Payout · runs terminais)',
     statDisclosure:
       summary.statPopulation === 'all_runs_fallback'
         ? `sem runs terminais — média sobre todos os ${summary.numRuns} runs`
-        : `${summary.statSampleSize} de ${summary.numRuns} runs terminais · ${(
-            (summary.incompleteCount / Math.max(1, summary.numRuns)) *
-            100
-          ).toFixed(1)}% censurados excluídos`,
+        : summary.journeyMode === 'lifecycle'
+          ? `média incondicional sobre ${summary.statSampleSize} de ${
+              summary.numRuns
+            } runs · fim por stop ou Jornada Concluída (horizonte ${
+              summary.horizonDays
+            }d) · ${summary.payoutSuccessRatePct.toFixed(
+              1
+            )}% atingiram 1º payout`
+          : `${summary.statSampleSize} de ${summary.numRuns} runs terminais · ${(
+              (summary.incompleteCount / Math.max(1, summary.numRuns)) *
+              100
+            ).toFixed(1)}% censurados excluídos`,
     medianNet: formatUsd(summary.medianNetUsd, true),
     p10Net: formatUsd(summary.p10NetUsd, true),
     p90Net: formatUsd(summary.p90NetUsd, true),

@@ -72,6 +72,7 @@ describe('B-07 · MonteCarlo displayModel (puro)', () => {
       funded101Enabled: true,
       fundedShortTargetUsd: 200,
       fundedStopMaxUsd: 1500,
+      journeyMode: 'first_payout', // R1: golden de display do modo legado
     });
     const kpi = buildMonteCarloKpiDisplay(summary);
 
@@ -80,9 +81,12 @@ describe('B-07 · MonteCarlo displayModel (puro)', () => {
     assert.equal(kpi.payoutSuccessPct, '53.0%');
     assert.equal(kpi.evalPassPct, '63.0%');
     assert.equal(kpi.stopOutPct, '47.0%');
-    assert.equal(kpi.expectedNet, '-$2.540,08');
-    assert.equal(kpi.negativeOutcomePct, '38.0%');
-    assert.equal(kpi.p95Outlay, '$8.358,11');
+    // R1 · rebaseline de valores (contabilidade corrigida — ver
+    // docs/audit/r1-economic-result-semantics-and-correction.md);
+    // classificações idênticas às pré-R1.
+    assert.equal(kpi.expectedNet, '-$2.887,10');
+    assert.equal(kpi.negativeOutcomePct, '63.0%');
+    assert.equal(kpi.p95Outlay, '$6.415,47');
     assert.equal(kpi.avgDays, '6.6d');
 
     // Invariante: o display é sempre o formato do valor do engine.
@@ -94,7 +98,9 @@ describe('B-07 · MonteCarlo displayModel (puro)', () => {
     assert.equal(kpi.expectedNetIsPositive, summary.expectedNetUsd >= 0);
     assert.equal(kpi.negativeOutcomeIsLow, summary.negativeOutcomeRatePct <= 5);
     // Ciclo F · B: rótulo honesto (sem EV enganoso) + divulgação da população.
-    assert.equal(kpi.expectedNetLabel, 'Média do Líquido (runs terminais)');
+    // R1: o rótulo do modo legado passa a nomear "1º Payout" — nenhum número
+    // é exibido sem dizer QUAL estimativa ele representa.
+    assert.equal(kpi.expectedNetLabel, 'Média do Líquido (1º Payout · runs terminais)');
     assert.match(kpi.statDisclosure, /200 de 200 runs terminais/);
     assert.match(kpi.statDisclosure, /censurados/);
     assert.match(kpi.payoutSuccessPct, /^\d+\.\d%$/);

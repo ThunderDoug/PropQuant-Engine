@@ -478,6 +478,19 @@ export default function App() {
             taxaPrimeiroPayoutPct: Number(monteCarloSummary.payoutSuccessRatePct.toFixed(1)),
             taxaAprovacaoAvaliacaoPct: Number(monteCarloSummary.evalPassRatePct.toFixed(1)),
             mediaLiquida_USD: Number(monteCarloSummary.expectedNetUsd.toFixed(2)),
+            // R1 · nunca sem estimativa nomeada: o que a média representa
+            mediaLiquida_estimativa:
+              monteCarloSummary.journeyMode === 'lifecycle'
+                ? 'jornada completa incondicional (stop ou horizonte)'
+                : 'até o 1º payout (modo legado)',
+            jornada: {
+              modo: monteCarloSummary.journeyMode,
+              horizonteDias: monteCarloSummary.horizonDays,
+              liquidoMedio_ao1Payout_USD: monteCarloSummary.avgNetAtFirstPayoutUsd,
+              payoutsPorJornada: monteCarloSummary.avgPayoutsPerRun,
+              grossPayoutsRecebidos_USD: monteCarloSummary.avgGrossPayoutsReceivedUsd,
+              jornadasConcluidasNoHorizonte: monteCarloSummary.completedAtHorizonCount,
+            },
             populacaoEstatistica: monteCarloSummary.statPopulation,
             amostraEstatisticaN: monteCarloSummary.statSampleSize,
             runsCensurados: monteCarloSummary.incompleteCount,

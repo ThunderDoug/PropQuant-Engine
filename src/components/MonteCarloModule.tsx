@@ -250,7 +250,11 @@ export function MonteCarloModule({
             onClick={() =>
               onConsultIntent(
                 'A',
-                `Audite esta simulação Monte Carlo (${summary.numRuns} rodadas) para a mesa ${firm.name} (${firm.model}): Taxa de 1º Payout ${kpi.payoutSuccessPct}, Passam da Avaliação ${kpi.evalPassPct}, Média do líquido (${kpi.statDisclosure}) ${kpi.expectedNet}, Mediana P50 ${kpi.medianNet}, P10 ${kpi.p10Net}, P90 ${kpi.p90Net}, Probabilidade de resultado < $0 sobre todos os runs (inclui censurados) de ${kpi.negativeOutcomePct} e Capital Real P95 exigido na corretora de ${kpi.p95Outlay}. Proteção Anti-Loss Duplo: ${protectDoubleLoss ? 'ATIVA' : 'DESATIVADA'}. Funded 10:1: ${funded101Enabled ? `ATIVO (alvo ${formatUsd(funded101Inputs.shortTargetUsd)}, win ${funded101Inputs.statisticalWinRatePct}%)` : 'DESATIVADO'}. Avalie se a estratégia tem expectativa matemática positiva e onde estão os maiores riscos.`
+                `Audite esta simulação Monte Carlo (${summary.numRuns} rodadas) para a mesa ${firm.name} (${firm.model}): ${
+                  summary.journeyMode === 'lifecycle'
+                    ? `Resultado da Jornada completa — incondicional, fim por stop ou horizonte de ${summary.horizonDays}d (${kpi.statDisclosure}) ${kpi.expectedNet}; líquido médio AO 1º PAYOUT (estimativa distinta, só quem pagou): ${summary.avgNetAtFirstPayoutUsd !== null ? formatUsd(summary.avgNetAtFirstPayoutUsd, true) : '—'}; payouts por jornada: ${summary.avgPayoutsPerRun.toFixed(2)}; `
+                    : `Média do líquido ATÉ o 1º payout (modo legado — não é a jornada completa) (${kpi.statDisclosure}) ${kpi.expectedNet}; `
+                }Taxa de 1º Payout ${kpi.payoutSuccessPct}, Passam da Avaliação ${kpi.evalPassPct}, Mediana P50 ${kpi.medianNet}, P10 ${kpi.p10Net}, P90 ${kpi.p90Net}, Probabilidade de resultado < $0 sobre todos os runs (inclui censurados) de ${kpi.negativeOutcomePct} e Capital Real P95 exigido na corretora de ${kpi.p95Outlay}. Proteção Anti-Loss Duplo: ${protectDoubleLoss ? 'ATIVA' : 'DESATIVADA'}. Funded 10:1: ${funded101Enabled ? `ATIVO (alvo ${formatUsd(funded101Inputs.shortTargetUsd)}, win ${funded101Inputs.statisticalWinRatePct}%)` : 'DESATIVADO'}. Avalie se a estratégia tem expectativa matemática positiva e onde estão os maiores riscos.`
               )
             }
             className="inline-flex h-10 items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 text-xs font-semibold text-slate-800 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-[#111827] dark:text-slate-100 dark:hover:bg-slate-800 whitespace-nowrap shrink-0"
@@ -989,7 +993,9 @@ export function MonteCarloModule({
                 <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
                   <tr>
                     <td className="px-6 py-3.5 font-semibold text-emerald-600 dark:text-emerald-400">
-                      1º Payout Concluído (Cenário B)
+                      {summary.journeyMode === 'lifecycle'
+                        ? '1º Payout · Líquido acumulado (Cenário B)'
+                        : '1º Payout Concluído (Cenário B)'}
                     </td>
                     <td className="px-4 py-3.5 text-right font-mono tabular-nums text-slate-700 dark:text-slate-200">
                       {summary.payoutCount.toLocaleString('pt-BR')}
@@ -1001,6 +1007,42 @@ export function MonteCarloModule({
                       {summary.payoutCount > 0 ? formatUsd(summary.avgPayoutNetUsd, true) : '—'}
                     </td>
                   </tr>
+
+                  {summary.journeyMode === 'lifecycle' && (
+                    <tr>
+                      <td className="px-6 py-3.5 font-semibold text-emerald-600 dark:text-emerald-400">
+                        Payouts da Jornada (por evento · bruto ao trader)
+                      </td>
+                      <td className="px-4 py-3.5 text-right font-mono tabular-nums text-slate-700 dark:text-slate-200">
+                        {summary.avgPayoutsPerRun.toFixed(2)} / jornada
+                      </td>
+                      <td className="px-4 py-3.5 text-right font-mono tabular-nums text-slate-600 dark:text-slate-300">
+                        —
+                      </td>
+                      <td className="px-6 py-3.5 text-right font-mono tabular-nums text-slate-700 dark:text-slate-200">
+                        {summary.payoutCount > 0
+                          ? formatUsd(summary.avgGrossPayoutsReceivedUsd / Math.max(1, summary.avgPayoutsPerRun), true)
+                          : '—'}
+                      </td>
+                    </tr>
+                  )}
+
+                  {summary.journeyMode === 'lifecycle' && (
+                    <tr>
+                      <td className="px-6 py-3.5 font-semibold text-sky-700 dark:text-sky-400">
+                        Jornada Concluída (horizonte · sem stop)
+                      </td>
+                      <td className="px-4 py-3.5 text-right font-mono tabular-nums text-slate-700 dark:text-slate-200">
+                        {summary.completedAtHorizonCount.toLocaleString('pt-BR')}
+                      </td>
+                      <td className="px-4 py-3.5 text-right font-mono tabular-nums text-sky-700 dark:text-sky-400">
+                        {((summary.completedAtHorizonCount / summary.numRuns) * 100).toFixed(1)}%
+                      </td>
+                      <td className="px-6 py-3.5 text-right text-slate-500 dark:text-slate-400">
+                        fim por horizonte de {summary.horizonDays}d (censura tratada como desfecho)
+                      </td>
+                    </tr>
+                  )}
 
                   <tr>
                     <td className="px-6 py-3.5 font-semibold text-slate-800 dark:text-slate-200">
