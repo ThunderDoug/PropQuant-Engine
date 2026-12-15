@@ -15,6 +15,7 @@ import {
   type ContractualPayoffResult,
 } from './contractualPayoffEngine.ts';
 import type { JointAccountOutcome } from './jointScenarioEngine.ts';
+import { OPTIMIZATION_ASSUMPTION_NOTES } from './contractualPayoffOptimizationEngine.ts';
 
 export interface HedgeRatioAccount {
   accountId: string;
@@ -78,6 +79,8 @@ export interface HedgeRatioOptimizationResult {
   searchNodes: number;
   feasibleCandidates: number;
   objectivePriority: string[];
+  /** Premissas do modelo — sempre exibidas na UI (B-09). */
+  assumptionNotes: string[];
   reason: string | null;
 }
 
@@ -340,6 +343,7 @@ export function optimizeContractAwareHedgeRatios(
       searchNodes,
       feasibleCandidates,
       objectivePriority: OBJECTIVE_PRIORITY,
+      assumptionNotes: [...OPTIMIZATION_ASSUMPTION_NOTES],
       reason: 'No hedge ratio vector satisfies the configured contractual and portfolio loss constraints.',
     };
   }
@@ -358,6 +362,7 @@ export function optimizeContractAwareHedgeRatios(
     searchNodes,
     feasibleCandidates,
     objectivePriority: OBJECTIVE_PRIORITY,
+    assumptionNotes: [...OPTIMIZATION_ASSUMPTION_NOTES],
     reason: null,
   };
 }

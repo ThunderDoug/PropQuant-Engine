@@ -381,6 +381,20 @@
 - **Testes:** unit (presença/contagem), teste de UI via displayModel (B-07).
 - **Riscos de regressão:** praticamente nenhum; cuidado com type-only consumers.
 
+### B-09 — Implementado (Phase 6)
+
+- `OPTIMIZATION_ASSUMPTION_NOTES` exportado por `contractualPayoffOptimizationEngine`
+  (fonte única; hedge importa) com as 2 frases fixas versionadas; campo
+  **obrigatório** `assumptionNotes: string[]` em `ContractualPayoffOptimizationResult`
+  e `HedgeRatioOptimizationResult`, preenchido em **todos** os returns (optimal e
+  infeasible dos dois engines).
+- UI: lista sempre visível (bullet, sem tooltip) renderizada nos **4 branches** do
+  Optimization tab (Fase 7 optimal/infeasible + Fase 8 optimal/infeasible).
+- **Nenhuma mudança de cálculo** — só campos/texto adicionais.
+- Testes (`tests/assumptionNotes.test.ts`, 3): presença nos 4 status, igualdade
+  literal entre os dois engines, constantes vs `EXPECTED_NOTES`. **158/158**,
+  tsc/build/audits 0.
+
 ## B-10 (P2) — Matriz de semânticas + convergência entre os caminhos de simulação
 
 - **Problema:** 2 MCs e 3 caminhos de portfólio (A2/A4) com semânticas potencialmente

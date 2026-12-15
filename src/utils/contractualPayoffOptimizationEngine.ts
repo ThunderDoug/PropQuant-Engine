@@ -16,6 +16,12 @@ import {
 } from './contractualPayoffEngine.ts';
 import type { JointAccountOutcome } from './jointScenarioEngine.ts';
 
+/** Premissas versionadas exibidas junto ao resultado (B-09). Texto fixo. */
+export const OPTIMIZATION_ASSUMPTION_NOTES: readonly string[] = [
+  'Avaliação one-step: sem drawdown/daily-loss path-dependent; breach depende do accountStatus informado na matriz.',
+  'Resultado condicional à matriz de cenários; matriz não representa regime futuro.',
+];
+
 export interface ContractAlternative {
   alternativeId: string;
   firm: PropFirmPreset;
@@ -105,6 +111,8 @@ export interface ContractualPayoffOptimizationResult {
   distinctFirmCount: number | null;
   scenarioResults: ContractOptimizationScenarioResult[];
   contractWarnings: string[];
+  /** Premissas do modelo — sempre exibidas na UI (B-09). */
+  assumptionNotes: string[];
   reason: string | null;
   alternativeDiagnostics: ContractAlternativeDiagnostic[];
   objectivePriority: string[];
@@ -519,6 +527,7 @@ export function optimizeContractualPayoffAllocation(
       distinctFirmCount: null,
       scenarioResults: [],
       contractWarnings: [],
+      assumptionNotes: [...OPTIMIZATION_ASSUMPTION_NOTES],
       reason: 'No complete contract assignment satisfies the configured contractual, diversification, and payout-opportunity constraints.',
       alternativeDiagnostics,
       objectivePriority: OBJECTIVE_PRIORITY,
@@ -546,6 +555,7 @@ export function optimizeContractualPayoffAllocation(
     distinctFirmCount: winner.distinctFirmCount,
     scenarioResults: winner.scenarioResults,
     contractWarnings: winner.contractWarnings,
+    assumptionNotes: [...OPTIMIZATION_ASSUMPTION_NOTES],
     reason: null,
     alternativeDiagnostics,
     objectivePriority: OBJECTIVE_PRIORITY,

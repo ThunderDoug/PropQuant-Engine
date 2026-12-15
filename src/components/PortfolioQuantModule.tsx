@@ -2566,11 +2566,27 @@ export function PortfolioQuantModule({
                   <p className="text-[11px] text-slate-500 dark:text-slate-400">
                     Avaliados {phase8Result.data.searchNodes} vetores · {phase8Result.data.feasibleCandidates} viáveis.
                   </p>
+                  <ul className="space-y-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                    {phase8Result.data.assumptionNotes.map((note) => (
+                      <li key={note} className="flex gap-1.5">
+                        <span aria-hidden="true">•</span>
+                        <span>{note}</span>
+                      </li>
+                    ))}
+                  </ul>
                 </div>
               ) : (
                 <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-200">
                   <p className="font-semibold">Inviável sob as restrições atuais</p>
                   <p className="mt-1">{phase8Result.data.reason}</p>
+                  <ul className="space-y-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                    {phase8Result.data.assumptionNotes.map((note) => (
+                      <li key={note} className="flex gap-1.5">
+                        <span aria-hidden="true">•</span>
+                        <span>{note}</span>
+                      </li>
+                    ))}
+                  </ul>
                 </div>
               )
             ) : null}
@@ -2714,11 +2730,27 @@ export function PortfolioQuantModule({
                     Combinações avaliadas: {phase7Result.data.searchNodes} · Completude conjunta:{' '}
                     {formatPct(phase7Result.data.contractCompletenessProbability ?? 0, 0)}.
                   </p>
+                  <ul className="space-y-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                    {phase7Result.data.assumptionNotes.map((note) => (
+                      <li key={note} className="flex gap-1.5">
+                        <span aria-hidden="true">•</span>
+                        <span>{note}</span>
+                      </li>
+                    ))}
+                  </ul>
                 </div>
               ) : (
                 <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-200">
                   <p className="font-semibold">Nenhuma alocação contratual viável</p>
                   <p className="mt-1">{phase7Result.data.reason}</p>
+                  <ul className="space-y-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                    {phase7Result.data.assumptionNotes.map((note) => (
+                      <li key={note} className="flex gap-1.5">
+                        <span aria-hidden="true">•</span>
+                        <span>{note}</span>
+                      </li>
+                    ))}
+                  </ul>
                 </div>
               )
             ) : null}
