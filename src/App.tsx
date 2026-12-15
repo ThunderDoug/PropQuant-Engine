@@ -26,7 +26,8 @@ import {
   TradeSizingInputs,
   WorkspaceSection,
 } from './types/quant';
-import { normalizePropFirmPreset, validateFirmContract } from './utils/contractual';
+import { validateFirmContract } from './utils/contractual';
+import { CURRENT_CATALOG_VERSION, migrateFirmsCatalog, STORAGE_KEYS } from './utils/catalogStorage';
 import {
   calculateArbitrage,
   calculateCapitalBonus,
@@ -37,15 +38,6 @@ import {
   generateStopOutTrajectory,
   runDailySimulation,
 } from './utils/quantEngine';
-
-const STORAGE_KEYS = {
-  theme: 'propquant_theme_v1',
-  firms: 'propquant_firms_2026_v1',
-  firmsCatalogVersion: 'propquant_firms_catalog_v2',
-  simulations: 'propquant_simulations_v1',
-};
-
-const CURRENT_CATALOG_VERSION = '2026-nov-contractual-v3';
 
 function loadStoredJson<T>(key: string, fallback: T): T {
   try {
@@ -62,39 +54,17 @@ function loadMergedFirms(): PropFirmPreset[] {
     STORAGE_KEYS.firms,
     null
   );
-  if (!stored || !Array.isArray(stored) || stored.length === 0) {
-    window.localStorage.setItem(STORAGE_KEYS.firmsCatalogVersion, CURRENT_CATALOG_VERSION);
-    return DEFAULT_PROP_FIRMS_2026;
-  }
-
   const version = window.localStorage.getItem(STORAGE_KEYS.firmsCatalogVersion);
-  if (version === CURRENT_CATALOG_VERSION) {
-    return stored.map((item) => normalizePropFirmPreset(item));
+  const { firms, migratedFrom } = migrateFirmsCatalog(stored, version);
+  // Carimbo da versão preserva o comportamento anterior: grava quando não há
+  // dados persistidos ou quando a versão diverge do catálogo atual.
+  if (!stored || !Array.isArray(stored) || stored.length === 0 || version !== CURRENT_CATALOG_VERSION) {
+    window.localStorage.setItem(STORAGE_KEYS.firmsCatalogVersion, CURRENT_CATALOG_VERSION);
   }
-
-  // Upgrade catalog safely: preserve custom firms and user-assumed overrides while upgrading official presets
-  const defaultsMap = new Map(DEFAULT_PROP_FIRMS_2026.map((f) => [f.id, f]));
-  const migrated: PropFirmPreset[] = [];
-  const seenIds = new Set<string>();
-
-  for (const raw of stored) {
-    const normalized = normalizePropFirmPreset(raw);
-    seenIds.add(normalized.id);
-    if (normalized.isCustom || normalized.verificationStatus === 'user_assumed') {
-      migrated.push(normalized);
-    } else {
-      migrated.push(defaultsMap.get(normalized.id) ?? normalized);
-    }
+  if (migratedFrom !== null) {
+    console.info(`[PropQuant] Catálogo migrado de "${migratedFrom}" para ${CURRENT_CATALOG_VERSION}.`);
   }
-
-  for (const def of DEFAULT_PROP_FIRMS_2026) {
-    if (!seenIds.has(def.id)) {
-      migrated.push(def);
-    }
-  }
-
-  window.localStorage.setItem(STORAGE_KEYS.firmsCatalogVersion, CURRENT_CATALOG_VERSION);
-  return migrated;
+  return firms;
 }
 
 export default function App() {

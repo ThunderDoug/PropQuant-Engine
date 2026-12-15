@@ -464,6 +464,27 @@
   **antes** da extração com a função ainda em App.tsx? não é importável → escrever o
   teste contra a função extraída e validar manualmente que o diff é de movimento puro).
 
+### B-11 — Implementado (Phase 6)
+
+- **Novo** `src/utils/catalogStorage.ts`: `STORAGE_KEYS`, `CURRENT_CATALOG_VERSION`
+  e **`migrateFirmsCatalog(raw, storedVersion)` pura** → `{ firms, migratedFrom }`
+  (sem dados → defaults; versão igual → normaliza sem migrar; versão
+  diferente/ausente → preserva custom/user_assumed, aplica defaults para ids
+  oficiais conhecidos, **descarta ids oficiais removidos** (critério de aceite —
+  era mantido antes via `?? normalized`), anexa defaults ausentes).
+- **`App.tsx` reduzido ao call-site**: `loadMigratedFirms` lê o JSON + versão,
+  chama `migrateFirmsCatalog`, carimba a versão **exatamente quando o código
+  antigo carimbava** (sem dados OU versão divergente) e registra
+  `console.info` quando `migratedFrom !== null` (auto-silencioso após 1ª
+  migração; exibição na UI continua para futuro). Import de
+  `normalizePropFirmPreset` removido do App (só o módulo novo usa).
+- **`tests/catalogStorage.test.ts` (5/5)**: fixture legada vN→v3 (oficial vira
+  default, custom/user_assumed preservados, defaults novos anexados);
+  **idempotência** (migrar 2× = migrar 1×, e versão igual não regrava); id novo
+  fora do catálogo mantido; id oficial removido descartado; versão igual +
+  sem dados.
+- Compatibilidade: assinatura do fluxo do App inalterada; **167/167**, tsc/build/audits 0.
+
 ## B-12 (P2) — Decomposição gradual do god-module `quantEngine.ts`
 
 - **Problema:** 2.437 LOC, 21 exports (A1) — qualquer toque afeta 6+ módulos; refatoração
