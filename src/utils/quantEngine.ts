@@ -37,96 +37,28 @@ import { validateFirmContract } from './contractual.ts';
 import { sanitizeCsvCell } from './security.ts';
 
 // ---------------------------------------------------------------------------
-// Financial Precision & Rounding Policies
-// ---------------------------------------------------------------------------
+import {
+  isFiniteNonNegative,
+  roundTo,
+  roundCurrency,
+  roundPoints,
+  formatUsd,
+} from './quant/format';
+import { ContractIncompleteError } from './quant/errors';
+import { createSeededPrng } from './quant/prng';
 
-export function roundTo(value: number, decimals: number): number {
-  if (!Number.isFinite(value)) return 0;
-  const factor = 10 ** decimals;
-  const adjusted = value + Math.sign(value) * 1e-9;
-  const rounded = Math.round(adjusted * factor) / factor;
-  return Object.is(rounded, -0) ? 0 : rounded;
-}
-
-export function roundCurrency(value: number): number {
-  return roundTo(value, 2);
-}
-
-export function roundLots(value: number): number {
-  return roundTo(value, 2);
-}
-
-export function roundFactor(value: number): number {
-  return roundTo(value, 4);
-}
-
-export function roundPoints(value: number, tickPrecision = 1): number {
-  return roundTo(value, Math.max(0, Math.min(6, tickPrecision)));
-}
-
-function isFiniteNonNegative(value: number): boolean {
-  return Number.isFinite(value) && value >= 0;
-}
-
-/**
- * Thrown by the daily / Monte Carlo engines when the selected firm contract
- * has missing critical fields. Fail-closed: unknown contract data is never
- * silently substituted with 0 or with an unrestricted rule.
- */
-export class ContractIncompleteError extends Error {
-  readonly missingCriticalFields: string[];
-
-  constructor(missingCriticalFields: string[]) {
-    super(
-      `Contrato incompleto — simulação bloqueada (fail-closed): ${missingCriticalFields.join(' · ')}`
-    );
-    this.name = 'ContractIncompleteError';
-    this.missingCriticalFields = missingCriticalFields;
-  }
-}
-
-// Deterministic Seeded PRNG (Mulberry32) for reproducible Monte Carlo runs
-export function createSeededPrng(seedInput?: number): { next: () => number; seed: number } {
-  const seed =
-    typeof seedInput === 'number' && Number.isFinite(seedInput)
-      ? (Math.trunc(seedInput) >>> 0) || 1
-      : ((Date.now() ^ 0x9e3779b9) >>> 0) || 1;
-  let state = seed;
-  const next = () => {
-    state = (state + 0x6d2b79f5) | 0;
-    let t = Math.imul(state ^ (state >>> 15), 1 | state);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-  return { next, seed };
-}
-
-// ---------------------------------------------------------------------------
-// Formatting Helpers
-// ---------------------------------------------------------------------------
-
-export function formatUsd(value: number, showSign = false): string {
-  const safe = Number.isFinite(value) ? value : 0;
-  const abs = Math.abs(safe);
-  const formatted = new Intl.NumberFormat('pt-BR', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(abs);
-
-  if (safe < 0) return `-$${formatted}`;
-  if (showSign && safe > 0) return `+$${formatted}`;
-  return `$${formatted}`;
-}
-
-export function formatLot(value: number): string {
-  return (Number.isFinite(value) ? value : 0).toFixed(2);
-}
-
-export function formatFactor(value: number): string {
-  return (Number.isFinite(value) ? value : 0).toFixed(4);
-}
-
-// ---------------------------------------------------------------------------
+export {
+  roundTo,
+  roundCurrency,
+  roundLots,
+  roundFactor,
+  roundPoints,
+  formatUsd,
+  formatLot,
+  formatFactor,
+} from './quant/format';
+export { ContractIncompleteError } from './quant/errors';
+export { createSeededPrng } from './quant/prng';
 // Module 1: Arbitrage & Asymmetric Hedging Engine
 // ---------------------------------------------------------------------------
 
