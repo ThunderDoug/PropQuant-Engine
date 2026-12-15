@@ -503,12 +503,15 @@ describe('Quant Engine — Seeded Monte Carlo Determinism & CSV Security', () =>
     };
     const out = calculateArbitrage(arb);
 
+    // R1: pin do modo legado — a invari payout+stop+censurados == numRuns é
+    // específica de first_payout (em lifecycle payout é evento e pode sobrepor).
     const runA = runMonteCarloSimulation(firm, arb, out.hedgeFactor, {
       numRuns: 200,
       seed: 424242,
       funded101Enabled: true,
       fundedShortTargetUsd: 200,
       fundedStopMaxUsd: 1500,
+      journeyMode: 'first_payout',
     });
     const runB = runMonteCarloSimulation(firm, arb, out.hedgeFactor, {
       numRuns: 200,
@@ -516,6 +519,7 @@ describe('Quant Engine — Seeded Monte Carlo Determinism & CSV Security', () =>
       funded101Enabled: true,
       fundedShortTargetUsd: 200,
       fundedStopMaxUsd: 1500,
+      journeyMode: 'first_payout',
     });
 
     assert.equal(runA.seedUsed, 424242);
@@ -1244,6 +1248,8 @@ describe('B-06 · Characterization: stop-out trajectories, PRNG, method101 guard
       funded101Enabled: true,
       fundedShortTargetUsd: 200,
       fundedStopMaxUsd: 1500,
+      // R1: golden congelado do modo first_payout (semântica legada preservada).
+      journeyMode: 'first_payout',
     });
     assert.equal(run.seedUsed, 424242);
     // Contagens congeladas — qualquer mudança de semântica do MC altera estes números.
@@ -1259,18 +1265,23 @@ describe('B-06 · Characterization: stop-out trajectories, PRNG, method101 guard
     assert.equal(run.evalPassRatePct, 63);
     assert.equal(run.payoutSuccessRatePct, 53);
     assert.equal(run.stopOutRatePct, 47);
-    assert.equal(run.negativeOutcomeRatePct, 38);
-    assert.equal(run.expectedNetUsd, -2540.08);
-    assert.equal(run.medianNetUsd, 150);
-    assert.equal(run.p10NetUsd, -7908.11);
-    assert.equal(run.p90NetUsd, 2604.5);
+    // R1 · rebaseline de valores (correção documentada: perdas já realizadas
+    // do hedge deixam de ser re-alavancadas — ver
+    // docs/audit/r1-economic-result-semantics-and-correction.md).
+    // Classificações (74/20/106 e 63/53/47) idênticas ao pré-R1: os caminhos
+    // dos runs não mudaram, apenas a contabilidade de caixa consolidada.
+    assert.equal(run.negativeOutcomeRatePct, 63);
+    assert.equal(run.expectedNetUsd, -2887.1);
+    assert.equal(run.medianNetUsd, -4518.65);
+    assert.equal(run.p10NetUsd, -5321);
+    assert.equal(run.p90NetUsd, 150);
     // Ciclo F · B: população estatística explícita no summary (golden sem censurados).
     assert.equal(run.statPopulation, 'terminal_only');
     assert.equal(run.statSampleSize, 200);
     assert.equal(run.avgDaysToFinish, 6.59);
-    assert.equal(run.avgMaxBrokerOutlayUsd, 4436.69);
-    assert.equal(run.minNetUsd, -7908.11);
-    assert.equal(run.maxNetUsd, 2645);
+    assert.equal(run.avgMaxBrokerOutlayUsd, 3406.62);
+    assert.equal(run.minNetUsd, -13253.11);
+    assert.equal(run.maxNetUsd, 150);
   });
 });
 
@@ -1321,6 +1332,7 @@ describe('B-01 · MC obeys breachMode soft via shared evaluateDailyBreach (Q-01)
       seed: 424242,
       sizingMode: 'meta_dias_rr',
       funded101Enabled: false,
+      journeyMode: 'first_payout', // R1: contagens congeladas do modo legado
     });
 
   it('evaluateDailyBreach: unit matrix hard/soft/window/phase', () => {
@@ -1511,6 +1523,7 @@ describe('B-02 · MC intraday adverse parity + trailing floor false-positive fix
       sizingMode: 'meta_dias_rr',
       funded101Enabled: false,
       intradayAdverseOffsetUsd,
+      journeyMode: 'first_payout', // R1: baseline legado congelada
     });
 
   it('computeIntradayWorstEquity: adverse > 0 usa abertura − dip; ausente usa fechamento', () => {

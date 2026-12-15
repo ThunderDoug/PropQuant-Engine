@@ -339,7 +339,12 @@ export interface ChatMessage {
 
 export type JourneyPhase = 'Fase 1' | 'Fase 2' | 'Funded';
 
-export type JourneyStatus = 'Em Andamento' | 'Aprovado para Saque' | 'Reprovado (Stop)';
+export type JourneyStatus =
+  | 'Em Andamento'
+  | 'Aprovado para Saque'
+  | 'Reprovado (Stop)'
+  /** R1 · modo lifecycle: jornada termina no horizonte fixo sem breach. */
+  | 'Jornada Concluída';
 
 export type AccountLifecycleState =
   | 'evaluation_phase_1'
@@ -537,6 +542,29 @@ export interface MonteCarloPercentilePoint {
 export interface MonteCarloSummary {
   numRuns: number;
   seedUsed: number;
+  /**
+   * R1 · semântica da jornada:
+   * - 'first_payout' (legado): termina no 1º payout aprovado; censurados =
+   *   'Em Andamento' no horizonte (população B-14).
+   * - 'lifecycle' (default): segue após cada payout (novo ciclo contratual)
+   *   até STOP ou horizonte fixo — todo run é terminal
+   *   ('Jornada Concluída' no horizonte), estimando o líquido acumulado da
+   *   jornada de vida.
+   */
+  journeyMode: 'first_payout' | 'lifecycle';
+  /** Horizonte fixo da jornada (maxDays) — fronteira da estimativa em lifecycle. */
+  horizonDays: number;
+  /**
+   * R1 · líquido CONSOLIDADO no momento do 1º payout, condicional a ≥1 payout
+   * (null quando nenhum run alcançou payout). NÃO é o resultado de vida.
+   */
+  avgNetAtFirstPayoutUsd: number | null;
+  /** Média de payouts por run (eventos — em lifecycle podem ser ≥1/run). */
+  avgPayoutsPerRun: number;
+  /** Média (soma de payouts brutos recebidos) por run, sobre TODOS os runs. */
+  avgGrossPayoutsReceivedUsd: number;
+  /** Runs que completaram o horizonte sem breach (lifecycle; 0 em first_payout). */
+  completedAtHorizonCount: number;
   evalPassRatePct: number;
   payoutSuccessRatePct: number;
   stopOutRatePct: number;
@@ -558,6 +586,12 @@ export interface MonteCarloSummary {
   /**
    * Média do líquido final sobre a população estatística acima — NÃO é uma
    * expectativa incondicional quando há runs censurados (Ciclo F · B).
+   *
+   * R1 · por modo:
+   * - 'lifecycle' (default): INCONDICIONAL — média sobre todos os runs do
+   *   líquido acumulado da jornada até stop/horizonte (sem censurados);
+   * - 'first_payout': média dos runs terminais (payout/stop) — censurados
+   *   excluídos (disclosure statSampleSize/statPopulation).
    */
   expectedNetUsd: number;
   medianNetUsd: number;
@@ -573,6 +607,12 @@ export interface MonteCarloSummary {
   avgDaysToFinish: number;
   avgMaxBrokerOutlayUsd: number;
   p95MaxBrokerOutlayUsd: number;
+  /**
+   * Líquido no 1º payout (condicional):
+   * - first_payout: média do líquido final dos runs terminais em payout;
+   * - lifecycle: média do líquido no momento do 1º payout (≥1 payout).
+   * Nunca é o resultado de vida — ver journeyMode/expectedNetUsd.
+   */
   avgPayoutNetUsd: number;
   avgStopNetUsd: number;
   samplePaths: MonteCarloSamplePath[];
