@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import { createServer as createHttpServer } from 'node:http';
 import express from 'express';
 import type { NextFunction, Request, Response } from 'express';
 import { existsSync } from 'fs';
@@ -371,13 +372,21 @@ export function createApp(options: CreateAppOptions = {}): express.Express {
 
 async function startServer() {
   const app = createApp();
+  // Um ÚNICO http server para express + WebSocket do Vite (HMR). Em
+  // middlewareMode sem `ws.server`, o Vite sobe um servidor ws órfão na porta
+  // 24678 e o cliente (browser) falha ao conectar na origem da página com
+  // "[vite] failed to connect to websocket (WebSocket closed without opened.)".
+  const httpServer = createHttpServer(app);
   if (isDev) {
     const viteReady = import('vite').then(({ createServer }) =>
       createServer({
         server: {
           middlewareMode: true,
           hmr: process.env.DISABLE_HMR !== 'true',
-          ws: process.env.DISABLE_HMR === 'true' ? (false as const) : undefined,
+          ws:
+            process.env.DISABLE_HMR === 'true'
+              ? (false as const)
+              : { server: httpServer },
         },
         appType: 'spa',
       })
@@ -410,7 +419,7 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  httpServer.listen(PORT, '0.0.0.0', () => {
     logServerEvent('info', 'server_listening', {
       port: PORT,
       mode: isDev ? 'development' : 'production',
