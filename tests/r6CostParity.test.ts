@@ -134,27 +134,41 @@ describe('R6 · Paridade de custo de execução (Workstream D)', () => {
     assert.equal(m15.stopOutRatePct, m0.stopOutRatePct);
   });
 
-  it('T6 · DIVERGÊNCIA documentada: daily protegido re-alavanca com brokerCum bruto (MC usa clamp)', () => {
-    // O MC usa realizedBrokerPnl = max(brokerCum, 0) (R1: sem re-alavancar
-    // perdas). O daily usa brokerCum BRUTO — comportamento pré-existente
-    // preservado (R1–R5 goldens intocados). Com custo, brokerCum cai ⇒ o F
-    // do daily SOBE nos dias seguintes. Este teste fixa o contrato atual;
-    // alinhar daily↔MC exige ciclo autorizado (ver r6-execution-cost-parity.md).
+  it('T6 · PARIDADE pós-fix (R7): F do daily invariante ao custo e Δliquido = −custo total', () => {
+    // R7 · justificação da mudança de contrato (ver r7-mc-daily-reconciliation.md):
+    // o daily usava brokerCum BRUTO em neededBrokerGain — re-alavancava perdas
+    // prévias do hedge e fazia F(custo>0) > F(custo=0) (divergência com o MC,
+    // fixada aqui no R6). O clamp honesto do R1 §5 (max(brokerCum,0)) foi
+    // aplicado ao daily: o F diário passa a ser INVARIANTE ao custo de execução
+    // (feesPaid não inclui custo de execução) e o efeito do custo aparece
+    // exatamente na identidade de caixa.
     const pd0 = runDaily(0, { protectDoubleLoss: true });
     const pd30 = runDaily(30, { protectDoubleLoss: true });
-    assert.equal(pd0.steps.length, pd30.steps.length);
-    // dia 0: brokerCum ainda é 0 nos dois → F idêntico
-    assert.equal(pd0.steps[0]!.appliedHedgeFactor, pd30.steps[0]!.appliedHedgeFactor);
-    // dias seguintes: custo reduz brokerCum ⇒ F(c30) ≥ F(c0)
-    let strictlyGreater = false;
-    for (let i = 1; i < pd0.steps.length; i++) {
-      assert.ok(
-        pd30.steps[i]!.appliedHedgeFactor >= pd0.steps[i]!.appliedHedgeFactor,
-        `dia ${i}: F(c30)=${pd30.steps[i]!.appliedHedgeFactor} ≥ F(c0)=${pd0.steps[i]!.appliedHedgeFactor}`,
+    assert.equal(pd0.steps.length, pd30.steps.length, 'mesmos passos (caminho não muda)');
+    // F idêntico passo a passo entre bandas de custo (sem re-leveraging)
+    pd0.steps.forEach((step, i) => {
+      assert.equal(
+        step.appliedHedgeFactor,
+        pd30.steps[i]!.appliedHedgeFactor,
+        `dia ${i}: F(c0)=${step.appliedHedgeFactor} ≡ F(c30)=${pd30.steps[i]!.appliedHedgeFactor}`,
       );
-      if (pd30.steps[i]!.appliedHedgeFactor > pd0.steps[i]!.appliedHedgeFactor) strictlyGreater = true;
-    }
-    assert.ok(strictlyGreater, 'ao menos um dia com F maior sob custo (re-leveraging do daily)');
+    });
+    // custo cobrado exatamente uma vez por dia elegível
+    assert.equal(pd30.executionCostTotalUsd, 30 * pd30.steps.length, 'custo = 30 × dias elegíveis');
+    assert.equal(pd0.executionCostTotalUsd, 0);
+    // identidade de caixa: ΔfinalNet = −custo total (uma única vez)
+    assert.equal(
+      Number((pd0.finalNetOutcomeUsd - pd30.finalNetOutcomeUsd).toFixed(2)),
+      Number((pd30.executionCostTotalUsd ?? 0).toFixed(2)),
+      'Δ líquido final = custo total',
+    );
+    // ΔbrokerCum = −custo total (custo sai do livro do hedge)
+    const last0 = pd0.steps[pd0.steps.length - 1]!;
+    const last30 = pd30.steps[pd30.steps.length - 1]!;
+    assert.equal(
+      Number((last0.brokerCumulativePnlUsd - last30.brokerCumulativePnlUsd).toFixed(2)),
+      Number((pd30.executionCostTotalUsd ?? 0).toFixed(2)),
+    );
   });
 
   it('T4 · paridade entre jornadas MC: first_payout e lifecycle aplicam custo na mesma direção', () => {

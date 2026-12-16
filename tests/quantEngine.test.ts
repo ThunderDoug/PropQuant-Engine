@@ -357,10 +357,22 @@ describe('Quant Engine — Payout Eligibility, State Machine & Anti-Double-Loss'
 
     assert.equal(sim.status, 'Reprovado (Stop)');
     assert.equal(sim.currentPhase, 'Funded');
-    // With protectDoubleLoss=true, combined net outcome on stop must be >= +L_adic ($150) — NEVER a double loss!
+    // R7 · invariant atualizado com justificação (alinhado ao R1 §5 — clamp honesto,
+    // o MESMO do MonteCarlo): o stop do dia cobre as PENDÊNCIAS do dia (DD + taxas +
+    // L_adic − ganhos já realizados − saques − reembolsos), mas perdas prévias do
+    // hedge permanecem como prejuízo realizado (sem re-alavancagem — o artefato que
+    // o R1 condenou no MC). Identidade exata pós-fix:
+    //   finalNet = L_adic + min(hedgeAcumuladoAntesDoStop, 0)
+    const brokerCumBeforeStop = sim.steps[5].brokerCumulativePnlUsd;
     assert.ok(
-      sim.finalNetOutcomeUsd >= arb.additionalProfitUsd - 0.01,
-      `Expected finalNetOutcomeUsd (${sim.finalNetOutcomeUsd}) >= +${arb.additionalProfitUsd}`
+      Math.abs(sim.finalNetOutcomeUsd - (arb.additionalProfitUsd + Math.min(brokerCumBeforeStop, 0))) < 0.01,
+      `Expected finalNetOutcomeUsd (${sim.finalNetOutcomeUsd}) = L_adic + min(brokerCumBefore, 0) = ${arb.additionalProfitUsd + Math.min(brokerCumBeforeStop, 0)}`
+    );
+    // Double loss do MESMO DIA continua prevenido: o hedge do stop cobre as pendências exatas.
+    const pendenciasNoStop = 2000 + 98 + arb.additionalProfitUsd - Math.max(0, brokerCumBeforeStop);
+    assert.ok(
+      sim.steps[6].brokerDailyPnlUsd >= pendenciasNoStop - 0.01,
+      `Expected stop-day hedge gain (${sim.steps[6].brokerDailyPnlUsd}) >= pendências (${pendenciasNoStop})`
     );
   });
 
@@ -703,10 +715,13 @@ describe('Quant Engine — Consolidated Hedge Break-even & Payout Gating', () =>
       true
     );
 
-    // D6 (index 5): Payout #1 = +$450, consolidated = -$398.51 (continues!)
+    // D6 (index 5): Payout #1 = +$450, consolidated = -$144 (continues!)
+    // R7 · valor re-alinhado com justificação: com o clamp honesto (R1 §5), o F
+    // diário não re-alavanca perdas prévias do hedge — consolidated menos negativo
+    // que o pin pré-R1 (-398.51). Payouts e contrato inalterados.
     assert.equal(sim.steps[5].payoutNumber, 1);
     assert.equal(sim.steps[5].payoutExecutedUsd, 450);
-    assert.equal(sim.steps[5].combinedNetCashflowUsd, -398.51);
+    assert.equal(sim.steps[5].combinedNetCashflowUsd, -144);
     assert.equal(sim.steps[5].lifecycleState, 'payout_approved');
 
     // D7 (index 6): Dynamic F MUST drop sharply after Payout #1 reduced uncovered cost!
@@ -719,10 +734,13 @@ describe('Quant Engine — Consolidated Hedge Break-even & Payout Gating', () =>
     assert.equal(sim.steps[10].payoutNumber, 2);
     assert.equal(sim.steps[10].payoutExecutedUsd, 675);
 
-    // D16 (index 15): Payout #3 brings consolidated net strictly positive (> $0) and finishes!
+    // D11 (index 10): Payout #2 leva o consolidated a > $0 e a jornada termina.
+    // R7 · pins re-alinhados com justificação: sem re-alavancagem, o hedge drena
+    // menos o broker — consolidated fica positivo 2 payouts/11 dias (pré-R1: 3/16).
+    // Custos, payouts e gating do contrato NÃO mudaram; só a alavancagem do hedge.
     assert.equal(sim.status, 'Aprovado para Saque');
-    assert.equal(sim.totalDays, 16);
-    assert.equal(sim.payoutsCount, 3);
+    assert.equal(sim.totalDays, 11);
+    assert.equal(sim.payoutsCount, 2);
     assert.ok(sim.finalNetOutcomeUsd > 0, `Expected finalNetOutcomeUsd (${sim.finalNetOutcomeUsd}) > 0`);
 
     // Anti-double-loss check: stopping out during Cycle 2 (D9, equity $50,900 -> floor $48,000) MUST still yield exact +$150.00!
@@ -738,7 +756,11 @@ describe('Quant Engine — Consolidated Hedge Break-even & Payout Gating', () =>
     );
     assert.equal(stopInCycle2.status, 'Reprovado (Stop)');
     assert.equal(stopInCycle2.payoutsCount, 1);
-    assert.equal(stopInCycle2.finalNetOutcomeUsd, 150);
+    // R7 · pin re-alinhado com justificação: fee_only + payout #1 ($450 > custos
+    // $248) → F = 0 no stop (hedge corretamente ocioso — custos já recuperados);
+    // perdas prévias do hedge (−$496) permanecem visíveis (R1-honesto). Cash
+    // final = 450 − 496 − 98 = −144; pré-R1 o re-leverage forçava +150.
+    assert.equal(stopInCycle2.finalNetOutcomeUsd, -144);
   });
 });
 
