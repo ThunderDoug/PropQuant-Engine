@@ -11,6 +11,7 @@ import type {
 import { maskAccountId, type DatasetRef } from '../types/dataset';
 import { parseAndAnalyze } from '../utils/dataset/intake';
 import { sourceClassAllowsCalibration } from '../utils/dataset/quality';
+import { historyConfigHash, newHistoryId, safeAppendHistoryRecord } from '../utils/history';
 import {
   calibrationGate,
   clusteredBootstrapPositiveRate,
@@ -134,11 +135,55 @@ export function DatasetModule({ onDatasetReady, activeDatasetRef }: DatasetModul
       setClustered(null);
       setGate(null);
       onDatasetReady?.(null);
+      // Histórico · Data Import History — registro imutável da importação (metadados
+      // + fingerprint + contagens; NUNCA as linhas de dados nem credenciais).
+      safeAppendHistoryRecord({
+        type: 'dataset_import',
+        status: run.validation.status === 'invalid' ? 'rejected' : 'completed',
+        id: newHistoryId('dataset_import'),
+        sourceRef: {
+          kind: 'dataset',
+          id: `ds-${run.report.fingerprint.slice(0, 12)}`,
+          name: run.report.datasetName,
+        },
+        relatedIds: [run.report.fingerprint],
+        configHash: historyConfigHash({ fingerprint: run.report.fingerprint, meta }),
+        snapshot: {
+          fileName: fileName || 'dataset.csv',
+          datasetName: run.report.datasetName,
+          datasetVersion: run.report.datasetVersion,
+          fingerprint: run.report.fingerprint,
+          sourceClass: run.report.sourceClass,
+          rawRowCount: run.parsed.rawRowCount,
+          recordsImported: run.parsed.records.length,
+          validRows: run.validation.counts.validRows,
+          rejectedRows: Math.max(0, run.parsed.records.length - run.validation.counts.validRows),
+          errors: run.validation.counts.errors,
+          warnings: run.validation.counts.warnings,
+          reviews: run.validation.counts.reviews,
+          validationStatus: run.validation.status,
+          issueCount: run.validation.issues.length,
+          periodStart: run.report.periodStart,
+          periodEnd: run.report.periodEnd,
+          accounts: run.report.accounts,
+          accountDays: run.report.accountDays,
+        },
+      });
     } catch (e) {
       setParsed(null);
       setValidation(null);
       setReport(null);
       setError(e instanceof Error ? e.message : 'Erro ao processar o dataset.');
+      // §6 · import malformado: registrado como FALHA, sem corromper o resto.
+      safeAppendHistoryRecord({
+        type: 'dataset_import',
+        status: 'failed',
+        id: newHistoryId('dataset_import'),
+        snapshot: {
+          fileName: fileName || 'dataset.csv',
+          error: e instanceof Error ? e.message : String(e),
+        },
+      });
     }
   };
 
@@ -183,6 +228,37 @@ export function DatasetModule({ onDatasetReady, activeDatasetRef }: DatasetModul
         sourceClass: fresh.report.sourceClass,
       };
       onDatasetReady?.(ref);
+      // Histórico · Audit — avaliação do gate de calibração. Apenas DOCUMENTA o
+      // status; não altera o gate nem o fundedWinRate (92% ilustrativo).
+      safeAppendHistoryRecord({
+        type: 'dataset_gate',
+        status: 'completed',
+        sourceRef: { kind: 'dataset', id: ref.id, name: ref.name },
+        relatedIds: [ref.fingerprint],
+        snapshot: {
+          datasetName: ref.name,
+          fingerprint: ref.fingerprint,
+          sourceClass: ref.sourceClass,
+          readyForCalibration: g.readyForCalibration,
+          blockedReasons: g.blockedReasons,
+          checks: g.checks.map((c) => ({ id: c.id, passed: c.passed })),
+          methodologyDocumented: Boolean(meta.methodologyNotes),
+          evidenceApproved,
+          populationMatchesEstimand: populationMatch,
+        },
+      });
+    } catch (e) {
+      // §6 · falha na avaliação fica registrada como falha (e continua
+      // propagando para a UI, comportamento original preservado).
+      safeAppendHistoryRecord({
+        type: 'dataset_gate',
+        status: 'failed',
+        snapshot: {
+          fileName: fileName || 'dataset.csv',
+          error: e instanceof Error ? e.message : String(e),
+        },
+      });
+      throw e;
     } finally {
       setAnalyzing(false);
     }
@@ -199,9 +275,10 @@ export function DatasetModule({ onDatasetReady, activeDatasetRef }: DatasetModul
             Dados de Contas Funded — Importação & Validação
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Processamento 100% local — nada é enviado ao consultor IA nem armazenado além desta
-            sessão (retenção: memória volátil; fechar/recarregar descarta). Identificadores de conta
-            são exibidos mascarados.
+            Processamento 100% local — nada é enviado ao consultor IA. Os dados importados ficam em
+            memória volátil (fechar/recarregar descarta); apenas METADADOS da importação (filename,
+            fingerprint, contagens — sem as linhas) são registrados no Histórico. Identificadores de
+            conta são exibidos mascarados.
           </p>
         </div>
       </div>

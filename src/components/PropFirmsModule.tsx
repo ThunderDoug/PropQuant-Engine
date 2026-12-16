@@ -30,6 +30,7 @@ import {
 } from '../utils/contractual';
 import { exportSimulationsToCsv, formatFactor, formatLot, formatUsd } from '../utils/quantEngine';
 import { deriveEvidenceBadge } from '../utils/quant/savedScenarioEvidence';
+import { safeAppendHistoryRecord } from '../utils/history';
 
 interface PropFirmsModuleProps {
   firms: PropFirmPreset[];
@@ -339,6 +340,12 @@ export function PropFirmsModule({
   const handleDownloadCsv = () => {
     if (simulations.length === 0) return;
     const csv = exportSimulationsToCsv(simulations);
+    // Histórico · Audit — exportação de cenários registrada.
+    safeAppendHistoryRecord({
+      type: 'export_event',
+      status: 'completed',
+      snapshot: { kind: 'simulations_csv', recordCount: simulations.length },
+    });
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -350,6 +357,11 @@ export function PropFirmsModule({
 
   const handleDownloadJson = () => {
     if (simulations.length === 0) return;
+    safeAppendHistoryRecord({
+      type: 'export_event',
+      status: 'completed',
+      snapshot: { kind: 'simulations_json', recordCount: simulations.length },
+    });
     const blob = new Blob([JSON.stringify(simulations, null, 2)], {
       type: 'application/json',
     });

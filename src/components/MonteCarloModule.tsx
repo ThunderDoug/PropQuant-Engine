@@ -1,5 +1,5 @@
 import { AlertTriangle, Activity, Dices, MessageSquare, ShieldCheck, TrendingUp } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArbitrageInputs,
   ConsultIntent,
@@ -17,6 +17,8 @@ import {
 } from '../utils/quantEngine';
 import { buildContractWarningDisplay, buildMonteCarloKpiDisplay } from './monteCarlo/displayModel';
 import { buildScenarioEvidence } from '../utils/quant/provenance';
+import { APP_VERSION, historyConfigHash, safeAppendHistoryRecord } from '../utils/history';
+import { ENGINE_VERSION } from '../utils/quant/savedScenarioEvidence';
 
 interface MonteCarloModuleProps {
   firm: PropFirmPreset;
@@ -142,6 +144,104 @@ export function MonteCarloModule({
   useEffect(() => {
     onSummaryChange?.(summary);
   }, [summary, onSummaryChange]);
+
+  // Histórico · Simulation History — registra execuções EXPLÍCITAS do MC (os botões
+  // "Gerar Nova Amostra" e a troca de seed alteram runNonce). O preview por
+  // memo, a cada edição de input, NÃO cria registro (evita spam de histórico).
+  const lastRecordedRunNonce = useRef<number | null>(null);
+  useEffect(() => {
+    if (lastRecordedRunNonce.current === null) {
+      lastRecordedRunNonce.current = runNonce;
+      return; // primeira renderização = preview inicial, não uma execução nova.
+    }
+    if (runNonce === lastRecordedRunNonce.current) return;
+    lastRecordedRunNonce.current = runNonce;
+
+    // Config estável da execução (sem runNonce): reruns com a mesma config
+    // geram registros NOVOS vinculados ao original via rerunOf.
+    const configHash = historyConfigHash({
+      firmId: firm.id,
+      numRuns,
+      seed: parsedSeed ?? null,
+      sizingMode,
+      winRatePct,
+      rewardToRisk,
+      intradayAdverseOffsetUsd,
+      minDaysDivisor,
+      baseRiskUsd: desiredRiskUsd,
+      hedgeDuringFunded,
+      funded101Enabled,
+      funded101Inputs,
+      protectDoubleLoss,
+      requireHedgeCoverageForPayout,
+      executionCostPerDayUsd,
+    });
+    const sourceRef = { kind: 'firm' as const, id: firm.id, name: firm.name };
+
+    if (!summary) {
+      // Contrato incompleto = execução que NÃO ocorreu — registrada como falha.
+      safeAppendHistoryRecord({
+        type: 'mc_run',
+        status: 'failed',
+        configHash,
+        sourceRef,
+        snapshot: {
+          firmName: firm.name,
+          plan: firm.model,
+          contractVersion: firm.contractVersion,
+          failureReason: 'contract_incomplete',
+          versions: { app: APP_VERSION, engine: ENGINE_VERSION },
+        },
+      });
+      return;
+    }
+
+    safeAppendHistoryRecord({
+      type: 'mc_run',
+      status: 'completed',
+      configHash,
+      sourceRef,
+      snapshot: {
+        firmName: firm.name,
+        plan: firm.model,
+        contractVersion: firm.contractVersion,
+        config: {
+          numRuns: summary.numRuns,
+          seed: summary.seedUsed,
+          journeyMode: summary.journeyMode,
+          horizonDays: summary.horizonDays,
+          sizingMode,
+          winRatePct,
+          rewardToRisk,
+          intradayAdverseOffsetUsd,
+          minDaysDivisor: Math.max(1, minDaysDivisor),
+          baseRiskUsd: desiredRiskUsd,
+          hedgeDuringFunded,
+          funded101Enabled,
+          protectDoubleLoss,
+          requireHedgeCoverageForPayout,
+          executionCostPerDayUsd,
+          independentSeeds: summary.independentSeeds,
+          runSeedStrategy: summary.runSeedStrategy,
+        },
+        result: {
+          expectedNetUsd: summary.expectedNetUsd,
+          medianNetUsd: summary.medianNetUsd,
+          evalPassRatePct: summary.evalPassRatePct,
+          payoutSuccessRatePct: summary.payoutSuccessRatePct,
+          stopOutRatePct: summary.stopOutRatePct,
+          avgGrossPayoutsReceivedUsd: summary.avgGrossPayoutsReceivedUsd,
+          avgPayoutsPerRun: summary.avgPayoutsPerRun,
+          incompleteCount: summary.incompleteCount,
+          meanCi95LowUsd: summary.meanCi95LowUsd,
+          meanCi95HighUsd: summary.meanCi95HighUsd,
+        },
+        versions: { app: APP_VERSION, engine: ENGINE_VERSION },
+      },
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runNonce é o
+    // gatilho; summary e inputs vêm do mesmo render da execução.
+  }, [runNonce, summary]);
 
   // R6 · snapshot das opções para evidência do cenário salvo (estável:
   // igualdade por JSON evita loop de setState no App).

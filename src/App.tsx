@@ -13,12 +13,21 @@ import {
 import { PropFirmsModule } from './components/PropFirmsModule';
 import { TradeSizingModule } from './components/TradeSizingModule';
 import { DatasetModule } from './components/DatasetModule';
+import { HistoryModule } from './components/HistoryModule';
 import { DEFAULT_PROP_FIRMS_2026 } from './data/propFirms2026';
 import { buildScenarioEvidence } from './utils/quant/provenance';
 import {
   captureSavedEvidence,
   migrateSavedSimulations,
+  ENGINE_VERSION,
 } from './utils/quant/savedScenarioEvidence';
+import {
+  APP_VERSION,
+  compactDailySteps,
+  historyConfigHash,
+  newHistoryId,
+  safeAppendHistoryRecord,
+} from './utils/history';
 import {
   ArbitrageInputs,
   CapitalBonusInputs,
@@ -344,7 +353,23 @@ export default function App() {
 
   const handleSelectFirm = (firmId: string) => {
     const found = firms.find((f) => f.id === firmId);
-    if (found) applyFirmToSimulation(found);
+    if (found) {
+      // Histórico · Audit — mudança de configuração operacional (mesa ativa).
+      if (firmId !== selectedFirmId) {
+        safeAppendHistoryRecord({
+          type: 'config_change',
+          status: 'completed',
+          snapshot: {
+            setting: 'selectedFirm',
+            firmId: found.id,
+            firmName: found.name,
+            plan: found.model,
+            contractVersion: found.contractVersion,
+          },
+        });
+      }
+      applyFirmToSimulation(found);
+    }
   };
 
   const handleSaveFirm = (firm: PropFirmPreset) => {
@@ -416,6 +441,158 @@ export default function App() {
       })(),
     };
     setSimulations((prev) => [record, ...prev]);
+    // Histórico · Scenario History — registro imutável com os params ORIGINAIS do
+    // cenário no momento do salvamento (nunca sobrescreve nada anterior).
+    safeAppendHistoryRecord({
+      type: 'scenario_save',
+      status: 'completed',
+      id: newHistoryId('scenario_save'),
+      sourceRef: { kind: 'scenario', id: record.id, name: `${record.firmName} · ${record.firmModel}` },
+      configHash: historyConfigHash(record.arbitrageInputs),
+      snapshot: {
+        scenarioId: record.id,
+        scenarioName: `${record.firmName} — ${record.contractVersion}`,
+        firmName: record.firmName,
+        plan: record.firmModel,
+        contractVersion: record.contractVersion,
+        createdAt: record.createdAt,
+        params: {
+          arbitrageInputs: record.arbitrageInputs,
+          hedgeFactor: record.hedgeFactor,
+          instrumentId: record.instrumentId,
+          propFirmLot: record.propFirmLot,
+          brokerHedgeLot: record.brokerHedgeLot,
+          requiredEquityUsd: record.requiredEquityUsd,
+          realDepositUsd: record.realDepositUsd,
+          bonusPct: record.bonusPct,
+        },
+        outputs: {
+          scenarioANet: record.scenarioANet,
+          scenarioBFirstNet: record.scenarioBFirstNet,
+        },
+        evidence: {
+          evidenceStatus: record.evidenceStatus,
+          engineVersion: record.engineVersion ?? null,
+          registryVersion: record.registryVersion ?? null,
+          calibrationParams: record.calibrationSnapshot?.params.length ?? 0,
+          datasetName: record.datasetRef?.name ?? null,
+          fingerprint: record.datasetRef?.fingerprint ?? null,
+        },
+      },
+    });
+  };
+
+  /**
+   * Histórico · Paper Testing / Simulation History — grava uma SESSÃO diária como
+   * registro imutável. Só é chamado em ações explícitas do usuário (geradores
+   * de trajetória e "salvar sessão atual") — o preview por memo NÃO gera
+   * registros (evita spam de histórico a cada tecla).
+   */
+  const recordDailyRun = (
+    kind: 'random' | 'approval' | 'stopout' | 'manual',
+    entries: DailyTradeEntry[],
+  ) => {
+    if (!activeFirm || !contractValidation?.isCompleteForSimulation) return;
+    const id = newHistoryId('daily_run');
+    try {
+      const summary = runDailySimulation(
+        entries,
+        activeFirm,
+        arbitrageInputs,
+        arbitrageOutputs.hedgeFactor,
+        hedgeDuringFunded,
+        funded101Config,
+        protectDoubleLoss,
+        requireHedgeCoverageForPayout,
+        executionCostPerDayUsd,
+      );
+      const timestamp = new Date().toISOString();
+      safeAppendHistoryRecord({
+        type: 'daily_run',
+        status: 'completed',
+        id,
+        timestamp,
+        sourceRef: { kind: 'firm', id: activeFirm.id, name: activeFirm.name },
+        configHash: historyConfigHash({
+          firmId: activeFirm.id,
+          kind,
+          entries: entries.map((e) => ({
+            p: e.mesaPnlUsd,
+            pk: e.intradayPeakOffsetUsd,
+            ad: e.intradayAdverseOffsetUsd,
+          })),
+          hedgeFactor: arbitrageOutputs.hedgeFactor,
+          hedgeDuringFunded,
+          protectDoubleLoss,
+          requireHedgeCoverageForPayout,
+          funded101Enabled,
+          executionCostPerDayUsd,
+        }),
+        snapshot: {
+          sessionId: id,
+          kind,
+          firmName: activeFirm.name,
+          plan: activeFirm.model,
+          contractVersion: activeFirm.contractVersion,
+          startedAt: timestamp,
+          finishedAt: timestamp,
+          config: {
+            hedgeFactor: arbitrageOutputs.hedgeFactor,
+            hedgeDuringFunded,
+            protectDoubleLoss,
+            requireHedgeCoverageForPayout,
+            funded101Enabled,
+            executionCostPerDayUsd,
+            drawdownUsd: arbitrageInputs.drawdownUsd,
+          },
+          result: {
+            status: summary.status,
+            lifecycleState: summary.lifecycleState,
+            currentPhase: summary.currentPhase,
+            totalDays: summary.totalDays,
+            finalNetOutcomeUsd: summary.finalNetOutcomeUsd,
+            feesPaidTotalUsd: summary.feesPaidTotalUsd,
+            payoutsCount: summary.payoutsCount,
+            payoutsReceivedTotalUsd: summary.payoutsReceivedTotalUsd,
+            brokerCumulativePnlUsd: summary.brokerCumulativePnlUsd,
+            consistencyRatioPct: summary.consistencyRatioPct,
+            consistencyViolated: summary.consistencyViolated,
+            failureReason: summary.failureReason ?? null,
+            softBreachCount: summary.softBreachEvents?.length ?? 0,
+          },
+          payoutEligibility: summary.payoutEligibility
+            ? {
+                isEligible: summary.payoutEligibility.isEligible,
+                blockedReasons: summary.payoutEligibility.blockedReasons,
+                qualifyingDaysCount: summary.payoutEligibility.qualifyingDaysCount,
+                requiredProfitableDays: summary.payoutEligibility.requiredProfitableDays,
+              }
+            : null,
+          events: {
+            transitions: summary.transitions.length,
+            steps: summary.steps.length,
+          },
+          steps: compactDailySteps(summary.steps),
+          versions: { app: APP_VERSION, engine: ENGINE_VERSION },
+        },
+      });
+    } catch (error) {
+      // Falha registrada como falha (§6) — nunca apresentada como sucesso.
+      safeAppendHistoryRecord({
+        type: 'daily_run',
+        status: 'failed',
+        id,
+        sourceRef: { kind: 'firm', id: activeFirm.id, name: activeFirm.name },
+        snapshot: {
+          sessionId: id,
+          kind,
+          firmName: activeFirm.name,
+          plan: activeFirm.model,
+          error: error instanceof Error ? error.message : String(error),
+          versions: { app: APP_VERSION, engine: ENGINE_VERSION },
+        },
+      });
+    }
   };
 
   // R6 · emissor estável das opções do MC (evita loop: igualdade por JSON).
@@ -707,29 +884,32 @@ export default function App() {
               }
               onRunRandomSimulation={(options) => {
                 if (!contractValidation?.isCompleteForSimulation) return;
-                setDailyEntries(
-                  generateRandomTrajectory(
-                    activeFirm,
-                    arbitrageInputs,
-                    arbitrageOutputs.hedgeFactor,
-                    options
-                  )
+                const entries = generateRandomTrajectory(
+                  activeFirm,
+                  arbitrageInputs,
+                  arbitrageOutputs.hedgeFactor,
+                  options
                 );
+                setDailyEntries(entries);
+                // Histórico · Paper Testing History — sessão gerada é registrada.
+                recordDailyRun('random', entries);
               }}
               onLoadApprovalPreset={() => {
                 if (!contractValidation?.isCompleteForSimulation) return;
-                setDailyEntries(
-                  generateApprovalTrajectory(activeFirm, arbitrageInputs, funded101Config, {
-                    hedgeFactor: arbitrageOutputs.hedgeFactor,
-                    hedgeDuringFunded,
-                    protectDoubleLoss,
-                    requireHedgeCoverageForPayout,
-                  })
-                );
+                const entries = generateApprovalTrajectory(activeFirm, arbitrageInputs, funded101Config, {
+                  hedgeFactor: arbitrageOutputs.hedgeFactor,
+                  hedgeDuringFunded,
+                  protectDoubleLoss,
+                  requireHedgeCoverageForPayout,
+                });
+                setDailyEntries(entries);
+                recordDailyRun('approval', entries);
               }}
               onLoadStopOutPreset={() => {
                 if (!contractValidation?.isCompleteForSimulation) return;
-                setDailyEntries(generateStopOutTrajectory(activeFirm, arbitrageInputs));
+                const entries = generateStopOutTrajectory(activeFirm, arbitrageInputs);
+                setDailyEntries(entries);
+                recordDailyRun('stopout', entries);
               }}
               onClearEntries={() => setDailyEntries([])}
               onConsultIntent={handleConsultIntent}
@@ -790,11 +970,53 @@ export default function App() {
               onResetFirms={handleResetFirms}
               simulations={simulations}
               onLoadSimulation={handleLoadSimulation}
-              onDeleteSimulation={(id) =>
-                setSimulations((prev) => prev.filter((item) => item.id !== id))
-              }
-              onClearSimulations={() => setSimulations([])}
+              onDeleteSimulation={(id) => {
+                // Histórico · Audit — remoção de cenário registrada (o registro do
+                // cenário original permanece no histórico — imutabilidade).
+                const target = simulations.find((item) => item.id === id);
+                if (target) {
+                  safeAppendHistoryRecord({
+                    type: 'scenario_delete',
+                    status: 'completed',
+                    sourceRef: { kind: 'scenario', id: target.id, name: `${target.firmName} · ${target.firmModel}` },
+                    snapshot: {
+                      scenarioId: target.id,
+                      scenarioName: `${target.firmName} — ${target.contractVersion}`,
+                      firmName: target.firmName,
+                      plan: target.firmModel,
+                      contractVersion: target.contractVersion,
+                      createdAt: target.createdAt,
+                    },
+                  });
+                }
+                setSimulations((prev) => prev.filter((item) => item.id !== id));
+              }}
+              onClearSimulations={() => {
+                safeAppendHistoryRecord({
+                  type: 'scenario_delete',
+                  status: 'completed',
+                  snapshot: {
+                    operation: 'clear_all',
+                    clearedCount: simulations.length,
+                    scenarioIds: simulations.map((item) => item.id),
+                  },
+                });
+                setSimulations([]);
+              }}
               onConsultIntent={handleConsultIntent}
+            />
+          )}
+
+          {activeSection === 'history' && (
+            <HistoryModule
+              simulations={simulations}
+              onLoadSimulation={handleLoadSimulation}
+              onNavigate={setActiveSection}
+              onSaveCurrentSession={
+                dailySummary && dailyEntries.length > 0
+                  ? () => recordDailyRun('manual', dailyEntries)
+                  : undefined
+              }
             />
           )}
         </div>

@@ -8,7 +8,8 @@ export type WorkspaceSection =
   | 'montecarlo'
   | 'portfolio'
   | 'firms'
-  | 'dataset';
+  | 'dataset'
+  | 'history';
 
 export type PropFirmCategory = 'CFD / Forex' | 'Futuros';
 
