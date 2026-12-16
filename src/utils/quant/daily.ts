@@ -2,7 +2,12 @@
 import { validateFirmContract } from '../contractual.ts';
 import { ContractIncompleteError } from './errors';
 import { computePhaseDrawdownFloor } from './drawdown';
-import { evaluateConsistency, evaluatePayoutEligibility, type Funded101StageConfig } from './eligibility';
+import {
+  evaluateConsistency,
+  evaluatePayoutEligibility,
+  getFundedContractMinDays,
+  type Funded101StageConfig,
+} from './eligibility';
 import { formatUsd, isFiniteNonNegative, roundCurrency, roundTo } from './format';
 import type {
   AccountLifecycleState,
@@ -172,12 +177,9 @@ export function runDailySimulation(
   const phase2Target = firm.evaluationRules.phase2TargetUsd.value ?? firm.phase2TargetUsd;
 
   const evalMinDays = firm.evaluationRules.minTradingDays.value ?? firm.minTradingDays;
-  const fundedMinQualifyingDays = Math.max(
-    firm.fundedRules.minProfitableDays.value ?? 1,
-    firm.fundedRules.payoutCycleDays.value ?? 1
-  );
+  const fundedMinQualifyingDays = getFundedContractMinDays(firm);
   const fundedMinDaysTarget = funded101?.enabled
-    ? Math.max(fundedMinQualifyingDays, Math.max(1, funded101.activeDaysTarget))
+    ? Math.max(fundedMinQualifyingDays, Math.max(1, Math.round(funded101.activeDaysTarget)))
     : fundedMinQualifyingDays;
   const fundedTargetUsd = funded101?.enabled
     ? 0 // Em 10:1, elegibilidade é avaliada pelo PayoutEligibilityEngine (buffer, dias qualificados, saque mínimo)
@@ -501,6 +503,7 @@ export function runDailySimulation(
             requireHedgeCoverage: requireHedgeCoverageForPayout,
             hedgeDuringFunded,
             effectiveFundedHedgeFactor: appliedHedgeFactor,
+            minActiveDaysOverride: funded101?.enabled ? fundedMinDaysTarget : undefined,
           }
         );
         payoutEligibility = eligibility;
@@ -629,6 +632,7 @@ export function runDailySimulation(
           hedgeDuringFunded,
           effectiveFundedHedgeFactor:
             lastFundedAppliedHedgeFactor ?? (hedgeDuringFunded ? hedgeFactor : 0),
+          minActiveDaysOverride: funded101?.enabled ? fundedMinDaysTarget : undefined,
         }
       );
     }

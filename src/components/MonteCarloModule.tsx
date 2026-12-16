@@ -12,6 +12,7 @@ import { validateFirmContract } from '../utils/contractual';
 import {
   formatFactor,
   formatUsd,
+  getFundedContractMinDays,
   runMonteCarloSimulation,
 } from '../utils/quantEngine';
 import { buildContractWarningDisplay, buildMonteCarloKpiDisplay } from './monteCarlo/displayModel';
@@ -804,11 +805,15 @@ export function MonteCarloModule({
                       onChange={(e) =>
                         onChangeFunded101({
                           ...funded101Inputs,
-                          activeDaysTarget: Number(e.target.value),
+                          activeDaysTarget: Math.max(1, Math.min(30, Math.round(Number(e.target.value) || 1))),
                         })
                       }
                       className="mt-1 h-8 w-full rounded border border-slate-300 bg-white px-2 font-mono text-xs text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-[#111827] dark:text-slate-100"
                     />
+                    <span className="mt-1 block text-[10px] text-slate-500 dark:text-slate-400">
+                      Piso contratual: {getFundedContractMinDays(firm)}d · Efetivo:{' '}
+                      {Math.max(getFundedContractMinDays(firm), Math.max(1, Math.round(funded101Inputs.activeDaysTarget)))}d
+                    </span>
                   </div>
                 </div>
               )}
