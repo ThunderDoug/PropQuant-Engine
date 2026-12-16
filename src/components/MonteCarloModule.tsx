@@ -34,6 +34,11 @@ interface MonteCarloModuleProps {
   onChangeFunded101: (next: FundedMethod101Inputs) => void;
   onSummaryChange?: (summary: MonteCarloSummary | null) => void;
   onConsultIntent: (intent: ConsultIntent, prompt: string) => void;
+  /** R6 · custo/dia controlado pelo App (paridade MC ↔ daily). Opcional p/ compatibilidade de testes. */
+  executionCostPerDayUsd?: number;
+  onChangeExecutionCost?: (value: number) => void;
+  /** R6 · emite o snapshot das opções do MC para preservação em SavedSimulation. */
+  onOptionsChange?: (opts: Record<string, unknown>) => void;
 }
 
 const RUN_COUNTS = [500, 1000, 2500, 5000] as const;
@@ -55,6 +60,9 @@ export function MonteCarloModule({
   onChangeFunded101,
   onSummaryChange,
   onConsultIntent,
+  executionCostPerDayUsd = 0,
+  onChangeExecutionCost,
+  onOptionsChange,
 }: MonteCarloModuleProps) {
   const [numRuns, setNumRuns] = useState<number>(1000);
   const [sizingMode, setSizingMode] = useState<RandomSizingMode>('dd_max_meta_dias');
@@ -63,11 +71,10 @@ export function MonteCarloModule({
   const [minDaysDivisor, setMinDaysDivisor] = useState<number>(Math.max(1, firm.minTradingDays));
   const [seedInput, setSeedInput] = useState<string>('202611');
   const [intradayAdverseOffsetUsd, setIntradayAdverseOffsetUsd] = useState<number>(0);
-  // R4 · cenários de custo de execução do hedge (0 = idealizado; bandas
-  // derivadas de faixas publicadas — NUNCA observação do nosso hedge).
-  const [executionCostPerDayUsd, setExecutionCostPerDayUsd] = useState<number>(0);
   const [runNonce, setRunNonce] = useState<number>(1);
   const [hoveredBinIndex, setHoveredBinIndex] = useState<number | null>(null);
+  // R6 §8 · grade de sensibilidade de E em função do funded win rate (sob demanda)
+  const [sensitivityGrid, setSensitivityGrid] = useState<Array<{ p: number; e: number }> | null>(null);
 
   useEffect(() => {
     setMinDaysDivisor(Math.max(1, firm.minTradingDays));
@@ -134,6 +141,52 @@ export function MonteCarloModule({
   useEffect(() => {
     onSummaryChange?.(summary);
   }, [summary, onSummaryChange]);
+
+  // R6 · snapshot das opções para evidência do cenário salvo (estável:
+  // igualdade por JSON evita loop de setState no App).
+  useEffect(() => {
+    onOptionsChange?.({
+      numRuns,
+      seedInput,
+      seedUsed: summary?.seedUsed ?? null,
+      journeyMode: summary?.journeyMode ?? 'lifecycle',
+      runSeedStrategy: summary?.runSeedStrategy ?? 'shared_stream',
+      independentSeeds: summary?.independentSeeds ?? 1,
+      sizingMode,
+      winRatePct,
+      rewardToRisk,
+      minDaysDivisor,
+      intradayAdverseOffsetUsd,
+      fundedWinRatePct: funded101Inputs.statisticalWinRatePct,
+      fundedShortTargetUsd: funded101Inputs.shortTargetUsd,
+      fundedStopMaxUsd: funded101Inputs.remainingDrawdownUsd,
+      executionCostPerDayUsd,
+      hedgeFactorMode: arbitrageInputs.hedgeFactorMode ?? 'include_dd',
+      protectDoubleLoss,
+      requireHedgeCoverageForPayout,
+      hedgeDuringFunded,
+      funded101Enabled,
+    });
+  }, [
+    numRuns,
+    seedInput,
+    summary,
+    sizingMode,
+    winRatePct,
+    rewardToRisk,
+    minDaysDivisor,
+    intradayAdverseOffsetUsd,
+    funded101Inputs.statisticalWinRatePct,
+    funded101Inputs.shortTargetUsd,
+    funded101Inputs.remainingDrawdownUsd,
+    executionCostPerDayUsd,
+    arbitrageInputs.hedgeFactorMode,
+    protectDoubleLoss,
+    requireHedgeCoverageForPayout,
+    hedgeDuringFunded,
+    funded101Enabled,
+    onOptionsChange,
+  ]);
 
   // Fail-closed: sem contrato completo não há resultado Monte Carlo.
   // (Todos os hooks já executaram acima — retorno seguro aqui.)
@@ -237,6 +290,64 @@ export function MonteCarloModule({
           </div>
         </div>
       )}
+      {/* R6 §8 · análise CONDICIONAL + sensibilidade ao funded win rate */}
+      <div
+        role="status"
+        data-testid="mc-conditional-banner"
+        className="rounded-lg border border-slate-300 bg-slate-50 px-4 py-2.5 text-xs leading-relaxed text-slate-600 dark:border-slate-700 dark:bg-[#0B0F17] dark:text-slate-300"
+      >
+        <span className="font-semibold text-slate-700 dark:text-slate-200">
+          Resultados CONDICIONAIS às premissas selecionadas:
+        </span>{' '}
+        fundedWinRate = {funded101Inputs.statisticalWinRatePct}% (ilustrativo, não calibrado · R4/R5) ·
+        winRate eval = {winRatePct}% · R:R = {rewardToRisk} · custo execução = $
+        {executionCostPerDayUsd}/dia (banda de cenário, não medição) · modo{' '}
+        {summary.journeyMode === 'lifecycle' ? 'jornada completa' : 'até 1º payout'}. Isto é análise
+        de cenário condicional — <strong>não é previsão nem recomendação financeira</strong>.{' '}
+        <button
+          type="button"
+          onClick={() => {
+            if (!contractValidation.isCompleteForSimulation) return;
+            const pts = [80, 85, 90, 92, 95, 99].map((pw) => {
+              const s = runMonteCarloSimulation(firm, arbitrageInputs, hedgeFactor, {
+                numRuns: Math.min(numRuns, 500),
+                seed: parsedSeed !== undefined ? parsedSeed + (runNonce - 1) : undefined,
+                sizingMode,
+                winRatePct,
+                rewardToRisk,
+                intradayAdverseOffsetUsd,
+                minDaysDivisor: Math.max(1, minDaysDivisor),
+                baseRiskUsd: desiredRiskUsd,
+                hedgeDuringFunded,
+                funded101Enabled,
+                fundedShortTargetUsd: funded101Inputs.shortTargetUsd,
+                fundedWinRatePct: pw,
+                fundedActiveDaysTarget: funded101Inputs.activeDaysTarget,
+                fundedStopMaxUsd: funded101Inputs.remainingDrawdownUsd,
+                protectDoubleLoss,
+                requireHedgeCoverageForPayout,
+                executionCostPerDayUsd,
+              });
+              return { p: pw, e: s.expectedNetUsd };
+            });
+            setSensitivityGrid(pts);
+          }}
+          className="ml-1 rounded-md border border-slate-300 px-2 py-0.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+        >
+          Grade de sensibilidade (p = 80…99)
+        </button>
+        {sensitivityGrid && (
+          <span className="mt-1.5 block font-mono text-[11px]">
+            {sensitivityGrid.map((pt) => (
+              <span key={pt.p} className="mr-3">
+                p={pt.p}% → E {formatUsd(pt.e, true)}
+                {pt.p === 92 ? ' ◀ atual' : ''}
+              </span>
+            ))}
+          </span>
+        )}
+      </div>
+
       {/* Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
@@ -761,7 +872,7 @@ export function MonteCarloModule({
                 <select
                   id="mc-exec-cost"
                   value={executionCostPerDayUsd}
-                  onChange={(e) => setExecutionCostPerDayUsd(Number(e.target.value))}
+                  onChange={(e) => onChangeExecutionCost?.(Number(e.target.value))}
                   className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-700 dark:border-slate-700 dark:bg-[#0B0F17] dark:text-slate-200"
                 >
                   <option value={0}>0 — Idealizado (sem custos, padrão)</option>

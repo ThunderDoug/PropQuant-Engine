@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AiConsultantDrawer } from './components/AiConsultantDrawer';
 import { ArbitrageModule } from './components/ArbitrageModule';
 import { CapitalBonusModule } from './components/CapitalBonusModule';
@@ -12,8 +12,13 @@ import {
 } from './components/PortfolioQuantModule';
 import { PropFirmsModule } from './components/PropFirmsModule';
 import { TradeSizingModule } from './components/TradeSizingModule';
+import { DatasetModule } from './components/DatasetModule';
 import { DEFAULT_PROP_FIRMS_2026 } from './data/propFirms2026';
 import { buildScenarioEvidence } from './utils/quant/provenance';
+import {
+  captureSavedEvidence,
+  migrateSavedSimulations,
+} from './utils/quant/savedScenarioEvidence';
 import {
   ArbitrageInputs,
   CapitalBonusInputs,
@@ -117,7 +122,11 @@ export default function App() {
   }));
 
   const [simulations, setSimulations] = useState<SavedSimulation[]>(() =>
-    loadStoredJson<SavedSimulation[]>(STORAGE_KEYS.simulations, [])
+    // R6 · migração: registros pré-R6 ganham evidenceStatus='unknown_legacy'
+    // (evidência explicitamente desconhecida — nunca inferida dos valores).
+    migrateSavedSimulations(
+      loadStoredJson<SavedSimulation[]>(STORAGE_KEYS.simulations, []),
+    ) as unknown as SavedSimulation[]
   );
 
   const [hedgeDuringFunded, setHedgeDuringFunded] = useState(true);
@@ -165,6 +174,12 @@ export default function App() {
   );
 
   const [monteCarloSummary, setMonteCarloSummary] = useState<MonteCarloSummary | null>(null);
+  // R6 · custo/dia compartilhado entre Monte Carlo e simulação daily (paridade)
+  const [executionCostPerDayUsd, setExecutionCostPerDayUsd] = useState<number>(0);
+  // R6 · snapshot das opções do MC para evidência do cenário salvo
+  const [monteCarloContext, setMonteCarloContext] = useState<Record<string, unknown> | null>(null);
+  // R6 · dataset ativo (após validação/análise) — anexado ao próximo salvamento
+  const [activeDatasetRef, setActiveDatasetRef] = useState<SavedSimulation['datasetRef'] | null>(null);
   const [portfolioSummary, setPortfolioSummary] = useState<PortfolioQuantSummarySnapshot | null>(
     null
   );
@@ -240,7 +255,8 @@ export default function App() {
             hedgeDuringFunded,
             funded101Config,
             protectDoubleLoss,
-            requireHedgeCoverageForPayout
+            requireHedgeCoverageForPayout,
+            executionCostPerDayUsd
           )
         : null,
     [
@@ -253,6 +269,7 @@ export default function App() {
       funded101Config,
       protectDoubleLoss,
       requireHedgeCoverageForPayout,
+      executionCostPerDayUsd,
     ]
   );
 
@@ -378,9 +395,34 @@ export default function App() {
       requiredEquityUsd: capitalBonusOutputs.requiredEquityUsd,
       realDepositUsd: capitalBonusOutputs.realDepositUsd,
       bonusPct: capitalBonusOutputs.bonusCreditPct,
+      // R6 · evidência preservada: opções MC + saídas-chave + status de
+      // calibração (do REGISTRO, nunca inferido) + dataset associado.
+      ...(() => {
+        const evidence = captureSavedEvidence({
+          mcContext: monteCarloContext ?? undefined,
+          summary: monteCarloSummary,
+          datasetRef: activeDatasetRef ?? undefined,
+        });
+        return {
+          evidenceStatus: evidence.evidenceStatus,
+          engineVersion: evidence.engineVersion,
+          registryVersion: evidence.registryVersion,
+          calibrationSnapshot: evidence.calibrationSnapshot,
+          mcContext: evidence.mcContext as Record<string, unknown> | undefined,
+          keyOutputs: (evidence.keyOutputs as unknown as Record<string, number> | undefined),
+          datasetRef: evidence.datasetRef,
+        };
+      })(),
     };
     setSimulations((prev) => [record, ...prev]);
   };
+
+  // R6 · emissor estável das opções do MC (evita loop: igualdade por JSON).
+  const handleMonteCarloOptionsChange = useCallback((opts: Record<string, unknown>) => {
+    setMonteCarloContext((prev) =>
+      prev && JSON.stringify(prev) === JSON.stringify(opts) ? prev : opts,
+    );
+  }, []);
 
   const handleLoadSimulation = (sim: SavedSimulation) => {
     setArbitrageInputs({
@@ -713,6 +755,9 @@ export default function App() {
               onChangeFunded101={setFunded101Inputs}
               onSummaryChange={setMonteCarloSummary}
               onConsultIntent={handleConsultIntent}
+              executionCostPerDayUsd={executionCostPerDayUsd}
+              onChangeExecutionCost={setExecutionCostPerDayUsd}
+              onOptionsChange={handleMonteCarloOptionsChange}
             />
           )}
 
@@ -725,6 +770,10 @@ export default function App() {
               onSummaryChange={setPortfolioSummary}
               onConsultIntent={handleConsultIntent}
             />
+          )}
+
+          {activeSection === 'dataset' && (
+            <DatasetModule onDatasetReady={setActiveDatasetRef} activeDatasetRef={activeDatasetRef} />
           )}
 
           {activeSection === 'firms' && (

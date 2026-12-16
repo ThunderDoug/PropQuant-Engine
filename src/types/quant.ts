@@ -7,7 +7,8 @@ export type WorkspaceSection =
   | 'daily'
   | 'montecarlo'
   | 'portfolio'
-  | 'firms';
+  | 'firms'
+  | 'dataset';
 
 export type PropFirmCategory = 'CFD / Forex' | 'Futuros';
 
@@ -362,6 +363,34 @@ export interface SavedSimulation {
    * — a proveniência sobrevive a salvar/carregar/clonar (JSON canônico).
    */
   evidenceSnapshot?: EvidenceSummary;
+  // ── R6 · evidência de cenário preservada ──────────────────────────────
+  /** 'captured' = salvamento R6 com bundle; 'unknown_legacy' = pré-R6 (nunca inferido). */
+  evidenceStatus?: 'captured' | 'unknown_legacy';
+  /** Versão do engine que gravou o registro. */
+  engineVersion?: string;
+  /** Versão do registro de proveniência no momento do salvamento. */
+  registryVersion?: string;
+  /** Status de calibração por parâmetro — do REGISTRO, nunca inferido de valores. */
+  calibrationSnapshot?: {
+    registryVersion: string;
+    params: Array<{ id: string; value: string; status: string; origin: string }>;
+  };
+  /** Opções efetivas do Monte Carlo no momento do salvamento. */
+  mcContext?: Record<string, unknown>;
+  /** Saídas-chave do MC (E, IC95, payout, neg, breach, horizonte, outlay). */
+  keyOutputs?: Record<string, number>;
+  /** Referência do dataset associado (quando houver) — fingerprint incluído. */
+  datasetRef?: {
+    id: string;
+    name: string;
+    version: string;
+    fingerprint: string;
+    periodStart: string | null;
+    periodEnd: string | null;
+    nAccountDays: number;
+    nAccounts: number;
+    sourceClass: string;
+  };
 }
 
 export type ConsultIntent = 'A' | 'B' | 'C' | 'D' | 'E' | 'CUSTOM';
@@ -504,6 +533,10 @@ export interface DailySimulationSummary {
   finalNetOutcomeUsd: number;
   payoutEligibility: PayoutEligibilityResult | null;
   contractValidation: ContractualValidationResult;
+  /** R6 · custo diário do hedge aplicado nesta execução (0 = idealizado). */
+  executionCostPerDayUsd?: number;
+  /** R6 · total de custo de execução cobrado no período (paridade com MC). */
+  executionCostTotalUsd?: number;
   /** Estouros de daily loss em modo soft (conta sobreviveu). */
   softBreachEvents?: SoftBreachEvent[];
   failureReason?: string;
