@@ -42,6 +42,7 @@ import {
   generateApprovalTrajectory,
   generateRandomTrajectory,
   generateStopOutTrajectory,
+  getFundedContractMinDays,
   runDailySimulation,
 } from './utils/quantEngine';
 
@@ -141,7 +142,7 @@ export default function App() {
     shortTargetUsd: 150,
     remainingDrawdownUsd: Math.min(DEFAULT_PROP_FIRMS_2026[0].maxDrawdownUsd, 150 * 10),
     stopLossPoints: 100,
-    activeDaysTarget: Math.max(5, DEFAULT_PROP_FIRMS_2026[0].minTradingDays),
+    activeDaysTarget: getFundedContractMinDays(DEFAULT_PROP_FIRMS_2026[0]),
     statisticalWinRatePct: 92,
   }));
 
@@ -162,7 +163,7 @@ export default function App() {
       },
       {
         enabled: true,
-        activeDaysTarget: Math.max(5, DEFAULT_PROP_FIRMS_2026[0].minTradingDays),
+        activeDaysTarget: getFundedContractMinDays(DEFAULT_PROP_FIRMS_2026[0]),
         shortTargetUsd: 150,
       },
       {
@@ -312,7 +313,7 @@ export default function App() {
       ...prev,
       phase1TargetUsd: firm.phase1TargetUsd > 0 ? firm.phase1TargetUsd : totalTarget,
     }));
-    const nextDays = Math.max(5, firm.minTradingDays);
+    const nextDays = getFundedContractMinDays(firm);
     setFunded101Inputs((prev) => ({
       ...prev,
       remainingDrawdownUsd: Math.min(firm.maxDrawdownUsd, Math.max(100, prev.shortTargetUsd * 10)),

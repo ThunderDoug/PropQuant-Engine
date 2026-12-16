@@ -28,6 +28,7 @@ import {
   formatFactor,
   formatLot,
   formatUsd,
+  getFundedContractMinDays,
   RandomSimulationOptions,
 } from '../utils/quantEngine';
 import { validateFirmContract } from '../utils/contractual';
@@ -1593,11 +1594,15 @@ export function DailySimulationModule({
                   onChange={(e) =>
                     onChangeFunded101({
                       ...funded101Inputs,
-                      activeDaysTarget: Number(e.target.value),
+                      activeDaysTarget: Math.max(1, Math.min(30, Math.round(Number(e.target.value) || 1))),
                     })
                   }
                   className="mt-1 h-9 w-full rounded-lg border border-slate-300 bg-slate-50 px-2.5 font-mono text-xs text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-[#0B0F17] dark:text-slate-100"
                 />
+                <span className="mt-1 block text-[10px] text-slate-500 dark:text-slate-400">
+                  Piso contratual: {getFundedContractMinDays(firm)}d · Efetivo:{' '}
+                  {Math.max(getFundedContractMinDays(firm), Math.max(1, Math.round(funded101Inputs.activeDaysTarget)))}d
+                </span>
               </div>
               <div>
                 <label

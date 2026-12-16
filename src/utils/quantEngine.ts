@@ -31,7 +31,7 @@ export { computePhaseDrawdownFloor } from './quant/drawdown';
 
 // Consistency, Payout Eligibility (quant/eligibility)
 export type { ConsistencyEvaluation, Funded101StageConfig } from './quant/eligibility';
-export { evaluateConsistency, evaluatePayoutEligibility } from './quant/eligibility';
+export { evaluateConsistency, evaluatePayoutEligibility, getFundedContractMinDays } from './quant/eligibility';
 
 // Phase-by-Phase Chronological Simulator & State Machine (quant/daily)
 export {

@@ -76,6 +76,15 @@ export function evaluateConsistency(
 }
 
 
+export function getFundedContractMinDays(firm: PropFirmPreset): number {
+  return Math.max(
+    1,
+    firm.fundedRules.minProfitableDays.value ?? 1,
+    firm.fundedRules.payoutCycleDays.value ?? 1
+  );
+}
+
+
 export function evaluatePayoutEligibility(
   phaseEquity: number,
   fundedSteps: Array<{ netMesaPnlUsd: number }>,
@@ -147,6 +156,23 @@ export function evaluatePayoutEligibility(
   } else if (cycleDays > 0 && fundedSteps.length < cycleDays) {
     blockedReasons.push(
       `Ciclo mínimo da conta Funded não cumprido: ${fundedSteps.length}/${cycleDays} dia(s).`
+    );
+  }
+
+  // 4b. Operational active days target (Funded 10:1) — can only tighten, never relax the contractual floor
+  const contractualCycleFloor = Math.max(cycleDays ?? 0, requiredProfitableDays);
+  const minActiveDaysTarget =
+    hedgeContext?.minActiveDaysOverride !== undefined &&
+    Number.isFinite(hedgeContext.minActiveDaysOverride)
+      ? Math.max(1, Math.round(hedgeContext.minActiveDaysOverride))
+      : null;
+  if (
+    minActiveDaysTarget !== null &&
+    minActiveDaysTarget > contractualCycleFloor &&
+    fundedSteps.length < minActiveDaysTarget
+  ) {
+    blockedReasons.push(
+      `Meta operacional de dias ativos na Funded não atingida: ${fundedSteps.length}/${minActiveDaysTarget} dia(s).`
     );
   }
 

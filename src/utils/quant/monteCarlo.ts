@@ -6,7 +6,11 @@ import { formatUsd, isFiniteNonNegative, roundCurrency, roundTo } from './format
 import { computePhaseDrawdownFloor } from './drawdown';
 import { computeIntradayWorstEquity, evaluateDailyBreach, evaluateFloorBreach } from './daily';
 import { ContractIncompleteError } from './errors';
-import { evaluateConsistency, evaluatePayoutEligibility } from './eligibility';
+import {
+  evaluateConsistency,
+  evaluatePayoutEligibility,
+  getFundedContractMinDays,
+} from './eligibility';
 import type {
   ArbitrageInputs,
   JourneyPhase,
@@ -333,9 +337,23 @@ export function runMonteCarloSimulation(
   const runSeedStrategy = options.runSeedStrategy ?? 'shared_stream';
   const numRuns = Math.max(100, Math.min(10000, Math.round(options.numRuns ?? 1000)));
   const requireHedgeCoverageForPayout = options.requireHedgeCoverageForPayout ?? false;
+  const funded101Enabled = options.funded101Enabled ?? true;
+  const fundedContractMinDays = getFundedContractMinDays(firm);
+  const hasExplicitFundedActiveDays =
+    funded101Enabled &&
+    options.fundedActiveDaysTarget !== undefined &&
+    Number.isFinite(options.fundedActiveDaysTarget);
+  const fundedActiveDaysTarget = hasExplicitFundedActiveDays
+    ? Math.max(fundedContractMinDays, Math.max(1, Math.round(options.fundedActiveDaysTarget!)))
+    : fundedContractMinDays;
+  const defaultMaxDays = requireHedgeCoverageForPayout ? 90 : 50;
+  const scaledDefaultMaxDays =
+    fundedActiveDaysTarget > fundedContractMinDays
+      ? Math.max(defaultMaxDays, fundedActiveDaysTarget * 3)
+      : defaultMaxDays;
   const maxDays = Math.max(
     15,
-    Math.min(120, Math.round(options.maxDays ?? (requireHedgeCoverageForPayout ? 90 : 50)))
+    Math.min(120, Math.round(options.maxDays ?? scaledDefaultMaxDays))
   );
 
   const sizingMode: RandomSizingMode = options.sizingMode ?? 'dd_max_meta_dias';
@@ -380,7 +398,6 @@ export function runMonteCarloSimulation(
       : 0) * (mcBillingCycles - 1)
   );
 
-  const funded101Enabled = options.funded101Enabled ?? true;
   const fundedShortTarget = Math.max(50, options.fundedShortTargetUsd ?? 150);
   const fundedStopMax = Math.max(
     50,
@@ -670,6 +687,7 @@ export function runMonteCarloSimulation(
               requireHedgeCoverage: requireHedgeCoverageForPayout,
               hedgeDuringFunded,
               effectiveFundedHedgeFactor: appliedHedgeFactor,
+              minActiveDaysOverride: hasExplicitFundedActiveDays ? fundedActiveDaysTarget : undefined,
             }
           );
           if (eligibility.isEligible) {

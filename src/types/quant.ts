@@ -439,6 +439,7 @@ export interface PayoutHedgeContext {
   requireHedgeCoverage?: boolean;
   hedgeDuringFunded?: boolean;
   effectiveFundedHedgeFactor?: number;
+  minActiveDaysOverride?: number;
 }
 
 export interface PayoutEligibilityResult {
