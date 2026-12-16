@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AiConsultantDrawer } from './components/AiConsultantDrawer';
 import { ArbitrageModule } from './components/ArbitrageModule';
 import { CapitalBonusModule } from './components/CapitalBonusModule';
@@ -12,7 +12,13 @@ import {
 } from './components/PortfolioQuantModule';
 import { PropFirmsModule } from './components/PropFirmsModule';
 import { TradeSizingModule } from './components/TradeSizingModule';
+import { DatasetModule } from './components/DatasetModule';
 import { DEFAULT_PROP_FIRMS_2026 } from './data/propFirms2026';
+import { buildScenarioEvidence } from './utils/quant/provenance';
+import {
+  captureSavedEvidence,
+  migrateSavedSimulations,
+} from './utils/quant/savedScenarioEvidence';
 import {
   ArbitrageInputs,
   CapitalBonusInputs,
@@ -116,7 +122,11 @@ export default function App() {
   }));
 
   const [simulations, setSimulations] = useState<SavedSimulation[]>(() =>
-    loadStoredJson<SavedSimulation[]>(STORAGE_KEYS.simulations, [])
+    // R6 · migração: registros pré-R6 ganham evidenceStatus='unknown_legacy'
+    // (evidência explicitamente desconhecida — nunca inferida dos valores).
+    migrateSavedSimulations(
+      loadStoredJson<SavedSimulation[]>(STORAGE_KEYS.simulations, []),
+    ) as unknown as SavedSimulation[]
   );
 
   const [hedgeDuringFunded, setHedgeDuringFunded] = useState(true);
@@ -164,6 +174,12 @@ export default function App() {
   );
 
   const [monteCarloSummary, setMonteCarloSummary] = useState<MonteCarloSummary | null>(null);
+  // R6 · custo/dia compartilhado entre Monte Carlo e simulação daily (paridade)
+  const [executionCostPerDayUsd, setExecutionCostPerDayUsd] = useState<number>(0);
+  // R6 · snapshot das opções do MC para evidência do cenário salvo
+  const [monteCarloContext, setMonteCarloContext] = useState<Record<string, unknown> | null>(null);
+  // R6 · dataset ativo (após validação/análise) — anexado ao próximo salvamento
+  const [activeDatasetRef, setActiveDatasetRef] = useState<SavedSimulation['datasetRef'] | null>(null);
   const [portfolioSummary, setPortfolioSummary] = useState<PortfolioQuantSummarySnapshot | null>(
     null
   );
@@ -239,7 +255,8 @@ export default function App() {
             hedgeDuringFunded,
             funded101Config,
             protectDoubleLoss,
-            requireHedgeCoverageForPayout
+            requireHedgeCoverageForPayout,
+            executionCostPerDayUsd
           )
         : null,
     [
@@ -252,6 +269,7 @@ export default function App() {
       funded101Config,
       protectDoubleLoss,
       requireHedgeCoverageForPayout,
+      executionCostPerDayUsd,
     ]
   );
 
@@ -365,6 +383,8 @@ export default function App() {
       firmModel: activeFirm.model,
       contractVersion: activeFirm.contractVersion,
       unverifiedWarningCount: contractValidation?.unverifiedWarnings.length ?? 0,
+      // R3 · proveniência preservada no registro salvo (sobrevive a load/clone)
+      evidenceSnapshot: activeFirm ? buildScenarioEvidence(activeFirm) : undefined,
       arbitrageInputs: { ...arbitrageInputs },
       hedgeFactor: arbitrageOutputs.hedgeFactor,
       scenarioANet: arbitrageOutputs.scenarioA.netResult,
@@ -375,9 +395,34 @@ export default function App() {
       requiredEquityUsd: capitalBonusOutputs.requiredEquityUsd,
       realDepositUsd: capitalBonusOutputs.realDepositUsd,
       bonusPct: capitalBonusOutputs.bonusCreditPct,
+      // R6 · evidência preservada: opções MC + saídas-chave + status de
+      // calibração (do REGISTRO, nunca inferido) + dataset associado.
+      ...(() => {
+        const evidence = captureSavedEvidence({
+          mcContext: monteCarloContext ?? undefined,
+          summary: monteCarloSummary,
+          datasetRef: activeDatasetRef ?? undefined,
+        });
+        return {
+          evidenceStatus: evidence.evidenceStatus,
+          engineVersion: evidence.engineVersion,
+          registryVersion: evidence.registryVersion,
+          calibrationSnapshot: evidence.calibrationSnapshot,
+          mcContext: evidence.mcContext as Record<string, unknown> | undefined,
+          keyOutputs: (evidence.keyOutputs as unknown as Record<string, number> | undefined),
+          datasetRef: evidence.datasetRef,
+        };
+      })(),
     };
     setSimulations((prev) => [record, ...prev]);
   };
+
+  // R6 · emissor estável das opções do MC (evita loop: igualdade por JSON).
+  const handleMonteCarloOptionsChange = useCallback((opts: Record<string, unknown>) => {
+    setMonteCarloContext((prev) =>
+      prev && JSON.stringify(prev) === JSON.stringify(opts) ? prev : opts,
+    );
+  }, []);
 
   const handleLoadSimulation = (sim: SavedSimulation) => {
     setArbitrageInputs({
@@ -472,12 +517,66 @@ export default function App() {
         diaNormalLiquidoUSD: Number(funded101Outputs.normalDay.netAfterSplitUsd.toFixed(2)),
         diaFalhaLiquidoSemTaxaUSD: Number(funded101Outputs.failureDay.netBeforeFeeUsd.toFixed(2)),
       },
+      // R3 · qualidade de evidência das premissas (nunca 'validado' sem fonte)
+      evidenciaCenario: activeFirm
+        ? (() => {
+            const ev = buildScenarioEvidence(activeFirm);
+            return {
+              veredito: ev.verdict,
+              rotulo: ev.label,
+              contagens: ev.counts,
+              ultimaVerificacao: ev.lastVerifiedDate,
+              registro: ev.registryVersion,
+              lacunas: ev.gapIds,
+            };
+          })()
+        : null,
       monteCarlo: monteCarloSummary
         ? {
             rodadas: monteCarloSummary.numRuns,
             taxaPrimeiroPayoutPct: Number(monteCarloSummary.payoutSuccessRatePct.toFixed(1)),
             taxaAprovacaoAvaliacaoPct: Number(monteCarloSummary.evalPassRatePct.toFixed(1)),
-            valorEsperadoEV_USD: Number(monteCarloSummary.expectedNetUsd.toFixed(2)),
+            mediaLiquida_USD: Number(monteCarloSummary.expectedNetUsd.toFixed(2)),
+            // R2 · precisão da média (IC95 Student-t sobre os runs completos)
+            mediaLiquida_ic95_USD: {
+              min: monteCarloSummary.meanCi95LowUsd,
+              max: monteCarloSummary.meanCi95HighUsd,
+            },
+            mediaLiquida_erroPadrao_USD: monteCarloSummary.standardErrorUsd,
+            desvioPadrao_USD: monteCarloSummary.sampleStdDevUsd,
+            amostraRuns: monteCarloSummary.statSampleSize,
+            seedsIndependentes: monteCarloSummary.independentSeeds,
+            seed: monteCarloSummary.seedUsed,
+            estrategiaRng: monteCarloSummary.runSeedStrategy,
+            distribuicao: {
+              p10_USD: monteCarloSummary.p10NetUsd,
+              p25_USD: monteCarloSummary.p25NetUsd,
+              p50_USD: monteCarloSummary.medianNetUsd,
+              p75_USD: monteCarloSummary.p75NetUsd,
+              p90_USD: monteCarloSummary.p90NetUsd,
+              min_USD: monteCarloSummary.minNetUsd,
+              max_USD: monteCarloSummary.maxNetUsd,
+              taxaNegativaPct: monteCarloSummary.negativeOutcomeRatePct,
+              taxaPositivaPct: monteCarloSummary.positiveOutcomeRatePct,
+              taxaZeroPct: monteCarloSummary.zeroOutcomeRatePct,
+            },
+            // R1 · nunca sem estimativa nomeada: o que a média representa
+            mediaLiquida_estimativa:
+              monteCarloSummary.journeyMode === 'lifecycle'
+                ? 'jornada completa incondicional (stop ou horizonte)'
+                : 'até o 1º payout (modo legado)',
+            jornada: {
+              modo: monteCarloSummary.journeyMode,
+              horizonteDias: monteCarloSummary.horizonDays,
+              liquidoMedio_ao1Payout_USD: monteCarloSummary.avgNetAtFirstPayoutUsd,
+              payoutsPorJornada: monteCarloSummary.avgPayoutsPerRun,
+              grossPayoutsRecebidos_USD: monteCarloSummary.avgGrossPayoutsReceivedUsd,
+              jornadasConcluidasNoHorizonte: monteCarloSummary.completedAtHorizonCount,
+            },
+            populacaoEstatistica: monteCarloSummary.statPopulation,
+            custoExecucaoDiarioUsd: monteCarloSummary.executionCostPerDayUsd,
+            amostraEstatisticaN: monteCarloSummary.statSampleSize,
+            runsCensurados: monteCarloSummary.incompleteCount,
             medianaP50_USD: Number(monteCarloSummary.medianNetUsd.toFixed(2)),
             p10_USD: Number(monteCarloSummary.p10NetUsd.toFixed(2)),
             p90_USD: Number(monteCarloSummary.p90NetUsd.toFixed(2)),
@@ -656,6 +755,9 @@ export default function App() {
               onChangeFunded101={setFunded101Inputs}
               onSummaryChange={setMonteCarloSummary}
               onConsultIntent={handleConsultIntent}
+              executionCostPerDayUsd={executionCostPerDayUsd}
+              onChangeExecutionCost={setExecutionCostPerDayUsd}
+              onOptionsChange={handleMonteCarloOptionsChange}
             />
           )}
 
@@ -668,6 +770,10 @@ export default function App() {
               onSummaryChange={setPortfolioSummary}
               onConsultIntent={handleConsultIntent}
             />
+          )}
+
+          {activeSection === 'dataset' && (
+            <DatasetModule onDatasetReady={setActiveDatasetRef} activeDatasetRef={activeDatasetRef} />
           )}
 
           {activeSection === 'firms' && (

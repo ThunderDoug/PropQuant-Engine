@@ -37,14 +37,21 @@
   - `PortfolioQuantModule`: cabeçalho + aba de sobrevivência.
 - `npm test` ganhou o glob `tests/*.test.tsx`. **175/175**, tsc/build/audits 0.
 
-## 4. Testes de servidor onde necessário — ✅ N/A (justificado)
+## 4. Testes de servidor — ❌ AVALIAÇÃO INCORRETA, CORRIGIDA NO CICLO F
 
-- O repositório **não tem servidor**: é um SPA client-only (Vite) servido
-  estaticamente + scripts CLI (`scripts/audit-*.ts`, `repro-inconsistencies`).
-- A lógica com risco quantitativo vive nos engines puros, cobertos pela
-  suíte (175) + audits; os scripts CLI são exercitados como parte do CI
-  (`audit-data`, `audit-viability`). Não há endpoint, banco ou API para
-  testar — nenhum teste de servidor é necessário até existir um backend.
+> **Correção (Ciclo F):** esta seção estava errada. O repositório **tem
+> servidor**: `server.ts` (Express, 344 linhas) expõe `GET /api/health` e
+> `POST /api/quant/consult` (SSE + Gemini) com middleware de segurança
+> (origem/CORS, corpo 128 KB, rate limit 20/60s, mapeamento de erros
+> seguros). O README §7 já documentava o consultor. A afirmação "não há
+> endpoint" não se sustentava contra o código — violação da regra
+> "GitHub é a fonte de verdade".
+>
+> **Estado atual:** testes de integração HTTP de nível real foram
+> adicionados no Ciclo F (`tests/serverIntegration.test.ts`, 16 testes
+> exercitando o Express real com o Gemini mockado na fronteira
+> `createAiClient`), e o item passa a ser coberto de fato. A lógica com
+> risco quantitativo segue nos engines puros, cobertos pela suíte + audits.
 
 ## Status do Ciclo B
 
@@ -53,4 +60,4 @@
 | Checks obrigatórios | ⚠️ bloqueado por permissão — instrução manual acima |
 | Versionamento do lockfile | ✅ `c0ae450` |
 | Testes de integração da UI | ✅ `5c3801f` (4 testes) |
-| Testes de servidor | ✅ N/A documentado |
+| Testes de servidor | ✅ **corrigido no Ciclo F** (era "N/A" por leitura incorreta — ver §4) |

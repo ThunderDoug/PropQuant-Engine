@@ -357,10 +357,22 @@ describe('Quant Engine — Payout Eligibility, State Machine & Anti-Double-Loss'
 
     assert.equal(sim.status, 'Reprovado (Stop)');
     assert.equal(sim.currentPhase, 'Funded');
-    // With protectDoubleLoss=true, combined net outcome on stop must be >= +L_adic ($150) — NEVER a double loss!
+    // R7 · invariant atualizado com justificação (alinhado ao R1 §5 — clamp honesto,
+    // o MESMO do MonteCarlo): o stop do dia cobre as PENDÊNCIAS do dia (DD + taxas +
+    // L_adic − ganhos já realizados − saques − reembolsos), mas perdas prévias do
+    // hedge permanecem como prejuízo realizado (sem re-alavancagem — o artefato que
+    // o R1 condenou no MC). Identidade exata pós-fix:
+    //   finalNet = L_adic + min(hedgeAcumuladoAntesDoStop, 0)
+    const brokerCumBeforeStop = sim.steps[5].brokerCumulativePnlUsd;
     assert.ok(
-      sim.finalNetOutcomeUsd >= arb.additionalProfitUsd - 0.01,
-      `Expected finalNetOutcomeUsd (${sim.finalNetOutcomeUsd}) >= +${arb.additionalProfitUsd}`
+      Math.abs(sim.finalNetOutcomeUsd - (arb.additionalProfitUsd + Math.min(brokerCumBeforeStop, 0))) < 0.01,
+      `Expected finalNetOutcomeUsd (${sim.finalNetOutcomeUsd}) = L_adic + min(brokerCumBefore, 0) = ${arb.additionalProfitUsd + Math.min(brokerCumBeforeStop, 0)}`
+    );
+    // Double loss do MESMO DIA continua prevenido: o hedge do stop cobre as pendências exatas.
+    const pendenciasNoStop = 2000 + 98 + arb.additionalProfitUsd - Math.max(0, brokerCumBeforeStop);
+    assert.ok(
+      sim.steps[6].brokerDailyPnlUsd >= pendenciasNoStop - 0.01,
+      `Expected stop-day hedge gain (${sim.steps[6].brokerDailyPnlUsd}) >= pendências (${pendenciasNoStop})`
     );
   });
 
@@ -503,12 +515,15 @@ describe('Quant Engine — Seeded Monte Carlo Determinism & CSV Security', () =>
     };
     const out = calculateArbitrage(arb);
 
+    // R1: pin do modo legado — a invari payout+stop+censurados == numRuns é
+    // específica de first_payout (em lifecycle payout é evento e pode sobrepor).
     const runA = runMonteCarloSimulation(firm, arb, out.hedgeFactor, {
       numRuns: 200,
       seed: 424242,
       funded101Enabled: true,
       fundedShortTargetUsd: 200,
       fundedStopMaxUsd: 1500,
+      journeyMode: 'first_payout',
     });
     const runB = runMonteCarloSimulation(firm, arb, out.hedgeFactor, {
       numRuns: 200,
@@ -516,6 +531,7 @@ describe('Quant Engine — Seeded Monte Carlo Determinism & CSV Security', () =>
       funded101Enabled: true,
       fundedShortTargetUsd: 200,
       fundedStopMaxUsd: 1500,
+      journeyMode: 'first_payout',
     });
 
     assert.equal(runA.seedUsed, 424242);
@@ -699,10 +715,13 @@ describe('Quant Engine — Consolidated Hedge Break-even & Payout Gating', () =>
       true
     );
 
-    // D6 (index 5): Payout #1 = +$450, consolidated = -$398.51 (continues!)
+    // D6 (index 5): Payout #1 = +$450, consolidated = -$144 (continues!)
+    // R7 · valor re-alinhado com justificação: com o clamp honesto (R1 §5), o F
+    // diário não re-alavanca perdas prévias do hedge — consolidated menos negativo
+    // que o pin pré-R1 (-398.51). Payouts e contrato inalterados.
     assert.equal(sim.steps[5].payoutNumber, 1);
     assert.equal(sim.steps[5].payoutExecutedUsd, 450);
-    assert.equal(sim.steps[5].combinedNetCashflowUsd, -398.51);
+    assert.equal(sim.steps[5].combinedNetCashflowUsd, -144);
     assert.equal(sim.steps[5].lifecycleState, 'payout_approved');
 
     // D7 (index 6): Dynamic F MUST drop sharply after Payout #1 reduced uncovered cost!
@@ -715,10 +734,13 @@ describe('Quant Engine — Consolidated Hedge Break-even & Payout Gating', () =>
     assert.equal(sim.steps[10].payoutNumber, 2);
     assert.equal(sim.steps[10].payoutExecutedUsd, 675);
 
-    // D16 (index 15): Payout #3 brings consolidated net strictly positive (> $0) and finishes!
+    // D11 (index 10): Payout #2 leva o consolidated a > $0 e a jornada termina.
+    // R7 · pins re-alinhados com justificação: sem re-alavancagem, o hedge drena
+    // menos o broker — consolidated fica positivo 2 payouts/11 dias (pré-R1: 3/16).
+    // Custos, payouts e gating do contrato NÃO mudaram; só a alavancagem do hedge.
     assert.equal(sim.status, 'Aprovado para Saque');
-    assert.equal(sim.totalDays, 16);
-    assert.equal(sim.payoutsCount, 3);
+    assert.equal(sim.totalDays, 11);
+    assert.equal(sim.payoutsCount, 2);
     assert.ok(sim.finalNetOutcomeUsd > 0, `Expected finalNetOutcomeUsd (${sim.finalNetOutcomeUsd}) > 0`);
 
     // Anti-double-loss check: stopping out during Cycle 2 (D9, equity $50,900 -> floor $48,000) MUST still yield exact +$150.00!
@@ -734,7 +756,11 @@ describe('Quant Engine — Consolidated Hedge Break-even & Payout Gating', () =>
     );
     assert.equal(stopInCycle2.status, 'Reprovado (Stop)');
     assert.equal(stopInCycle2.payoutsCount, 1);
-    assert.equal(stopInCycle2.finalNetOutcomeUsd, 150);
+    // R7 · pin re-alinhado com justificação: fee_only + payout #1 ($450 > custos
+    // $248) → F = 0 no stop (hedge corretamente ocioso — custos já recuperados);
+    // perdas prévias do hedge (−$496) permanecem visíveis (R1-honesto). Cash
+    // final = 450 − 496 − 98 = −144; pré-R1 o re-leverage forçava +150.
+    assert.equal(stopInCycle2.finalNetOutcomeUsd, -144);
   });
 });
 
@@ -1244,6 +1270,8 @@ describe('B-06 · Characterization: stop-out trajectories, PRNG, method101 guard
       funded101Enabled: true,
       fundedShortTargetUsd: 200,
       fundedStopMaxUsd: 1500,
+      // R1: golden congelado do modo first_payout (semântica legada preservada).
+      journeyMode: 'first_payout',
     });
     assert.equal(run.seedUsed, 424242);
     // Contagens congeladas — qualquer mudança de semântica do MC altera estes números.
@@ -1259,15 +1287,23 @@ describe('B-06 · Characterization: stop-out trajectories, PRNG, method101 guard
     assert.equal(run.evalPassRatePct, 63);
     assert.equal(run.payoutSuccessRatePct, 53);
     assert.equal(run.stopOutRatePct, 47);
-    assert.equal(run.negativeOutcomeRatePct, 38);
-    assert.equal(run.expectedNetUsd, -2540.08);
-    assert.equal(run.medianNetUsd, 150);
-    assert.equal(run.p10NetUsd, -7908.11);
-    assert.equal(run.p90NetUsd, 2604.5);
+    // R1 · rebaseline de valores (correção documentada: perdas já realizadas
+    // do hedge deixam de ser re-alavancadas — ver
+    // docs/audit/r1-economic-result-semantics-and-correction.md).
+    // Classificações (74/20/106 e 63/53/47) idênticas ao pré-R1: os caminhos
+    // dos runs não mudaram, apenas a contabilidade de caixa consolidada.
+    assert.equal(run.negativeOutcomeRatePct, 63);
+    assert.equal(run.expectedNetUsd, -2887.1);
+    assert.equal(run.medianNetUsd, -4518.65);
+    assert.equal(run.p10NetUsd, -5321);
+    assert.equal(run.p90NetUsd, 150);
+    // Ciclo F · B: população estatística explícita no summary (golden sem censurados).
+    assert.equal(run.statPopulation, 'terminal_only');
+    assert.equal(run.statSampleSize, 200);
     assert.equal(run.avgDaysToFinish, 6.59);
-    assert.equal(run.avgMaxBrokerOutlayUsd, 4436.69);
-    assert.equal(run.minNetUsd, -7908.11);
-    assert.equal(run.maxNetUsd, 2645);
+    assert.equal(run.avgMaxBrokerOutlayUsd, 3406.62);
+    assert.equal(run.minNetUsd, -13253.11);
+    assert.equal(run.maxNetUsd, 150);
   });
 });
 
@@ -1318,6 +1354,7 @@ describe('B-01 · MC obeys breachMode soft via shared evaluateDailyBreach (Q-01)
       seed: 424242,
       sizingMode: 'meta_dias_rr',
       funded101Enabled: false,
+      journeyMode: 'first_payout', // R1: contagens congeladas do modo legado
     });
 
   it('evaluateDailyBreach: unit matrix hard/soft/window/phase', () => {
@@ -1508,6 +1545,7 @@ describe('B-02 · MC intraday adverse parity + trailing floor false-positive fix
       sizingMode: 'meta_dias_rr',
       funded101Enabled: false,
       intradayAdverseOffsetUsd,
+      journeyMode: 'first_payout', // R1: baseline legado congelada
     });
 
   it('computeIntradayWorstEquity: adverse > 0 usa abertura − dip; ausente usa fechamento', () => {
@@ -1876,6 +1914,8 @@ describe('B-14 · política de runs censurados no MC', () => {
     const histTotal = agg.histogram.reduce((acc, bin) => acc + bin.count, 0);
     assert.equal(histTotal, 2);
     assert.ok(agg.percentilesByDay.length > 0);
+    assert.equal(agg.statPopulation, 'terminal_only');
+    assert.equal(agg.statSampleSize, 2);
   });
 
   it('fallback: sem run terminal, distribuições usam todos (não NaN/vazio)', () => {
@@ -1888,5 +1928,48 @@ describe('B-14 · política de runs censurados no MC', () => {
     assert.equal(agg.expectedNetUsd, -200); // média de todos
     const histTotal = agg.histogram.reduce((acc, bin) => acc + bin.count, 0);
     assert.equal(histTotal, 2);
+    assert.equal(agg.statPopulation, 'all_runs_fallback');
+    assert.equal(agg.statSampleSize, 2);
+  });
+
+  it('B-14/F: zero payouts → avgPayout 0 sem inventar valor', () => {
+    const results = [
+      outcome('Reprovado (Stop)', -500, 4, { stoppedInEval: true }),
+      outcome('Reprovado (Stop)', -800, 6, { stoppedInFunded: true }),
+    ];
+    const agg = aggregateMonteCarloRuns(results, { numRuns: 2, longestDay: 10 });
+    assert.equal(agg.payoutCount, 0);
+    assert.equal(agg.avgPayoutNetUsd, 0);
+    assert.equal(agg.statPopulation, 'terminal_only');
+    assert.equal(agg.statSampleSize, 2);
+    assert.equal(agg.avgStopNetUsd, -650); // média só dos stops
+  });
+
+  it('B-14/F: curva diária respeita o horizonte informado (horizons distintos)', () => {
+    const results = [
+      outcome('Aprovado para Saque', 400, 3),
+      outcome('Reprovado (Stop)', -200, 2, { stoppedInEval: true }),
+    ];
+    const short = aggregateMonteCarloRuns(results, { numRuns: 2, longestDay: 3 });
+    const long = aggregateMonteCarloRuns(results, { numRuns: 2, longestDay: 9 });
+    assert.equal(short.percentilesByDay.length, 3);
+    assert.equal(long.percentilesByDay.length, 9);
+    // Mesma população em ambos.
+    assert.equal(short.statSampleSize, 2);
+    assert.equal(long.statSampleSize, 2);
+  });
+
+  it('B-14/F: sinais dos terminais — média positiva só com positivos, negativa só com negativos', () => {
+    const positive = aggregateMonteCarloRuns(
+      [outcome('Aprovado para Saque', 900, 5), outcome('Aprovado para Saque', 300, 7)],
+      { numRuns: 2, longestDay: 10 }
+    );
+    assert.ok(positive.expectedNetUsd > 0);
+    const negative = aggregateMonteCarloRuns(
+      [outcome('Reprovado (Stop)', -900, 5, { stoppedInEval: true }),
+       outcome('Reprovado (Stop)', -300, 7, { stoppedInFunded: true })],
+      { numRuns: 2, longestDay: 10 }
+    );
+    assert.ok(negative.expectedNetUsd < 0);
   });
 });

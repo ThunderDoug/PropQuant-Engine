@@ -1956,6 +1956,13 @@ export function PortfolioQuantModule({
                 </div>
               </div>
 
+              {phase11Kpi && (
+                <p className="-mt-2 text-[11px] text-slate-500 dark:text-slate-400">
+                  Percentis, médias e probabilidades da Fase 11 sobre{' '}
+                  {iterations} iterações do Monte Carlo de portfólio.
+                </p>
+              )}
+
               {/* B-24 — Premissas dos modelos sempre visíveis junto ao resultado */}
               {extractModelingNotes(phase11Result.data).length > 0 && (
                 <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-800 dark:bg-[#0B0F17]">

@@ -1,0 +1,229 @@
+/**
+ * R6 · Evidência de cenários salvos (Workstream C).
+ *
+ * Preserva, ao salvar: parâmetros + proveniência + status de calibração +
+ * contexto MC + saídas-chave + referência de dataset + versão do engine.
+ * Migração de cenários antigos: campos ausentes ⇒ `evidenceStatus =
+ * 'unknown_legacy'` — NUNCA se infere verificação a partir dos valores.
+ */
+import type { MonteCarloSummary } from '../../types/quant';
+import {
+  PROVENANCE_REGISTRY_VERSION,
+  SCENARIO_INPUTS,
+  type ParameterProvenance,
+} from './provenance';
+
+export const ENGINE_VERSION = 'r6-2026-12-10';
+
+export interface McContextSnapshot {
+  numRuns: number;
+  seedUsed: number | null;
+  journeyMode: string;
+  runSeedStrategy: string;
+  sizingMode: string;
+  winRatePct: number;
+  rewardToRisk: number;
+  minDaysDivisor: number;
+  fundedWinRatePct: number;
+  executionCostPerDayUsd: number;
+  hedgeFactorMode: string;
+  protectDoubleLoss: boolean;
+  hedgeDuringFunded: boolean;
+  funded101Enabled: boolean;
+  independentSeeds: number;
+}
+
+export interface KeyOutputsSnapshot {
+  expectedNetUsd: number;
+  meanCi95LowUsd: number;
+  meanCi95HighUsd: number;
+  payoutSuccessRatePct: number;
+  negativeOutcomeRatePct: number;
+  stopOutRatePct: number;
+  avgDaysToFinish: number;
+  avgMaxBrokerOutlayUsd: number;
+  executionCostPerDayUsd: number;
+}
+
+export interface CalibrationParamSnapshot {
+  id: string;
+  value: string;
+  status: string;
+  origin: string;
+}
+
+export interface CalibrationSnapshot {
+  registryVersion: string;
+  /** Status retirado do REGISTRO de proveniência — nunca inferido de valores. */
+  params: CalibrationParamSnapshot[];
+}
+
+export interface SavedEvidenceBundle {
+  evidenceStatus: 'captured' | 'unknown_legacy';
+  engineVersion: string;
+  registryVersion: string;
+  calibrationSnapshot?: CalibrationSnapshot;
+  mcContext?: McContextSnapshot;
+  keyOutputs?: KeyOutputsSnapshot;
+  datasetRef?: {
+    id: string;
+    name: string;
+    version: string;
+    fingerprint: string;
+    periodStart: string | null;
+    periodEnd: string | null;
+    nAccountDays: number;
+    nAccounts: number;
+    sourceClass: string;
+  };
+}
+
+/** Parâmetros estocásticos relevantes preservados no snapshot de calibração. */
+const CALIBRATION_PARAM_IDS = [
+  'sim.fundedWinRatePct',
+  'trading.winRatePct',
+  'trading.rewardToRisk',
+  'hedge.executionCosts',
+  'hedge.hedgeDuringFundedDefault',
+  'hedge.protectDoubleLossDefault',
+] as const;
+
+export function buildCalibrationSnapshot(): CalibrationSnapshot {
+  const params: CalibrationParamSnapshot[] = [];
+  for (const id of CALIBRATION_PARAM_IDS) {
+    const entry: ParameterProvenance | undefined = SCENARIO_INPUTS.find((i) => i.id === id);
+    if (entry) {
+      params.push({ id: entry.id, value: entry.value, status: entry.status, origin: entry.origin });
+    }
+  }
+  return { registryVersion: PROVENANCE_REGISTRY_VERSION, params };
+}
+
+export function buildKeyOutputs(summary: MonteCarloSummary): KeyOutputsSnapshot {
+  return {
+    expectedNetUsd: summary.expectedNetUsd,
+    meanCi95LowUsd: summary.meanCi95LowUsd,
+    meanCi95HighUsd: summary.meanCi95HighUsd,
+    payoutSuccessRatePct: summary.payoutSuccessRatePct,
+    negativeOutcomeRatePct: summary.negativeOutcomeRatePct,
+    stopOutRatePct: summary.stopOutRatePct,
+    avgDaysToFinish: summary.avgDaysToFinish,
+    avgMaxBrokerOutlayUsd: summary.avgMaxBrokerOutlayUsd,
+    executionCostPerDayUsd: summary.executionCostPerDayUsd,
+  };
+}
+
+/** Monta a bundle completa para um novo salvamento. */
+export function captureSavedEvidence(input: {
+  mcContext?: McContextSnapshot | Record<string, unknown>;
+  summary?: MonteCarloSummary | null;
+  datasetRef?: SavedEvidenceBundle['datasetRef'];
+}): SavedEvidenceBundle {
+  return {
+    evidenceStatus: 'captured',
+    engineVersion: ENGINE_VERSION,
+    registryVersion: PROVENANCE_REGISTRY_VERSION,
+    calibrationSnapshot: buildCalibrationSnapshot(),
+    mcContext: input.mcContext as McContextSnapshot | undefined,
+    keyOutputs: input.summary ? buildKeyOutputs(input.summary) : undefined,
+    datasetRef: input.datasetRef,
+  };
+}
+
+/**
+ * Migração/normalização de registros lidos do storage.
+ * - Registro sem campos R6 ⇒ `unknown_legacy` (evidência EXPLICITAMENTE
+ *   desconhecida; nenhum status é inferido dos valores).
+ * - Registro R6 ⇒ preservado como está.
+ * - Registro corrompido ⇒ lança erro (nunca reescrito em silêncio).
+ */
+function isValidCalibrationSnapshot(value: unknown): boolean {
+  if (!value || typeof value !== 'object') return false;
+  const snap = value as { registryVersion?: unknown; params?: unknown };
+  if (typeof snap.registryVersion !== 'string' || !Array.isArray(snap.params)) return false;
+  return snap.params.every(
+    (p) =>
+      p &&
+      typeof p === 'object' &&
+      typeof (p as { id?: unknown }).id === 'string' &&
+      typeof (p as { value?: unknown }).value === 'string' &&
+      typeof (p as { status?: unknown }).status === 'string' &&
+      typeof (p as { origin?: unknown }).origin === 'string',
+  );
+}
+
+export function normalizeSavedSimulation(raw: unknown): Record<string, unknown> & {
+  evidenceStatus: 'captured' | 'unknown_legacy';
+} {
+  if (!raw || typeof raw !== 'object' || typeof (raw as { id?: unknown }).id !== 'string') {
+    throw new Error('Registro de simulação inválido.');
+  }
+  const rec = { ...(raw as Record<string, unknown>) };
+  const status = rec.evidenceStatus;
+  if (status !== 'captured' && status !== 'unknown_legacy') {
+    rec.evidenceStatus = 'unknown_legacy';
+  }
+  // R7 · integridade: snapshot malformado (JSON editado à mão) é REMOVIDO —
+  // adulteração só consegue DOWNGRADE (badge cai para 'desconhecido'), nunca
+  // promover a 'calibrado'.
+  if (rec.calibrationSnapshot !== undefined && !isValidCalibrationSnapshot(rec.calibrationSnapshot)) {
+    delete rec.calibrationSnapshot;
+  }
+  return rec as Record<string, unknown> & { evidenceStatus: 'captured' | 'unknown_legacy' };
+}
+
+export function migrateSavedSimulations(list: unknown): Array<
+  Record<string, unknown> & { evidenceStatus: 'captured' | 'unknown_legacy' }
+> {
+  if (!Array.isArray(list)) return [];
+  return list.map((item) => normalizeSavedSimulation(item));
+}
+
+export type EvidenceBadgeKind =
+  | 'calibrated'
+  | 'verified'
+  | 'unverified'
+  | 'user_assumed'
+  | 'illustrative'
+  | 'missing';
+
+export interface EvidenceBadge {
+  kind: EvidenceBadgeKind;
+  label: string;
+  /** Classe CSS de cor — nunca verde para ilustrativo. */
+  tone: 'emerald' | 'sky' | 'amber' | 'slate' | 'rose';
+}
+
+/**
+ * Deriva o selo exibido na UI a partir do snapshot salvo.
+ * Ilustrativo NUNCA recebe selo verde de calibrado.
+ */
+/**
+ * R7 · O selo deriva do REGISTRO DE PROVENIÊNCIA AO VIVO (SCENARIO_INPUTS),
+ * nunca do snapshot armazenado no JSON do cenário — um registro editado à mão
+ * não consegue falsificar 'calibrado' (o snapshot continua arquivado para
+ * auditoria histórica). 'calibrated' só aparece se o REGISTRO um dia aprovar.
+ */
+export function deriveEvidenceBadge(evidence: {
+  evidenceStatus?: string;
+  calibrationSnapshot?: CalibrationSnapshot;
+  datasetRef?: { sourceClass: string } | null;
+}): EvidenceBadge {
+  if (evidence.evidenceStatus !== 'captured' || !evidence.calibrationSnapshot) {
+    return { kind: 'missing', label: 'Evidência desconhecida (cenário legado)', tone: 'slate' };
+  }
+  const params = buildCalibrationSnapshot().params; // fonte da verdade: registro vivo
+  if (params.some((p) => p.status === 'calibrated')) {
+    return { kind: 'calibrated', label: 'Calibrado', tone: 'emerald' };
+  }
+  if (evidence.datasetRef?.sourceClass === 'official' && params.every((p) => p.status === 'verified')) {
+    return { kind: 'verified', label: 'Verificado', tone: 'sky' };
+  }
+  if (params.some((p) => p.origin === 'user_assumed' || p.status === 'user_assumed')) {
+    return { kind: 'user_assumed', label: 'Pressuposto do usuário', tone: 'amber' };
+  }
+  if (params.some((p) => p.status === 'unverified')) {
+    return { kind: 'illustrative', label: 'Ilustrativo (não calibrado)', tone: 'amber' };
+  }
+  return { kind: 'missing', label: 'Sem evidência declarada', tone: 'slate' };
+}

@@ -29,6 +29,7 @@ import {
   validateFirmContract,
 } from '../utils/contractual';
 import { exportSimulationsToCsv, formatFactor, formatLot, formatUsd } from '../utils/quantEngine';
+import { deriveEvidenceBadge } from '../utils/quant/savedScenarioEvidence';
 
 interface PropFirmsModuleProps {
   firms: PropFirmPreset[];
@@ -277,6 +278,12 @@ function getVerificationBadge(status: VerificationStatus, isComplete: boolean) {
       return {
         label: 'Histórico',
         className: 'bg-slate-500/10 text-slate-700 dark:text-slate-300 border-slate-500/30',
+      };
+    case 'calibrated':
+      // R3 · calibrado ≠ verificado: selo azul (derivado de dados), nunca verde.
+      return {
+        label: 'Calibrado',
+        className: 'bg-blue-500/10 text-blue-700 dark:text-blue-300 border-blue-500/30',
       };
     default:
       return {
@@ -699,6 +706,32 @@ export function PropFirmsModule({
                       <div className="text-xs text-slate-500 dark:text-slate-400">
                         {new Date(sim.createdAt).toLocaleString('pt-BR')} · Bônus {sim.bonusPct}%
                       </div>
+                      {(() => {
+                        // R6 · selo de qualidade de evidência — ilustrativo nunca é verde.
+                        const badge = deriveEvidenceBadge(sim);
+                        const tone =
+                          badge.tone === 'emerald'
+                            ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                            : badge.tone === 'sky'
+                              ? 'bg-sky-500/15 text-sky-700 dark:text-sky-300'
+                              : badge.tone === 'amber'
+                                ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                                : badge.tone === 'rose'
+                                  ? 'bg-red-500/15 text-red-700 dark:text-red-300'
+                                  : 'bg-slate-500/15 text-slate-600 dark:text-slate-400';
+                        return (
+                          <span
+                            title={
+                              sim.calibrationSnapshot
+                                ? `Registro ${sim.calibrationSnapshot.registryVersion} · engine ${sim.engineVersion ?? 'pré-R6'}`
+                                : 'Cenário pré-R6: evidência desconhecida (nunca inferida)'
+                            }
+                            className={`mt-1 inline-block rounded-full px-2 py-0.5 text-[10px] font-bold ${tone}`}
+                          >
+                            {badge.label}
+                          </span>
+                        );
+                      })()}
                     </td>
                     <td className="px-4 py-3 text-right font-mono text-slate-800 dark:text-slate-200">
                       {formatFactor(sim.hedgeFactor)}x

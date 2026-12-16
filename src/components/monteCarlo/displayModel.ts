@@ -19,12 +19,25 @@ export interface MonteCarloKpiDisplay {
   /** EV médio formatado (formatUsd com sinal), ex.: '-$2.540,08'. */
   expectedNet: string;
   expectedNetIsPositive: boolean;
+  /** Rótulo honesto da média (sem EV enganoso), conforme a população. */
+  expectedNetLabel: string;
+  /** Divulgação do denominador/população usado pela média e percentis. */
+  statDisclosure: string;
   /** Mediana P50 formatada com sinal. */
   medianNet: string;
   p10Net: string;
+  p25Net: string;
+  p75Net: string;
   p90Net: string;
+  /**
+   * R2 · incerteza da média numa linha: IC95 Student-t, ±SEM, n e seed —
+   * a única linha que o usuário precisa para julgar a precisão do headline.
+   */
+  uncertaintyDisclosure: string;
   /** Resultados < $0, ex.: '38.0%'. */
   negativeOutcomePct: string;
+  /** R2 · resultados > $0 (mesma população incondicional). */
+  positiveOutcomePct: string;
   /** Limiar de destaque do bloco: <= 5% (espelha o JSX original). */
   negativeOutcomeIsLow: boolean;
   /** Desembolso P95 formatado. */
@@ -42,10 +55,43 @@ export function buildMonteCarloKpiDisplay(summary: MonteCarloSummary): MonteCarl
     stopOutPct: `${summary.stopOutRatePct.toFixed(1)}%`,
     expectedNet: formatUsd(summary.expectedNetUsd, true),
     expectedNetIsPositive: summary.expectedNetUsd >= 0,
+    // R1 · rótulo por modo de jornada — o mesmo número não significa a mesma
+    // coisa nos dois modos (curto-corte no 1º payout vs. jornada completa):
+    // o rótulo impede confundir "lucro do 1º payout" com "rentabilidade".
+    expectedNetLabel:
+      summary.journeyMode === 'lifecycle'
+        ? 'Resultado da Jornada (incondicional · stop ou horizonte)'
+        : summary.statPopulation === 'all_runs_fallback'
+          ? 'Média do Líquido (fallback: todos os runs)'
+          : 'Média do Líquido (1º Payout · runs terminais)',
+    statDisclosure:
+      summary.statPopulation === 'all_runs_fallback'
+        ? `sem runs terminais — média sobre todos os ${summary.numRuns} runs`
+        : summary.journeyMode === 'lifecycle'
+          ? `média incondicional sobre ${summary.statSampleSize} de ${
+              summary.numRuns
+            } runs · fim por stop ou Jornada Concluída (horizonte ${
+              summary.horizonDays
+            }d) · ${summary.payoutSuccessRatePct.toFixed(
+              1
+            )}% atingiram 1º payout`
+          : `${summary.statSampleSize} de ${summary.numRuns} runs terminais · ${(
+              (summary.incompleteCount / Math.max(1, summary.numRuns)) *
+              100
+            ).toFixed(1)}% censurados excluídos`,
     medianNet: formatUsd(summary.medianNetUsd, true),
     p10Net: formatUsd(summary.p10NetUsd, true),
+    p25Net: formatUsd(summary.p25NetUsd, true),
+    p75Net: formatUsd(summary.p75NetUsd, true),
     p90Net: formatUsd(summary.p90NetUsd, true),
+    uncertaintyDisclosure: `IC95 ${formatUsd(summary.meanCi95LowUsd, true)} a ${formatUsd(
+      summary.meanCi95HighUsd,
+      true
+    )} · ±${formatUsd(summary.standardErrorUsd)} (n=${summary.statSampleSize.toLocaleString(
+      'pt-BR'
+    )} · seed ${summary.seedUsed} · Student-t)`,
     negativeOutcomePct: `${summary.negativeOutcomeRatePct.toFixed(1)}%`,
+    positiveOutcomePct: `${summary.positiveOutcomeRatePct.toFixed(1)}%`,
     negativeOutcomeIsLow: summary.negativeOutcomeRatePct <= 5,
     p95Outlay: formatUsd(summary.p95MaxBrokerOutlayUsd),
     avgOutlay: formatUsd(summary.avgMaxBrokerOutlayUsd),

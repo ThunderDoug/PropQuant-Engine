@@ -137,7 +137,10 @@ export function runDailySimulation(
   hedgeDuringFunded = true,
   funded101?: Funded101StageConfig,
   protectDoubleLoss = true,
-  requireHedgeCoverageForPayout = false
+  requireHedgeCoverageForPayout = false,
+  // R6 · paridade de custo de execução com o Monte Carlo (gate idêntico:
+  // só há custo quando o hedge está ativo no dia e o modo ≠ fee_only).
+  executionCostPerDayUsd = 0
 ): DailySimulationSummary {
   const contractValidation = validateFirmContract(firm);
   if (!contractValidation.isCompleteForSimulation) {
@@ -190,6 +193,7 @@ export function runDailySimulation(
   let phasePositiveDays: number[] = [];
   let fundedPhaseSteps: Array<{ netMesaPnlUsd: number }> = [];
   let brokerCumulativePnl = 0;
+  let executionCostTotalUsd = 0; // R6 · acumulado cobrado no período
   const refundAtPayoutNumber =
     firm.fundedRules.refundOnPayoutNumber?.value ?? (arbitrageInputs.refundOnFirstPayout ? 1 : null);
   const subscriptionCycles =
@@ -271,11 +275,17 @@ export function runDailySimulation(
       if (protectDoubleLoss) {
         // Cobre integralmente: perda do stop (activeDdLimit em include_dd) + taxas + L_adic - hedge ganho - saques já recebidos
         const projectedLossOnStop = isFeeOnly ? 0 : activeRules.ddLimit;
+        // R7 · alinhado ao R1 §5 (mesmo clamp do MonteCarlo): perdas já
+        // realizadas do hedge (brokerCum < 0) NÃO são re-alavancadas; ganhos
+        // já realizados reduzem a exposição pendente. Antes o daily usava
+        // brokerCum BRUTO — divergência econômica com o MC (R6-T6) e artefato
+        // de alavancagem crescente que o R1 declarou defeito.
+        const realizedBrokerPnl = Math.max(brokerCumulativePnl, 0);
         const neededBrokerGain =
           projectedLossOnStop +
           feesPaidCumulativeUsd +
           arbitrageInputs.additionalProfitUsd -
-          brokerCumulativePnl -
+          realizedBrokerPnl -
           payoutsReceivedTotalUsd -
           feeRefundReceivedUsd;
         appliedHedgeFactor = roundTo(Math.max(0, neededBrokerGain / slRiskDenominator), 6);
@@ -300,7 +310,16 @@ export function runDailySimulation(
     const brokerDailyPnl = isHedgeActiveToday
       ? roundCurrency(-mirroredMesaPnlForBroker * appliedHedgeFactor)
       : 0;
-    brokerCumulativePnl = roundCurrency(brokerCumulativePnl + brokerDailyPnl);
+    // R6 · custo de execução do espelho — MESMO gate do MonteCarlo (L557-561):
+    // executionCostPerDayUsd > 0 && isHedgeActiveToday && !isFeeOnly.
+    const hedgeExecutionCostUsd =
+      executionCostPerDayUsd > 0 && isHedgeActiveToday && !isFeeOnly
+        ? executionCostPerDayUsd
+        : 0;
+    executionCostTotalUsd = roundCurrency(executionCostTotalUsd + hedgeExecutionCostUsd);
+    brokerCumulativePnl = roundCurrency(
+      brokerCumulativePnl + brokerDailyPnl - hedgeExecutionCostUsd,
+    );
 
     daysInPhase += 1;
 
@@ -649,6 +668,8 @@ export function runDailySimulation(
     consistencyViolated: consistencyEval.violated,
     feesPaidTotalUsd: feesPaidCumulativeUsd,
     brokerCumulativePnlUsd: brokerCumulativePnl,
+    executionCostPerDayUsd,
+    executionCostTotalUsd,
     payoutsCount,
     payoutsReceivedTotalUsd,
     finalNetOutcomeUsd,

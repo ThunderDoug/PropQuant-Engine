@@ -7,7 +7,8 @@ export type WorkspaceSection =
   | 'daily'
   | 'montecarlo'
   | 'portfolio'
-  | 'firms';
+  | 'firms'
+  | 'dataset';
 
 export type PropFirmCategory = 'CFD / Forex' | 'Futuros';
 
@@ -36,9 +37,42 @@ export type VerificationStatus =
   | 'unverified'
   | 'historical'
   | 'missing'
-  | 'user_assumed';
+  | 'user_assumed'
+  /** R3 · estimado de um dataset com método documentado — NÃO é verified. */
+  | 'calibrated';
 
 export type ArbitrageViability = 'Ideal' | 'Moderada' | 'Incompatível';
+
+/** R3 · contagem por status de evidência (registro + contrato). */
+export interface EvidenceCounts {
+  verified: number;
+  unverified: number;
+  user_assumed: number;
+  calibrated: number;
+  missing: number;
+  historical: number;
+}
+
+/**
+ * R3 · veredito de qualidade de evidência de um cenário:
+ * - 'empirical': TODOS os insumos verified (calibrated não conta);
+ * - 'mixed': mistura com lacunas declaradas;
+ * - 'illustrative': nenhum verified.
+ * Um cenário com lacunas NUNCA é previsão validada.
+ */
+export type EvidenceVerdict = 'empirical' | 'mixed' | 'illustrative';
+
+export interface EvidenceSummary {
+  registryVersion: string;
+  total: number;
+  counts: EvidenceCounts;
+  hasUnsupported: boolean;
+  verdict: EvidenceVerdict;
+  /** Rótulo honesto (pt-BR) — nunca promete validação sem evidência. */
+  label: string;
+  lastVerifiedDate: string | null;
+  gapIds: string[];
+}
 
 export interface ContractualValue<T> {
   value: T | null;
@@ -324,6 +358,39 @@ export interface SavedSimulation {
   bonusPct: number;
   /** Quantidade de insumos 'unverified' do contrato no momento de salvar. */
   unverifiedWarningCount?: number;
+  /**
+   * R3 · snapshot da qualidade de evidência do cenário no momento de salvar
+   * — a proveniência sobrevive a salvar/carregar/clonar (JSON canônico).
+   */
+  evidenceSnapshot?: EvidenceSummary;
+  // ── R6 · evidência de cenário preservada ──────────────────────────────
+  /** 'captured' = salvamento R6 com bundle; 'unknown_legacy' = pré-R6 (nunca inferido). */
+  evidenceStatus?: 'captured' | 'unknown_legacy';
+  /** Versão do engine que gravou o registro. */
+  engineVersion?: string;
+  /** Versão do registro de proveniência no momento do salvamento. */
+  registryVersion?: string;
+  /** Status de calibração por parâmetro — do REGISTRO, nunca inferido de valores. */
+  calibrationSnapshot?: {
+    registryVersion: string;
+    params: Array<{ id: string; value: string; status: string; origin: string }>;
+  };
+  /** Opções efetivas do Monte Carlo no momento do salvamento. */
+  mcContext?: Record<string, unknown>;
+  /** Saídas-chave do MC (E, IC95, payout, neg, breach, horizonte, outlay). */
+  keyOutputs?: Record<string, number>;
+  /** Referência do dataset associado (quando houver) — fingerprint incluído. */
+  datasetRef?: {
+    id: string;
+    name: string;
+    version: string;
+    fingerprint: string;
+    periodStart: string | null;
+    periodEnd: string | null;
+    nAccountDays: number;
+    nAccounts: number;
+    sourceClass: string;
+  };
 }
 
 export type ConsultIntent = 'A' | 'B' | 'C' | 'D' | 'E' | 'CUSTOM';
@@ -339,7 +406,12 @@ export interface ChatMessage {
 
 export type JourneyPhase = 'Fase 1' | 'Fase 2' | 'Funded';
 
-export type JourneyStatus = 'Em Andamento' | 'Aprovado para Saque' | 'Reprovado (Stop)';
+export type JourneyStatus =
+  | 'Em Andamento'
+  | 'Aprovado para Saque'
+  | 'Reprovado (Stop)'
+  /** R1 · modo lifecycle: jornada termina no horizonte fixo sem breach. */
+  | 'Jornada Concluída';
 
 export type AccountLifecycleState =
   | 'evaluation_phase_1'
@@ -461,6 +533,10 @@ export interface DailySimulationSummary {
   finalNetOutcomeUsd: number;
   payoutEligibility: PayoutEligibilityResult | null;
   contractValidation: ContractualValidationResult;
+  /** R6 · custo diário do hedge aplicado nesta execução (0 = idealizado). */
+  executionCostPerDayUsd?: number;
+  /** R6 · total de custo de execução cobrado no período (paridade com MC). */
+  executionCostTotalUsd?: number;
   /** Estouros de daily loss em modo soft (conta sobreviveu). */
   softBreachEvents?: SoftBreachEvent[];
   failureReason?: string;
@@ -537,6 +613,41 @@ export interface MonteCarloPercentilePoint {
 export interface MonteCarloSummary {
   numRuns: number;
   seedUsed: number;
+  /**
+   * R4 · custo de execução do hedge aplicado por dia ativo (USD), ecoado do
+   * input. 0 = cenário idealizado (comportamento legado bit-idêntico).
+   */
+  executionCostPerDayUsd: number;
+  /**
+   * R2 · nº de seeds independentes desta execução (1 por chamada; análises
+   * com K seeds rodam em monteCarloAnalysis e reportam o K usado).
+   */
+  independentSeeds: number;
+  /** R2 · como os runs consumiram o PRNG ('shared_stream' legado | 'per_run' CRN). */
+  runSeedStrategy: 'shared_stream' | 'per_run';
+  /**
+   * R1 · semântica da jornada:
+   * - 'first_payout' (legado): termina no 1º payout aprovado; censurados =
+   *   'Em Andamento' no horizonte (população B-14).
+   * - 'lifecycle' (default): segue após cada payout (novo ciclo contratual)
+   *   até STOP ou horizonte fixo — todo run é terminal
+   *   ('Jornada Concluída' no horizonte), estimando o líquido acumulado da
+   *   jornada de vida.
+   */
+  journeyMode: 'first_payout' | 'lifecycle';
+  /** Horizonte fixo da jornada (maxDays) — fronteira da estimativa em lifecycle. */
+  horizonDays: number;
+  /**
+   * R1 · líquido CONSOLIDADO no momento do 1º payout, condicional a ≥1 payout
+   * (null quando nenhum run alcançou payout). NÃO é o resultado de vida.
+   */
+  avgNetAtFirstPayoutUsd: number | null;
+  /** Média de payouts por run (eventos — em lifecycle podem ser ≥1/run). */
+  avgPayoutsPerRun: number;
+  /** Média (soma de payouts brutos recebidos) por run, sobre TODOS os runs. */
+  avgGrossPayoutsReceivedUsd: number;
+  /** Runs que completaram o horizonte sem breach (lifecycle; 0 em first_payout). */
+  completedAtHorizonCount: number;
   evalPassRatePct: number;
   payoutSuccessRatePct: number;
   stopOutRatePct: number;
@@ -544,19 +655,73 @@ export interface MonteCarloSummary {
   stopInFundedCount: number;
   payoutCount: number;
   incompleteCount: number;
+  /**
+   * Denominador das métricas de distribuição (média, percentis, min/max,
+   * histograma, curva diária, outlay) — política B-14.
+   */
+  statSampleSize: number;
+  /**
+   * População estatística dessas métricas:
+   * - 'terminal_only': apenas runs terminais (payout/stop);
+   * - 'all_runs_fallback': nenhum run terminal — fallback para todos.
+   */
+  statPopulation: 'terminal_only' | 'all_runs_fallback';
+  /**
+   * Média do líquido final sobre a população estatística acima — NÃO é uma
+   * expectativa incondicional quando há runs censurados (Ciclo F · B).
+   *
+   * R1 · por modo:
+   * - 'lifecycle' (default): INCONDICIONAL — média sobre todos os runs do
+   *   líquido acumulado da jornada até stop/horizonte (sem censurados);
+   * - 'first_payout': média dos runs terminais (payout/stop) — censurados
+   *   excluídos (disclosure statSampleSize/statPopulation).
+   */
   expectedNetUsd: number;
   medianNetUsd: number;
   p10NetUsd: number;
+  /** R2 · quartis intermediários (mesma população da média — type-7). */
+  p25NetUsd: number;
+  p75NetUsd: number;
   p90NetUsd: number;
   minNetUsd: number;
   maxNetUsd: number;
+  /**
+   * Taxa de runs com líquido < $0 sobre TODOS os runs; censurados entram
+   * pelo valor interim de seus runs (contagem inclusiva B-14).
+   */
   negativeOutcomeRatePct: number;
+  /** R2 · probabilidade de resultado POSITIVO (>$0), mesma população. */
+  positiveOutcomeRatePct: number;
+  /** R2 · probabilidade de resultado exatamente $0 (mesma população). */
+  zeroOutcomeRatePct: number;
+  /** R2 · % de jornadas que terminaram no horizonte sem stop (lifecycle). */
+  completedAtHorizonRatePct: number;
+  /**
+   * R2 · incerteza da média sobre a população de `expectedNetUsd`:
+   * desvio-padrão amostral (ddof=1), erro padrão (s/√n) e IC95 Student-t
+   * (mean ± t·SEM; premissas: runs i.i.d., n ≥ 100 — ver statistics.ts).
+   */
+  sampleStdDevUsd: number;
+  standardErrorUsd: number;
+  meanCi95LowUsd: number;
+  meanCi95HighUsd: number;
   avgDaysToFinish: number;
   avgMaxBrokerOutlayUsd: number;
   p95MaxBrokerOutlayUsd: number;
+  /**
+   * Líquido no 1º payout (condicional):
+   * - first_payout: média do líquido final dos runs terminais em payout;
+   * - lifecycle: média do líquido no momento do 1º payout (≥1 payout).
+   * Nunca é o resultado de vida — ver journeyMode/expectedNetUsd.
+   */
   avgPayoutNetUsd: number;
   avgStopNetUsd: number;
   samplePaths: MonteCarloSamplePath[];
   percentilesByDay: MonteCarloPercentilePoint[];
   histogram: MonteCarloHistogramBin[];
+  /**
+   * R2 · líquido final de cada run (ordem do índice) — presente apenas com
+   * `collectRunNets: true` (análises/estatística); nunca em goldens.
+   */
+  runNets?: number[];
 }
