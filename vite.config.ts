@@ -18,6 +18,10 @@ export default defineConfig(() => {
       ws: process.env.DISABLE_HMR === 'true' ? (false as const) : undefined,
       // Disable file watching when DISABLE_HMR is true to save CPU during agent edits.
       watch: process.env.DISABLE_HMR === 'true' ? null : {},
+      // Permite o host de preview do ambiente (subdomínio *.e2b.app) — sem ele o
+      // Vite responde 403 "Blocked request" e o cliente HMR não conecta no WebSocket.
+      // Escopo deliberado (não `true`) para manter a proteção contra DNS rebinding.
+      allowedHosts: ['.e2b.app'],
     },
   };
 });
