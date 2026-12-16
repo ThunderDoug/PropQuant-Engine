@@ -8,21 +8,31 @@
 import type { AccountDayRecord, DatasetMeta, ParsedDataset } from '../../types/dataset';
 import { COLUMN_ALIASES } from '../../types/dataset';
 import { parseCsv } from './csv';
+import { analyzeDataset } from './quality';
 
 /** Aceita YYYY-MM-DD, DD/MM/YYYY e ISO com hora (normaliza para data calendário). */
 export function normalizeDate(raw: string): string | null {
   const s = raw.trim();
   if (!s) return null;
+  // R7 · validação por roundtrip: o Date do JS faz ROLLOVER (2026-02-31 →
+  // 2026-03-03), então range-check não basta — a data canonicalizada tem que
+  // ser idêntica à original, senão é impossível (fev 31, abr 31, etc.).
+  const canonical = (y: string, m: string, d: string): string | null => {
+    const candidate = `${y}-${m}-${d}`;
+    const parsed = new Date(`${candidate}T00:00:00Z`);
+    if (Number.isNaN(parsed.getTime())) return null;
+    return parsed.toISOString().slice(0, 10) === candidate ? candidate : null;
+  };
   const iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);
   if (iso) {
     const [, y, m, d] = iso;
-    if (Number(m) >= 1 && Number(m) <= 12 && Number(d) >= 1 && Number(d) <= 31) return `${y}-${m}-${d}`;
+    if (Number(m) >= 1 && Number(m) <= 12 && Number(d) >= 1 && Number(d) <= 31) return canonical(y, m, d);
     return null;
   }
   const br = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(s);
   if (br) {
     const [, d, m, y] = br;
-    if (Number(m) >= 1 && Number(m) <= 12 && Number(d) >= 1 && Number(d) <= 31) return `${y}-${m}-${d}`;
+    if (Number(m) >= 1 && Number(m) <= 12 && Number(d) >= 1 && Number(d) <= 31) return canonical(y, m, d);
     return null;
   }
   return null;
@@ -181,4 +191,24 @@ export function parseDataset(
   if (lower.endsWith('.csv')) return parseCsvDataset(text, meta);
   if (lower.endsWith('.json')) return parseJsonDataset(text, meta);
   throw new Error('Formato não suportado — use .csv ou .json.');
+}
+
+/**
+ * R7 · composição single-call de parse + análise (fecha o bypass de meta
+ * trocada pós-validação): o `report` devolvido nasce do MESMO `meta` passado —
+ * chamador não pode combinar report de um meta com gate de outro. O componente
+ * de dataset re-parseia com o meta VIVO do formulário a cada análise.
+ */
+export function parseAndAnalyze(
+  fileName: string,
+  text: string,
+  meta: DatasetMeta,
+): {
+  parsed: ParsedDataset & { buildIssues: ReturnType<typeof parseDataset>['buildIssues'] };
+  validation: ReturnType<typeof analyzeDataset>['validation'];
+  report: ReturnType<typeof analyzeDataset>['report'];
+} {
+  const parsed = parseDataset(fileName, text, meta);
+  const { validation, report } = analyzeDataset(parsed, parsed.buildIssues);
+  return { parsed, validation, report };
 }

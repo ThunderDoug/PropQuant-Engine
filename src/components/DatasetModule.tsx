@@ -9,8 +9,8 @@ import type {
   ValidationIssue,
 } from '../types/dataset';
 import { maskAccountId, type DatasetRef } from '../types/dataset';
-import { parseDataset } from '../utils/dataset/intake';
-import { analyzeDataset, sourceClassAllowsCalibration } from '../utils/dataset/quality';
+import { parseAndAnalyze } from '../utils/dataset/intake';
+import { sourceClassAllowsCalibration } from '../utils/dataset/quality';
 import {
   calibrationGate,
   clusteredBootstrapPositiveRate,
@@ -126,11 +126,11 @@ export function DatasetModule({ onDatasetReady, activeDatasetRef }: DatasetModul
       return;
     }
     try {
-      const result = parseDataset(fileName || 'dataset.csv', fileText, meta);
-      const { validation: v, report: r } = analyzeDataset(result, result.buildIssues);
-      setParsed(result);
-      setValidation(v);
-      setReport(r);
+      // R7 · parse+análise composidos num único call com o MESMO meta
+      const run = parseAndAnalyze(fileName || 'dataset.csv', fileText, meta);
+      setParsed(run.parsed);
+      setValidation(run.validation);
+      setReport(run.report);
       setClustered(null);
       setGate(null);
       onDatasetReady?.(null);
@@ -143,35 +143,44 @@ export function DatasetModule({ onDatasetReady, activeDatasetRef }: DatasetModul
   };
 
   const runAnalysis = () => {
-    if (!parsed || !report || !validation) {
+    if (!parsed || !fileText) {
       setError('Valide um dataset antes de analisar.');
       return;
     }
     setAnalyzing(true);
     try {
-      const cb = clusteredBootstrapPositiveRate(parsed.records, { iterations: 1000, seed: 424242 });
+      // R7 · RE-PARSA com o meta ATUAL do formulário e analisa num único call:
+      // relatório, gate e DatasetRef nascem do MESMO meta (fecha o bypass de
+      // trocar a fonte para 'official' depois da validação sem re-importar —
+      // antes, report ficava com o meta congelado da importação enquanto o gate
+      // recebia o meta vivo do formulário).
+      const fresh = parseAndAnalyze(fileName || 'dataset.csv', fileText, meta);
+      setParsed(fresh.parsed);
+      setValidation(fresh.validation);
+      setReport(fresh.report);
+      const cb = clusteredBootstrapPositiveRate(fresh.parsed.records, { iterations: 1000, seed: 424242 });
       setClustered(cb);
       const g = calibrationGate({
         meta,
-        report,
-        freq: frequencies!,
+        report: fresh.report,
+        freq: computeFrequencies(fresh.parsed.records),
         clustered: cb,
-        stability,
+        stability: temporalStability(fresh.parsed.records),
         populationMatchesEstimand: populationMatch,
         evidenceApproved,
         methodologyDocumented: Boolean(meta.methodologyNotes),
       });
       setGate(g);
       const ref: DatasetRef = {
-        id: `ds-${report.fingerprint.slice(0, 12)}`,
-        name: report.datasetName,
-        version: report.datasetVersion,
-        fingerprint: report.fingerprint,
-        periodStart: report.periodStart,
-        periodEnd: report.periodEnd,
-        nAccountDays: report.accountDays,
-        nAccounts: report.accounts,
-        sourceClass: report.sourceClass,
+        id: `ds-${fresh.report.fingerprint.slice(0, 12)}`,
+        name: fresh.report.datasetName,
+        version: fresh.report.datasetVersion,
+        fingerprint: fresh.report.fingerprint,
+        periodStart: fresh.report.periodStart,
+        periodEnd: fresh.report.periodEnd,
+        nAccountDays: fresh.report.accountDays,
+        nAccounts: fresh.report.accounts,
+        sourceClass: fresh.report.sourceClass,
       };
       onDatasetReady?.(ref);
     } finally {

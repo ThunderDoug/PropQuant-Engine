@@ -137,18 +137,39 @@ export function captureSavedEvidence(input: {
  * - Registro R6 ⇒ preservado como está.
  * - Registro corrompido ⇒ lança erro (nunca reescrito em silêncio).
  */
+function isValidCalibrationSnapshot(value: unknown): boolean {
+  if (!value || typeof value !== 'object') return false;
+  const snap = value as { registryVersion?: unknown; params?: unknown };
+  if (typeof snap.registryVersion !== 'string' || !Array.isArray(snap.params)) return false;
+  return snap.params.every(
+    (p) =>
+      p &&
+      typeof p === 'object' &&
+      typeof (p as { id?: unknown }).id === 'string' &&
+      typeof (p as { value?: unknown }).value === 'string' &&
+      typeof (p as { status?: unknown }).status === 'string' &&
+      typeof (p as { origin?: unknown }).origin === 'string',
+  );
+}
+
 export function normalizeSavedSimulation(raw: unknown): Record<string, unknown> & {
   evidenceStatus: 'captured' | 'unknown_legacy';
 } {
   if (!raw || typeof raw !== 'object' || typeof (raw as { id?: unknown }).id !== 'string') {
     throw new Error('Registro de simulação inválido.');
   }
-  const rec = raw as Record<string, unknown>;
+  const rec = { ...(raw as Record<string, unknown>) };
   const status = rec.evidenceStatus;
-  if (status === 'captured' || status === 'unknown_legacy') {
-    return rec as Record<string, unknown> & { evidenceStatus: 'captured' | 'unknown_legacy' };
+  if (status !== 'captured' && status !== 'unknown_legacy') {
+    rec.evidenceStatus = 'unknown_legacy';
   }
-  return { ...rec, evidenceStatus: 'unknown_legacy' };
+  // R7 · integridade: snapshot malformado (JSON editado à mão) é REMOVIDO —
+  // adulteração só consegue DOWNGRADE (badge cai para 'desconhecido'), nunca
+  // promover a 'calibrado'.
+  if (rec.calibrationSnapshot !== undefined && !isValidCalibrationSnapshot(rec.calibrationSnapshot)) {
+    delete rec.calibrationSnapshot;
+  }
+  return rec as Record<string, unknown> & { evidenceStatus: 'captured' | 'unknown_legacy' };
 }
 
 export function migrateSavedSimulations(list: unknown): Array<
@@ -177,6 +198,12 @@ export interface EvidenceBadge {
  * Deriva o selo exibido na UI a partir do snapshot salvo.
  * Ilustrativo NUNCA recebe selo verde de calibrado.
  */
+/**
+ * R7 · O selo deriva do REGISTRO DE PROVENIÊNCIA AO VIVO (SCENARIO_INPUTS),
+ * nunca do snapshot armazenado no JSON do cenário — um registro editado à mão
+ * não consegue falsificar 'calibrado' (o snapshot continua arquivado para
+ * auditoria histórica). 'calibrated' só aparece se o REGISTRO um dia aprovar.
+ */
 export function deriveEvidenceBadge(evidence: {
   evidenceStatus?: string;
   calibrationSnapshot?: CalibrationSnapshot;
@@ -185,7 +212,7 @@ export function deriveEvidenceBadge(evidence: {
   if (evidence.evidenceStatus !== 'captured' || !evidence.calibrationSnapshot) {
     return { kind: 'missing', label: 'Evidência desconhecida (cenário legado)', tone: 'slate' };
   }
-  const params = evidence.calibrationSnapshot.params;
+  const params = buildCalibrationSnapshot().params; // fonte da verdade: registro vivo
   if (params.some((p) => p.status === 'calibrated')) {
     return { kind: 'calibrated', label: 'Calibrado', tone: 'emerald' };
   }

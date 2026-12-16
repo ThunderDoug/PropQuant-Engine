@@ -275,11 +275,17 @@ export function runDailySimulation(
       if (protectDoubleLoss) {
         // Cobre integralmente: perda do stop (activeDdLimit em include_dd) + taxas + L_adic - hedge ganho - saques já recebidos
         const projectedLossOnStop = isFeeOnly ? 0 : activeRules.ddLimit;
+        // R7 · alinhado ao R1 §5 (mesmo clamp do MonteCarlo): perdas já
+        // realizadas do hedge (brokerCum < 0) NÃO são re-alavancadas; ganhos
+        // já realizados reduzem a exposição pendente. Antes o daily usava
+        // brokerCum BRUTO — divergência econômica com o MC (R6-T6) e artefato
+        // de alavancagem crescente que o R1 declarou defeito.
+        const realizedBrokerPnl = Math.max(brokerCumulativePnl, 0);
         const neededBrokerGain =
           projectedLossOnStop +
           feesPaidCumulativeUsd +
           arbitrageInputs.additionalProfitUsd -
-          brokerCumulativePnl -
+          realizedBrokerPnl -
           payoutsReceivedTotalUsd -
           feeRefundReceivedUsd;
         appliedHedgeFactor = roundTo(Math.max(0, neededBrokerGain / slRiskDenominator), 6);
