@@ -3,23 +3,27 @@
  * paper testing, cenários, importações de dados e eventos de auditoria.
  *
  * §4 Interface: busca, filtros (categoria/período/status), ordenação por
- * data/resultado, paginação, indicadores resumidos, detalhe expansível com
- * links para cenários/datasets e exportação CSV/JSON dos selecionados
- * (ou do conjunto filtrado). Registros são imutáveis — a UI não oferece
- * edição/remoção.
+ * data/resultado, paginação, indicadores resumidos (gerado vs. manual — H1),
+ * detalhe expansível com links para cenários/datasets e exportação CSV/JSON
+ * dos selecionados (ou do conjunto filtrado). A UI não oferece edição/
+ * remoção (append-only pela interface); os limites reais de integridade do
+ * storage são exibidos na própria aba (H4 `HISTORY_INTEGRITY_NOTICE`) e
+ * incompatibilidades de schema expõem aviso claro (H3).
  */
 import { useMemo, useState, type ReactNode } from 'react';
-import { ChevronDown, ChevronRight, Download, History, Save, Search } from 'lucide-react';
+import { ChevronDown, ChevronRight, Download, History, Save, Search, TriangleAlert } from 'lucide-react';
 import type { SavedSimulation, WorkspaceSection } from '../types/quant';
 import type { HistoryCategory, HistoryRecord } from '../types/history';
 import {
+  dailyRunDisclaimer,
   HISTORY_CATEGORY_LABELS,
+  HISTORY_INTEGRITY_NOTICE,
   HISTORY_TYPE_LABELS,
   buildHistoryCsv,
   buildHistoryJson,
   computeMaxDrawdownUsd,
   diffHistorySnapshots,
-  loadHistory,
+  loadHistoryStatus,
   queryHistory,
   recordResultUsd,
   summarizeHistory,
@@ -137,7 +141,8 @@ export function HistoryModule({
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [compareOpen, setCompareOpen] = useState(false);
 
-  const records = useMemo(() => loadHistory(), [reloadKey]);
+  // H3: registros + issue de compatibilidade (versão desconhecida/malformado)
+  const { records, issue } = useMemo(() => loadHistoryStatus(), [reloadKey]);
 
   const queryResult = useMemo(
     () =>
@@ -242,7 +247,7 @@ export function HistoryModule({
               Histórico — Simulações, Sessões, Cenários e Auditoria
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Registros imutáveis em armazenamento local (UTC na gravação, horário local aqui).
+              Append-only pela interface (UTC na gravação, dia de calendário local no filtro aqui).
               Reruns criam registros novos vinculados ao original.
             </p>
           </div>
@@ -277,18 +282,37 @@ export function HistoryModule({
         </div>
       </div>
 
-      {/* Indicadores (§4) */}
+      {/* H3: aviso de compatibilidade de armazenamento (versão/malformado) */}
+      {issue && (
+        <div
+          role="alert"
+          data-testid="history-storage-issue"
+          className="flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200"
+        >
+          <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" />
+          <div>
+            <strong className="font-semibold">
+              Armazenamento incompatível
+              {issue.kind === 'unsupported_version' ? ` (v${String(issue.version ?? 'ausente')})` : ''}
+              .
+            </strong>{' '}
+            {issue.message}
+          </div>
+        </div>
+      )}
+
+      {/* Indicadores (§4) — H1: gerado vs. manual são contagens exclusivas */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
         <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-[#0B0F17]">
           <div className="text-[11px] uppercase tracking-wide text-slate-500">Total de registros</div>
           <div className="mt-1 text-xl font-semibold">{summary.totalRecords}</div>
         </div>
         <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-[#0B0F17]">
-          <div className="text-[11px] uppercase tracking-wide text-slate-500">Simulações</div>
+          <div className="text-[11px] uppercase tracking-wide text-slate-500">Simulações geradas</div>
           <div className="mt-1 text-xl font-semibold">{summary.totalSimulations}</div>
         </div>
         <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-[#0B0F17]">
-          <div className="text-[11px] uppercase tracking-wide text-slate-500">Sessões (paper)</div>
+          <div className="text-[11px] uppercase tracking-wide text-slate-500">Sessões manuais (paper)</div>
           <div className="mt-1 text-xl font-semibold">{summary.totalSessions}</div>
         </div>
         <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-[#0B0F17]">
@@ -309,6 +333,17 @@ export function HistoryModule({
           <div className="text-[11px] uppercase tracking-wide text-slate-500">Datasets importados</div>
           <div className="mt-1 text-xl font-semibold">{summary.datasetsImported}</div>
         </div>
+      </div>
+
+      {/* H4: limitações de integridade declaradas ao usuário */}
+      <div
+        className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-[11px] leading-relaxed text-slate-600 dark:border-slate-800 dark:bg-slate-900/40 dark:text-slate-400"
+        data-testid="history-integrity-notice"
+      >
+        <strong className="font-semibold text-slate-700 dark:text-slate-300">
+          Limitações de integridade:
+        </strong>{' '}
+        {HISTORY_INTEGRITY_NOTICE}
       </div>
 
       {/* Busca + filtros (§4) */}
@@ -700,8 +735,16 @@ function RecordDetail({
         )
       : null;
 
+  // H1 req. 7: sessão manual nunca implica execução/verificação por corretora.
+  const disclaimer = dailyRunDisclaimer(record);
+
   return (
     <div className="space-y-3" onClick={(e) => e.stopPropagation()}>
+      {disclaimer && (
+        <div className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-[11px] text-sky-800 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-200">
+          {disclaimer}
+        </div>
+      )}
       <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
         <span className="font-mono">{record.id}</span>
         <span>· schema v{record.version.recordSchema}</span>

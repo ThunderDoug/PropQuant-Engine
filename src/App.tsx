@@ -24,7 +24,9 @@ import {
 import {
   APP_VERSION,
   compactDailySteps,
+  dailyRunSourceFromKind,
   historyConfigHash,
+  LOCAL_PAPER_EXECUTION,
   newHistoryId,
   safeAppendHistoryRecord,
 } from './utils/history';
@@ -531,6 +533,11 @@ export default function App() {
         snapshot: {
           sessionId: id,
           kind,
+          // H1: fonte explícita preservada no snapshot imutável (classificação
+          // gerado vs. manual); `kind` original mantido para retrocompat.
+          source: dailyRunSourceFromKind(kind),
+          // H1 req. 7: execução local de paper — nunca implica corretora.
+          execution: { ...LOCAL_PAPER_EXECUTION },
           firmName: activeFirm.name,
           plan: activeFirm.model,
           contractVersion: activeFirm.contractVersion,
@@ -586,6 +593,8 @@ export default function App() {
         snapshot: {
           sessionId: id,
           kind,
+          source: dailyRunSourceFromKind(kind),
+          execution: { ...LOCAL_PAPER_EXECUTION },
           firmName: activeFirm.name,
           plan: activeFirm.model,
           error: error instanceof Error ? error.message : String(error),

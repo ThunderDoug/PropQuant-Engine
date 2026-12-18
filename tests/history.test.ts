@@ -11,6 +11,7 @@ import type { HistoryRecord } from '../src/types/history.ts';
 import { STORAGE_KEYS } from '../src/utils/catalogStorage.ts';
 import {
   APP_VERSION,
+  dailyRunSourceFromKind,
   HISTORY_SCHEMA_VERSION,
   MAX_HISTORY_RECORDS,
   appendHistoryRecord,
@@ -78,11 +79,12 @@ function mcSnapshot(overrides: Record<string, unknown> = {}): Record<string, unk
   };
 }
 
-function dailySnapshot(): Record<string, unknown> {
+function dailySnapshot(kind: 'random' | 'manual' = 'random'): Record<string, unknown> {
   const steps = compactDailySteps(makeSteps(3));
   return {
     sessionId: 'sess-fixture',
-    kind: 'random',
+    kind,
+    source: dailyRunSourceFromKind(kind),
     firmName: 'Lucid',
     plan: '50K Two-Step',
     result: {
@@ -195,11 +197,20 @@ describe('History tab (persistência, integridade, consulta, exportação)', () 
       type: 'daily_run',
       status: 'completed',
       id: sessionId,
-      snapshot: { ...dailySnapshot(), sessionId },
+      // H1: apenas sessão salva explicitamente é classificada como paper.
+      snapshot: { ...dailySnapshot('manual'), sessionId },
     });
     const loaded = loadHistory().find((r) => r.id === rec.id)!;
     assert.ok(loaded.categories.includes('paper_session'));
-    assert.ok(loaded.categories.includes('simulation'));
+    assert.ok(
+      !loaded.categories.includes('simulation'),
+      'H1: manual NÃO é classificada também como simulação gerada',
+    );
+    assert.equal(
+      loaded.snapshot.source,
+      'manual_paper_session',
+      'H1: fonte original preservada no snapshot imutável',
+    );
     const snap = loaded.snapshot as {
       sessionId: string;
       payoutEligibility: { isEligible: boolean };
@@ -295,18 +306,43 @@ describe('History tab (persistência, integridade, consulta, exportação)', () 
     assert.equal(byCategory.total, 1);
     assert.equal(byCategory.items[0].type, 'dataset_import');
 
+    // H1: seed é GERADO — não pode aparecer como paper session.
     const paper = queryHistory(loadHistory(), { categories: ['paper_session'] });
-    assert.equal(paper.total, 1, 'sessão paper é encontrável pela categoria');
+    assert.equal(paper.total, 0, 'H1: simulação gerada não conta como sessão paper');
 
     const failed = appendHistoryRecord({ type: 'mc_run', status: 'failed', snapshot: {} });
     assert.equal(queryHistory(loadHistory(), { status: 'failed' }).total, 1);
     assert.equal(queryHistory(loadHistory(), { status: 'completed' }).total, 5);
     assert.ok(failed.status === 'failed');
 
-    const period = queryHistory(loadHistory(), { dateFrom: '2026-12-02', dateTo: '2026-12-03' });
-    assert.equal(period.total, 2, 'filtro de período (UTC) retorna só 02–03');
+    // tzOffsetMinutes explícito = determinístico independente do fuso da máquina (H2).
+    const period = queryHistory(loadHistory(), {
+      dateFrom: '2026-12-02',
+      dateTo: '2026-12-03',
+      tzOffsetMinutes: 0,
+    });
+    assert.equal(period.total, 2, 'filtro de período (dia local) retorna só 02–03');
     const beforePeriod = queryHistory(loadHistory(), { dateFrom: '2099-01-01' });
     assert.equal(beforePeriod.total, 0, 'período futuro não casa nenhum registro');
+
+    // H1: apenas a sessão MANUAL explícita vira paper_session.
+    const manual = appendHistoryRecord({
+      type: 'daily_run',
+      status: 'completed',
+      timestamp: '2026-12-07T10:00:00.000Z',
+      snapshot: dailySnapshot('manual'),
+    });
+    assert.ok(manual.categories.includes('paper_session'));
+    assert.equal(
+      queryHistory(loadHistory(), { categories: ['paper_session'] }).total,
+      1,
+      'sessão manual explícita é encontrável pela categoria',
+    );
+    assert.ok(
+      !queryHistory(loadHistory(), { categories: ['simulation'] })
+        .items.some((r) => r.id === manual.id),
+      'H1: manual nunca aparece como simulação gerada',
+    );
   });
 
   // §7.7 — ordenação e paginação
@@ -541,14 +577,25 @@ describe('History tab (persistência, integridade, consulta, exportação)', () 
     });
     const summary = summarizeHistory(loadHistory());
     assert.equal(summary.totalRecords, 6);
-    assert.equal(summary.totalSimulations, 3, '2 mc_run + 1 daily_run');
-    assert.equal(summary.totalSessions, 1, 'sessões = daily_run');
+    assert.equal(summary.totalSimulations, 3, '2 mc_run + 1 daily gerado (H1)');
+    assert.equal(summary.totalSessions, 0, 'H1: seed não tem sessão manual — gerado não eleva paper');
     assert.equal(summary.profitableCount, 2, 'mc +1234.50 e daily +450.25');
     assert.equal(summary.unprofitableCount, 1, 'mc −200');
     assert.equal(summary.datasetsImported, 1);
     assert.ok(summary.avgNetUsd !== null);
     const expectedAvg = (1234.5 + 450.25 - 200) / 3;
     assert.ok(Math.abs(summary.avgNetUsd! - expectedAvg) < 0.01);
+
+    // H1: a manual eleva a sessão certa e NÃO eleva simulações geradas.
+    appendHistoryRecord({
+      type: 'daily_run',
+      status: 'completed',
+      timestamp: '2026-12-07T10:00:00.000Z',
+      snapshot: dailySnapshot('manual'),
+    });
+    const afterManual = summarizeHistory(loadHistory());
+    assert.equal(afterManual.totalSimulations, 3, 'H1: manual não soma em simulações geradas');
+    assert.equal(afterManual.totalSessions, 1, 'H1: manual soma em sessões (paper)');
   });
 
   it('keeps APP_VERSION in parity with package.json and enforces the retention cap', () => {
