@@ -40,9 +40,23 @@ export type VerificationStatus =
   | 'missing'
   | 'user_assumed'
   /** R3 · estimado de um dataset com método documentado — NÃO é verified. */
-  | 'calibrated';
+  | 'calibrated'
+  /** Stage B · duas fontes aplicáveis divergem — nunca resolvido silenciosamente. */
+  | 'conflict';
 
-export type ArbitrageViability = 'Ideal' | 'Moderada' | 'Incompatível';
+/**
+ * Provenância de um facet contratual que NÃO é um ContractualValue (ex.:
+ * relógio de reset do daily loss, basis do drawdown). Distingue o FALLBACK
+ * técnico do valor contratual com evidência oficial (decisão obrigatória 1).
+ * - `evidenced`: estabelecido por evidência oficial;
+ * - `technical_default`: aplicado pelo engine/fábrica como fallback técnico
+ *   (NÃO é informação contratual);
+ * - `unevidenced`: valor registrado deliberadamente, sem evidência oficial;
+ * - `conflict`: fontes aplicáveis divergem.
+ */
+export type FacetEvidenceStatus = 'evidenced' | 'technical_default' | 'unevidenced' | 'conflict';
+
+export type ArbitrageViability = 'Ideal' | 'Moderada' | 'Incompatível' | 'Não avaliada';
 
 /** R3 · contagem por status de evidência (registro + contrato). */
 export interface EvidenceCounts {
@@ -83,6 +97,12 @@ export interface ContractualValue<T> {
   lastVerifiedDate?: string;
   sourceUrl?: string;
   missingReason?: string;
+  /**
+   * Stage B (§3.5/§3.6): ids de `ContractualEvidence` que sustentam o valor.
+   * Aditivo/ opcional — presets legados não possuem. A evidência é
+   * REFERENCIADA, nunca copiada entre escopos.
+   */
+  evidenceRefs?: string[];
 }
 
 export interface ContractualPricing {
@@ -98,6 +118,12 @@ export interface DailyLossRule {
   methodology: DailyLossMethodology;
   resetTime: string;
   timezone: string;
+  /**
+   * Provenância do relógio de reset (Stage B · decisão obrigatória 1).
+   * Ausente = registro pré-Stage-B (tratar como `technical_default` na
+   * leitura nova; o valor em si permanece para compatibilidade do engine).
+   */
+  resetClockStatus?: FacetEvidenceStatus;
   /** 'hard' (default): estourar o daily loss reprova a conta. 'soft': a conta
    *  sobrevive ao breach (pausa/sessão) e só reprova ao atingir maxOccurrences
    *  dentro da janela windowDays (ex.: goat 3 em 30 dias); sem maxOccurrences,
@@ -114,6 +140,11 @@ export interface DrawdownRule {
   methodology: DrawdownMethodology;
   basis: 'balance' | 'equity';
   lockOffsetUsd: number | null;
+  /**
+   * Provenância do `basis` (Stage B · decisão obrigatória 1, mesma semântica
+   * de `DailyLossRule.resetClockStatus`).
+   */
+  basisStatus?: FacetEvidenceStatus;
 }
 
 export interface ConsistencyRule {
