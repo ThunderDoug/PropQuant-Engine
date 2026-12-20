@@ -1,33 +1,97 @@
 {
   "stage": "C",
-  "firm": { "firmId": "lucid-trading", "firmName": "Lucid Trading" },
+  "firm": {
+    "firmId": "lucid-trading",
+    "firmName": "Lucid Trading"
+  },
   "contractVersion": "2026.11",
   "effectiveDate": "2026-11-01",
   "collectedAt": "2026-12-10",
-  "sequence": ["lucidpro", "lucidflex", "luciddaily", "luciddirect"],
-  "completedPrograms": ["lucidpro"],
+  "sequence": [
+    "lucidpro",
+    "lucidflex",
+    "luciddaily",
+    "luciddirect"
+  ],
+  "completedPrograms": [
+    "lucidpro",
+    "lucidflex"
+  ],
   "programs": [
     {
       "programId": "lucidpro",
       "programName": "LucidPro",
       "status": "partial",
       "verificationStatus": "verified",
-      "coveredAccountSizes": [25000, 50000, 100000, 150000],
-      "sizesNotOffered": [5000, 10000, 15000, 20000, 75000, 125000, 200000, 250000, 300000, 400000, 500000],
-      "outOfScopeProductLines": ["LucidMaxx (invite-only)", "LucidBlack", "LucidX"],
+      "coveredAccountSizes": [
+        25000,
+        50000,
+        100000,
+        150000
+      ],
+      "sizesNotOffered": [
+        5000,
+        10000,
+        15000,
+        20000,
+        75000,
+        125000,
+        200000,
+        250000,
+        300000,
+        400000,
+        500000
+      ],
+      "outOfScopeProductLines": [
+        "LucidMaxx (invite-only)",
+        "LucidBlack",
+        "LucidX"
+      ],
       "sizes": [
-        { "accountSize": 25000, "coverage": "conflict", "preset": null, "materializeIssues": ["Metodologia de daily loss (funded): regra em conflito entre fontes"] },
-        { "accountSize": 50000, "coverage": "partial", "preset": "lucid-trading-lucidpro-50k" },
-        { "accountSize": 100000, "coverage": "partial", "preset": "lucid-trading-lucidpro-100k" },
-        { "accountSize": 150000, "coverage": "partial", "preset": "lucid-trading-lucidpro-150k" }
+        {
+          "accountSize": 25000,
+          "coverage": "conflict",
+          "preset": null,
+          "materializeIssues": [
+            "Metodologia de daily loss (funded): regra em conflito entre fontes"
+          ]
+        },
+        {
+          "accountSize": 50000,
+          "coverage": "partial",
+          "preset": "lucid-trading-lucidpro-50k"
+        },
+        {
+          "accountSize": 100000,
+          "coverage": "partial",
+          "preset": "lucid-trading-lucidpro-100k"
+        },
+        {
+          "accountSize": 150000,
+          "coverage": "partial",
+          "preset": "lucid-trading-lucidpro-150k"
+        }
       ],
       "facets": {
         "pricing": "verified",
         "targets": "verified",
         "drawdown": "verified",
         "dailyLossMethodology": "verified",
-        "dailyLossAmounts": { "25000": "conflict_funded", "50000": "verified", "100000": "verified", "150000": "verified" },
-        "resetClock": { "status": "evidenced", "time": "18:00", "timezone": "America/New_York", "chain": ["https://lucidtrading.com/general-faq/ (retomada 6:00 PM EST)", "https://support.lucidtrading.com/en/articles/12890122-lucidpro-daily-loss-limit-rules (restricted until the next trading session)"] },
+        "dailyLossAmounts": {
+          "25000": "conflict_funded",
+          "50000": "verified",
+          "100000": "verified",
+          "150000": "verified"
+        },
+        "resetClock": {
+          "status": "evidenced",
+          "time": "18:00",
+          "timezone": "America/New_York",
+          "chain": [
+            "https://lucidtrading.com/general-faq/ (retomada 6:00 PM EST)",
+            "https://support.lucidtrading.com/en/articles/12890122-lucidpro-daily-loss-limit-rules (restricted until the next trading session)"
+          ]
+        },
         "consistency": "verified",
         "payouts": "verified",
         "maxWithdrawalPct": "missing_documented",
@@ -42,8 +106,14 @@
           "id": "lucidpro-25k-funded-dll",
           "facet": "dailyLossAmountUsd.funded",
           "sources": [
-            { "url": "https://support.lucidtrading.com/en/articles/12890069-lucidpro-funded-account", "value": "$600" },
-            { "url": "https://support.lucidtrading.com/en/articles/12890122-lucidpro-daily-loss-limit-rules", "value": "None" }
+            {
+              "url": "https://support.lucidtrading.com/en/articles/12890069-lucidpro-funded-account",
+              "value": "$600"
+            },
+            {
+              "url": "https://support.lucidtrading.com/en/articles/12890122-lucidpro-daily-loss-limit-rules",
+              "value": "None"
+            }
           ],
           "resolution": "none — conflict mantido por mandato; preset 25K não materializado"
         },
@@ -51,24 +121,85 @@
           "id": "lucidpro-contract-units",
           "facet": "positionLimits",
           "sources": [
-            { "url": "https://lucidtrading.com/", "value": "2 micro / 20 nano … 10 micro / 100 nano" },
-            { "url": "https://support.lucidtrading.com/en/articles/12890029-lucidpro-evaluation-account", "value": "2 mini or 20 micros … 10 mini or 100 micros" }
+            {
+              "url": "https://lucidtrading.com/",
+              "value": "2 micro / 20 nano … 10 micro / 100 nano"
+            },
+            {
+              "url": "https://support.lucidtrading.com/en/articles/12890029-lucidpro-evaluation-account",
+              "value": "2 mini or 20 micros … 10 mini or 100 micros"
+            }
           ],
           "resolution": "none — presets publicados sem positionLimits"
         }
       ],
       "evidence": [
-        { "id": "ev-lucid-home-2026-12", "url": "https://lucidtrading.com/", "scope": "program", "collectedAt": "2026-12-10" },
-        { "id": "ev-lucid-fees-11404620", "url": "https://support.lucidtrading.com/en/articles/11404620-simulated-account-fees", "scope": "program", "collectedAt": "2026-12-10" },
-        { "id": "ev-lucidpro-eval-12890029", "url": "https://support.lucidtrading.com/en/articles/12890029-lucidpro-evaluation-account", "scope": "program", "collectedAt": "2026-12-10" },
-        { "id": "ev-lucidpro-dd-12890136", "url": "https://support.lucidtrading.com/en/articles/12890136-lucidpro-drawdown-rules", "scope": "program", "collectedAt": "2026-12-10" },
-        { "id": "ev-lucidpro-dll-12890122", "url": "https://support.lucidtrading.com/en/articles/12890122-lucidpro-daily-loss-limit-rules", "scope": "program", "collectedAt": "2026-12-10" },
-        { "id": "ev-lucidpro-funded-12890069", "url": "https://support.lucidtrading.com/en/articles/12890069-lucidpro-funded-account", "scope": "program", "collectedAt": "2026-12-10" },
-        { "id": "ev-lucidpro-payouts-12890092", "url": "https://support.lucidtrading.com/en/articles/12890092-lucidpro-payout-rules", "scope": "program", "collectedAt": "2026-12-10" },
-        { "id": "ev-lucidpro-consist-12890109", "url": "https://support.lucidtrading.com/en/articles/12890109-lucidpro-consistency-rules", "scope": "program", "collectedAt": "2026-12-10" },
-        { "id": "ev-lucidpro-custom-16226068", "url": "https://support.lucidtrading.com/en/articles/16226068-lucidpro-customization-options", "scope": "program", "collectedAt": "2026-12-10" },
-        { "id": "ev-lucid-faq-general", "url": "https://lucidtrading.com/general-faq/", "scope": "program", "collectedAt": "2026-12-10" },
-        { "id": "ev-lucid-hedging-11404734", "url": "https://support.lucidtrading.com/en/articles/11404734-prohibited-hedging", "scope": "program", "collectedAt": "2026-12-10" }
+        {
+          "id": "ev-lucid-home-2026-12",
+          "url": "https://lucidtrading.com/",
+          "scope": "program",
+          "collectedAt": "2026-12-10"
+        },
+        {
+          "id": "ev-lucid-fees-11404620",
+          "url": "https://support.lucidtrading.com/en/articles/11404620-simulated-account-fees",
+          "scope": "program",
+          "collectedAt": "2026-12-10"
+        },
+        {
+          "id": "ev-lucidpro-eval-12890029",
+          "url": "https://support.lucidtrading.com/en/articles/12890029-lucidpro-evaluation-account",
+          "scope": "program",
+          "collectedAt": "2026-12-10"
+        },
+        {
+          "id": "ev-lucidpro-dd-12890136",
+          "url": "https://support.lucidtrading.com/en/articles/12890136-lucidpro-drawdown-rules",
+          "scope": "program",
+          "collectedAt": "2026-12-10"
+        },
+        {
+          "id": "ev-lucidpro-dll-12890122",
+          "url": "https://support.lucidtrading.com/en/articles/12890122-lucidpro-daily-loss-limit-rules",
+          "scope": "program",
+          "collectedAt": "2026-12-10"
+        },
+        {
+          "id": "ev-lucidpro-funded-12890069",
+          "url": "https://support.lucidtrading.com/en/articles/12890069-lucidpro-funded-account",
+          "scope": "program",
+          "collectedAt": "2026-12-10"
+        },
+        {
+          "id": "ev-lucidpro-payouts-12890092",
+          "url": "https://support.lucidtrading.com/en/articles/12890092-lucidpro-payout-rules",
+          "scope": "program",
+          "collectedAt": "2026-12-10"
+        },
+        {
+          "id": "ev-lucidpro-consist-12890109",
+          "url": "https://support.lucidtrading.com/en/articles/12890109-lucidpro-consistency-rules",
+          "scope": "program",
+          "collectedAt": "2026-12-10"
+        },
+        {
+          "id": "ev-lucidpro-custom-16226068",
+          "url": "https://support.lucidtrading.com/en/articles/16226068-lucidpro-customization-options",
+          "scope": "program",
+          "collectedAt": "2026-12-10"
+        },
+        {
+          "id": "ev-lucid-faq-general",
+          "url": "https://lucidtrading.com/general-faq/",
+          "scope": "program",
+          "collectedAt": "2026-12-10"
+        },
+        {
+          "id": "ev-lucid-hedging-11404734",
+          "url": "https://support.lucidtrading.com/en/articles/11404734-prohibited-hedging",
+          "scope": "program",
+          "collectedAt": "2026-12-10"
+        }
       ],
       "openQuestions": [
         "25K funded DLL conflito ($600 vs None)",
@@ -76,16 +207,165 @@
         "refundOnFirstPayout não localizado",
         "maxWithdrawalPct sem teto declarado"
       ]
+    },
+    {
+      "programId": "lucidflex",
+      "programName": "LucidFlex",
+      "status": "partial",
+      "verificationStatus": "verified",
+      "coveredAccountSizes": [
+        25000,
+        50000,
+        100000,
+        150000
+      ],
+      "sizesNotOffered": [
+        5000,
+        10000,
+        15000,
+        20000,
+        75000,
+        125000,
+        200000,
+        250000,
+        300000,
+        400000,
+        500000
+      ],
+      "registeredConfig": "DLL OFF + consistency 40% (standard)",
+      "sizes": [
+        {
+          "accountSize": 25000,
+          "coverage": "partial",
+          "preset": "lucid-trading-lucidflex-25k"
+        },
+        {
+          "accountSize": 50000,
+          "coverage": "partial",
+          "preset": "lucid-trading-lucidflex-50k"
+        },
+        {
+          "accountSize": 100000,
+          "coverage": "partial",
+          "preset": "lucid-trading-lucidflex-100k"
+        },
+        {
+          "accountSize": 150000,
+          "coverage": "partial",
+          "preset": "lucid-trading-lucidflex-150k"
+        }
+      ],
+      "facets": {
+        "pricing": "verified",
+        "targets": "verified",
+        "drawdown": "verified",
+        "dailyLossMethodology": "verified_none_registered_config",
+        "resetClock": {
+          "status": "evidenced",
+          "time": "18:00",
+          "timezone": "America/New_York"
+        },
+        "consistency": "verified",
+        "payouts": "verified",
+        "maxWithdrawalPct": "verified_50",
+        "refundOnFirstPayout": "unverified",
+        "positionLimits": "verified",
+        "tradingRestrictions": "verified"
+      },
+      "divergences": [
+        {
+          "id": "lucidflex-store-consistency-none",
+          "facet": "consistencyPct.evaluation",
+          "sources": [
+            {
+              "url": "https://lucidtrading.com/wp-json/wc/store/v1/products?search=flex&per_page=20",
+              "value": "Consistency Rule: None"
+            },
+            {
+              "url": "https://support.lucidtrading.com/en/articles/12945790-lucidflex-evaluation-account",
+              "value": "40% (50% with add-on)"
+            }
+          ],
+          "resolution": "documentada — loja tratada como canal de preço/SKU (cópia de listagem), regra vem do help center; NÃO facet conflict; registrada em verificationNotes + relatório"
+        }
+      ],
+      "evidence": [
+        {
+          "id": "ev-lucidflex-eval-12945790",
+          "url": "https://support.lucidtrading.com/en/articles/12945790-lucidflex-evaluation-account",
+          "scope": "program",
+          "collectedAt": "2026-12-10"
+        },
+        {
+          "id": "ev-lucidflex-funded-12945795",
+          "url": "https://support.lucidtrading.com/en/articles/12945795-lucidflex-funded-account",
+          "scope": "program",
+          "collectedAt": "2026-12-10"
+        },
+        {
+          "id": "ev-lucidflex-dd-12945815",
+          "url": "https://support.lucidtrading.com/en/articles/12945815-lucidflex-drawdown-rules",
+          "scope": "program",
+          "collectedAt": "2026-12-10"
+        },
+        {
+          "id": "ev-lucidflex-consist-12945805",
+          "url": "https://support.lucidtrading.com/en/articles/12945805-lucidflex-consistency-percentage",
+          "scope": "program",
+          "collectedAt": "2026-12-10"
+        },
+        {
+          "id": "ev-lucidflex-payouts-12945796",
+          "url": "https://support.lucidtrading.com/en/articles/12945796-lucidflex-payout-rules",
+          "scope": "program",
+          "collectedAt": "2026-12-10"
+        },
+        {
+          "id": "ev-lucidflex-custom-16226050",
+          "url": "https://support.lucidtrading.com/en/articles/16226050-lucidflex-customization-options",
+          "scope": "program",
+          "collectedAt": "2026-12-10"
+        },
+        {
+          "id": "ev-lucidflex-store-2026-12",
+          "url": "https://lucidtrading.com/wp-json/wc/store/v1/products?search=flex&per_page=20",
+          "scope": "program",
+          "collectedAt": "2026-12-10"
+        },
+        {
+          "id": "ev-lucid-faq-general-flex",
+          "url": "https://lucidtrading.com/general-faq/",
+          "scope": "program",
+          "collectedAt": "2026-12-10"
+        },
+        {
+          "id": "ev-lucid-hedging-11404734-flex",
+          "url": "https://support.lucidtrading.com/en/articles/11404734-prohibited-hedging",
+          "scope": "program",
+          "collectedAt": "2026-12-10"
+        }
+      ],
+      "openQuestions": [
+        "DLL-ON amounts por tamanho não publicados (store 100K $1.800)",
+        "Scaling Plan 'Yes' sem termos detalhados",
+        "preço final varia por configuração de checkout",
+        "refundOnFirstPayout não localizado",
+        "divergência de listagem Consistency None vs 40%"
+      ]
     }
   ],
   "catalog": {
-    "baseCatalogSize": 52,
+    "baseCatalogSize": 56,
     "stage0GoldenSize": 49,
     "currentCatalogVersion": "2026-nov-contractual-v4",
-    "note": "Stage C consumiu v4; próxima migração (Stage D) usará v5"
+    "note": "Stage C consumiu v4 (LucidPro + LucidFlex); próxima migração (Stage D) usará v5"
   },
   "architecture": {
-    "phaseLayers": ["PropFirmProgram.sharedRulesByPhase", "AccountSizeContractRecord.phaseSharedRuleOverrides", "ResolvedContractualRecord.phases"],
+    "phaseLayers": [
+      "PropFirmProgram.sharedRulesByPhase",
+      "AccountSizeContractRecord.phaseSharedRuleOverrides",
+      "ResolvedContractualRecord.phases"
+    ],
     "precedence": "phase(size) > size > phase(program) > program > firm(verified only)"
   }
 }

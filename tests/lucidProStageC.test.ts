@@ -229,9 +229,10 @@ test('sem permissões de estratégia não suportadas: exatamente o que a FAQ dec
   }
 });
 
-test('golden Stage 0 intacto: 49 originais + 3 LucidPro no catálogo base (52 únicos)', () => {
+test('golden Stage 0 intacto: 49 originais + presets Stage C no catálogo base (únicos)', () => {
   assert.equal(DEFAULT_PROP_FIRMS_2026.length, 49);
-  assert.equal(BASE_CATALOG.length, 52);
+  // Base = 49 Stage 0 + 3 LucidPro + 4 LucidFlex (Stage C · 2/4).
+  assert.equal(BASE_CATALOG.length, 49 + LUCID_PRO_PRESETS.length + 4);
   const ids = BASE_CATALOG.map((p) => p.id);
   assert.equal(new Set(ids).size, ids.length, 'ids duplicados no catálogo base');
   // Presets legados Lucid permanecem intactos (não alterados pela Stage C).

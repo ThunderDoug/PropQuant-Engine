@@ -52,3 +52,39 @@ Guards que **permanecem 49** (medem `DEFAULT_PROP_FIRMS_2026`, não a base): `te
 | Validação estrita | ✅ nos 3; ❌ esperado no 25K (conflito) |
 | Testes/audits | 381/381 · lint 0 · build 0 · 5 audits 0 |
 | Commit | ver git (unidade = LucidPro + extensão de fases) |
+
+
+---
+
+## Checkpoint 2/4 — LucidFlex (commit desta unidade)
+
+### Comandos executados (2026-12-10)
+
+| Comando | Resultado |
+|---|---|
+| `npm run lint` | ✅ exit 0 |
+| `npm test` | ✅ **392/392** (+11 `tests/lucidFlexStageC.test.ts`) |
+| `npm run build` | ✅ exit 0 |
+| `audit-data` | ✅ **56 presets, NO ISSUES** (49 + 3 Pro + 4 Flex) |
+| `audit-provenance` / `audit-viability` / `check-test-inventory` / `repro-inconsistencies` | ✅ exit 0 (4 divergências cross-engine intactas) |
+
+### Guardas
+
+- `CURRENT_CATALOG_VERSION` permanece **v4** (v4 não foi liberada em release; cobre LucidPro + LucidFlex).
+- Guards `49` sobre `DEFAULT_PROP_FIRMS_2026` permanecem (golden intacto).
+- Teste do Pro atualizado: tamanho da base passou a ser relativo (`49 + presets Pro + 4 Flex`).
+
+### Cobertura de testes novos (11 — `tests/lucidFlexStageC.test.ts`)
+
+Identidade única · 4 tamanhos + 11 não oferecidos · materialização 4/4 sem falhas · config registrada DLL OFF (`none` + `soft` + clock `18:00 evidenced`, nunca 17:00) · consistência por fase (eval 40% × funded none) · **não-contaminação cross-program** (zero refs `ev-lucidpro-*`, fees/consistency distintos do Pro, evidências próprias) · payouts (buffer 0, 5 dias, minDaily, cap50%, ciclo 0, split 90) · fees/resets literais da loja · positionLimits 3 fontes · evidências oficiais + divergência de listagem documentada · catálogo 56 únicos + legados · histórico append-only.
+
+### Resultado do checkpoint
+
+| Item | Status |
+|---|---|
+| Tamanhos | 4 oferecidos (3 fontes) + 11 não oferecidos |
+| Evidência | 9 fontes oficiais próprias |
+| Config registrada | DLL OFF + consist40% (4 configs oficiais documentadas) |
+| Conflitos/divergências | 1 divergência de listagem documentada (não facet conflict) |
+| Presets | 4 criados · 0 falhas |
+| Testes/audits | 392/392 · lint 0 · build 0 · 5 audits 0 |

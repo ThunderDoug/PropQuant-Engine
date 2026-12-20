@@ -1,6 +1,6 @@
 # Stage C — Lucid Trading: Pesquisa Contratual & Catálogo por Tamanho
 
-> **Escopo autorizado:** Lucid Trading APENAS. Sequência: **LucidPro (este documento, commit 1/4)** → LucidFlex → LucidDaily → LucidDirect.
+> **Escopo autorizado:** Lucid Trading APENAS. Sequência: **LucidPro (commit 1/4)** → **LucidFlex (commit 2/4, §8)** → LucidDaily → LucidDirect.
 > **Ponto de partida:** `d44245c` (Stage B). **Regras:** fontes oficiais primeiro; terceiros só geram leads; sem inventar; conflito oficial → `conflict`; sem evidência → `unknown`/`partial`.
 > **Coleta:** 2026-12-10 · **Vigência do contrato:** `2026.11` (efetiva 2026-11-01) · **Coletores:** `lucidtrading.com` + `support.lucidtrading.com`.
 
@@ -95,4 +95,63 @@ Config registrada: **DLL ON** (o card oficial lista "On Demand Payouts", que exi
 
 ## 7. Próximo passo
 
-**LucidFlex (commit 2/4)** — descobrir tamanhos próprios (não presumir os mesmos), evidência própria, sem herdar regras do LucidPro.
+**LucidFlex (commit 2/4)** — ver §8.
+
+---
+
+## 8. LucidFlex (commit 2/4) — 2026-12-10
+
+### 8.1 Descoberta de tamanhos
+
+$25K/$50K/$100K/$150K **verificados** por TRÊS fontes independentes (tabela do artigo de avaliação, tabela do artigo funded "$25K–$150K", SKUs da loja). Demais tamanhos do universo: **não oferecido** (11 classificados, sem presets).
+
+### 8.2 Evidências próprias (9 — nenhuma copiada do Pro)
+
+`ev-lucidflex-eval-12945790` · `ev-lucidflex-funded-12945795` · `ev-lucidflex-dd-12945815` · `ev-lucidflex-consist-12945805` · `ev-lucidflex-payouts-12945796` · `ev-lucidflex-custom-16226050` · `ev-lucidflex-store-2026-12` (Store API) · `ev-lucid-faq-general-flex` · `ev-lucid-hedging-11404734-flex`.
+
+### 8.3 Decisão de configuração (uma das quatro oficiais)
+
+**Registrada: DLL OFF + consistência 40% (standard)** — única cujos termos estão completos no help center:
+- **DLL OFF** ⇒ `dailyLossMethodology: 'none'` em ambas as fases (evidência: "No Daily Loss Limit is applied during either the evaluation or funded phase") + `breachMode: 'soft'` (a feature é soft) + payouts **EOD**.
+- **DLL ON** (alternativa) ⇒ valores por tamanho **não publicados** no help center (a listagem da loja traz $1.800 só no 100K) + On Demand 6:00 PM–3:45 PM ET → **aberto**, documentado em `operationalAlert`/cobertura.
+- **50% consistency add-on** (alternativa) ⇒ piso de 2 dias; registrada a config standard 40% (piso **3 dias**, artigo de avaliação).
+
+### 8.4 Matriz (A–F) — status
+
+| Faceta | Status | Valor/nota |
+|---|---|---|
+| Fee / reset (loja) | verified | 77.43/128.43/221.46/332.69 · resets 54/89/155/232 — cross-validados entre SKUs TDV/NT e Rithmic |
+| Activation / mensal | verified | 0 / 0 |
+| Targets / MLL | verified | 1250–9000 / 1000–4500 (idênticos em valor ao Pro — **fontes próprias**, não herança) |
+| Drawdown (fases) | verified | `trailing_eod_locked` + balance + trava $100 (tabela 26.1/52.1/103.1/154.6k) — nota: no Flex, **o MLL ajusta para a Locked Balance após cada payout** |
+| Daily loss (config) | verified `none` | ausência explícita em ambas fases (DLL OFF) |
+| Reset clock | evidenced | 18:00 America/New_York (FAQ — cadeia idêntica ao Pro, evidência própria) |
+| Consistency eval / funded | verified | eval 40% `best_day_over_net_profit` × funded **`none`/null** ("no consistency rule") — inverso do Pro |
+| Payouts | verified | buffer **0** ("no buffer balance") · 5 dias × $100/150/200/250 · $500 min · cap 1k/2k/2.5k/3k · 50% do lucro · ciclo 0 ("no fixed window") · split 90 |
+| `maxWithdrawalPct` | verified **50** | "50% of their account balance up to…" (o Pro não tinha teto %) |
+| positionLimits | verified | 2/20 · 4/40 · 6/60 · 10/100 **mini/micro** — três fontes concordam (avaliação, funded, loja) |
+| refund | unverified | política não localizada |
+| Min days / max days | verified | **3** dias (config 40%) / null ("take as long as you need") |
+
+### 8.5 Divergência mantida (documentada, NÃO facet conflict)
+
+O `short_description` dos SKUs da loja traz **"Consistency Rule: None"**, contradizendo os artigos de regra (40% padrão; artigos de 2026-10-19). Decisão explícita: **a loja é canal de preço/SKU** (contém artefatos de teste nas imagens e descrições vazias em50K/150K) e **as regras vêm do help center** (canal de regras, dois artigos concordando). Divergência registrada em `verificationNotes` da evidência da loja + cobertura + aqui. Não é silenciosa.
+
+### 8.6 Resultado
+
+- **4 presets** `lucid-trading-lucidflex-{25k,50k,100k,150k}` — gate estrito OK, **zero falhas**.
+- Cobertura: program +4 sizes `partial` (DLL-ON, scaling, refund, divergência de listagem em aberto).
+- **Base do catálogo: 49 + 3 Pro + 4 Flex = 56 únicos** (versão v4 mantida — v4 ainda não foi liberada em nenhuma release; cobre as duas unidades).
+- Testes: +11 (`lucidFlexStageC`) — inclui **não-contaminação cross-program** (nenhum ref `ev-lucidpro-*`, fees/consistency distintos do Pro).
+
+### 8.7 Perguntas não resolvidas (Flex)
+
+1. Valores DLL-ON por tamanho (apenas store 100K $1.800; 25K/50K/150K sem publicação).
+2. Termos do Scaling Plan ("Yes" sem detalhes no artigo funded).
+3. Preço final por configuração de checkout (listagem = preço de SKU; customização altera).
+4. `refundOnFirstPayout` não localizado.
+5. Divergência de listagem "Consistency None" (§8.5).
+
+### 8.8 Próximo passo
+
+**LucidDaily (commit 3/4)** — artigos próprios já localizados (`15996664` eval, `15997244` funded, `15998425` drawdown, `15998336` consistency, `15997266` payouts, `16033858` customization, `16085900` DLL); **tamanho próprio, config própria (drawdown intraday/EOD configurável), sem herança**.

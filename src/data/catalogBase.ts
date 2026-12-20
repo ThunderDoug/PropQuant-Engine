@@ -11,8 +11,10 @@
 import type { PropFirmPreset } from '../types/quant';
 import { DEFAULT_PROP_FIRMS_2026 } from './propFirms2026';
 import { LUCID_PRO_PRESETS } from './stageC/lucidTrading';
+import { LUCID_FLEX_PRESETS } from './stageC/lucidFlex';
 
 export const BASE_CATALOG: readonly PropFirmPreset[] = [
   ...DEFAULT_PROP_FIRMS_2026,
   ...LUCID_PRO_PRESETS,
+  ...LUCID_FLEX_PRESETS,
 ];

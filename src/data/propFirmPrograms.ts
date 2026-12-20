@@ -2,7 +2,8 @@
  * Registro normalizado de programas e tamanhos de conta (Stage B · modelo;
  * Stage C · população — uma UNIDADE/POR COMMIT, só firmas autorizadas).
  *
- * Estado Stage C: LucidPro (1/4 da sequência Pro→Flex→Daily→Direct).
+ * Estado Stage C: LucidPro (1/4) + LucidFlex (2/4) da sequência
+ * Pro→Flex→Daily→Direct.
  * Próximos commits adicionam Flex/Daily/Direct com evidence/coverage/history
  * próprios — NUNCA herdando regras de outro programa.
  *
@@ -23,9 +24,14 @@ import {
   LUCID_PRO_SIZE_RECORDS,
   LUCID_TRADING_FIRM,
 } from './stageC/lucidTrading';
+import {
+  LUCID_FLEX_COVERAGE,
+  LUCID_FLEX_PROGRAM,
+  LUCID_FLEX_SIZE_RECORDS,
+} from './stageC/lucidFlex';
 
 /** Programas registrados (Stage C, 1 unidade por commit). */
-export const PROP_FIRM_PROGRAMS: readonly PropFirmProgram[] = [LUCID_PRO_PROGRAM];
+export const PROP_FIRM_PROGRAMS: readonly PropFirmProgram[] = [LUCID_PRO_PROGRAM, LUCID_FLEX_PROGRAM];
 
 /**
  * Escopos FIRM universais (regras `verified` aplicáveis a todos os programas/
@@ -37,10 +43,14 @@ export const FIRM_SCOPE_RULES: readonly FirmScopeRules[] = [LUCID_TRADING_FIRM];
 /** Registros contratuais por tamanho de conta (Stage C). */
 export const ACCOUNT_SIZE_CONTRACT_RECORDS: readonly AccountSizeContractRecord[] = [
   ...LUCID_PRO_SIZE_RECORDS,
+  ...LUCID_FLEX_SIZE_RECORDS,
 ];
 
 /** Cobertura por nível firm/program/size (append-only; §3.10). */
-export const CONTRACTUAL_COVERAGE: readonly CoverageEntry[] = [...LUCID_PRO_COVERAGE];
+export const CONTRACTUAL_COVERAGE: readonly CoverageEntry[] = [
+  ...LUCID_PRO_COVERAGE,
+  ...LUCID_FLEX_COVERAGE,
+];
 
 /** Busca helper pura — program versionado por firmId+programId+contractVersion. */
 export function findProgram(
