@@ -1,0 +1,18 @@
+/**
+ * Base do catálogo SELECIONÁVEL — Stage C.
+ *
+ * - `DEFAULT_PROP_FIRMS_2026`: os 49 presets Stage 0, IMUTÁVEIS (golden).
+ * - Presets Stage C: materializados via catálogo contratual com o gate
+ *   estrito `buildStrictFirmPreset` — só entram aqui os que passam.
+ *
+ * O guard `total === 49` de `positionLimits.test.ts` continua valendo porque
+ * ele mede `DEFAULT_PROP_FIRMS_2026` (Stage 0), não esta base composta.
+ */
+import type { PropFirmPreset } from '../types/quant';
+import { DEFAULT_PROP_FIRMS_2026 } from './propFirms2026';
+import { LUCID_PRO_PRESETS } from './stageC/lucidTrading';
+
+export const BASE_CATALOG: readonly PropFirmPreset[] = [
+  ...DEFAULT_PROP_FIRMS_2026,
+  ...LUCID_PRO_PRESETS,
+];

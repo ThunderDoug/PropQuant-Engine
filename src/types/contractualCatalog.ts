@@ -153,6 +153,9 @@ export interface FirmScopeRules {
 // Registro de escopo PROGRAM (§3.2)
 // ---------------------------------------------------------------------------
 
+/** Fase contratual — regras podem diferir entre avaliação e funded (Stage C). */
+export type ContractualPhase = 'evaluation' | 'funded';
+
 /**
  * Registro normalizado de programa. Identificado por
  * `firmId + programId + contractVersion`. É a fonte CANÔNICA das regras
@@ -167,7 +170,18 @@ export interface PropFirmProgram {
   collectedAt: string;
   /** Cobertura explícita — sem ela NENHUM tamanho herda regras do programa. */
   coveredAccountSizes: number[];
+  /** Regras compartilhadas iguais NAS DUAS fases (ex.: metodologia EOD). */
   sharedRules: SharedContractualRules;
+  /**
+   * Stage C · descoberto com LucidPro: algumas regras compartilhadas entre
+   * tamanhos variam POR FASE (ex.: consistência = ausente na avaliação,
+   * 40% na funded). Camada opcional com a MESMA precedência de `sharedRules`
+   * (mais específica que ela, menos que um override de tamanho).
+   */
+  sharedRulesByPhase?: {
+    evaluation?: SharedContractualRules;
+    funded?: SharedContractualRules;
+  };
   evidence: ContractualEvidence[];
   verificationStatus: VerificationStatus;
   /** Append-only: entradas nunca são reescritas (§3.10). */
@@ -273,6 +287,16 @@ export interface AccountSizeContractRecord {
    * verificado que diverge gera `conflict` — nunca seleção silenciosa.
    */
   sharedRuleOverrides?: Partial<SharedContractualRules>;
+  /**
+   * Stage C · overrides DESTE tamanho POR FASE (ex.: LucidPro 25K —
+   * daily loss ausente na avaliação mas conflitante na funded).
+   * Precedência por faceta: fase do tamanho > tamanho (ambas as fases) >
+   * fase do programa > programa > firma.
+   */
+  phaseSharedRuleOverrides?: {
+    evaluation?: Partial<SharedContractualRules>;
+    funded?: Partial<SharedContractualRules>;
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -321,7 +345,17 @@ export interface ResolvedContractualRecord {
   key: ContractualRecordKey;
   /** Programa considerado (null quando não registrado/não coberto). */
   programRef: { firmId: string; programId: string; contractVersion: string } | null;
+  /**
+   * Base sem camada de fase (tamanho > programa > firma) — comportamento
+   * original do Stage B, preservado para compatibilidade.
+   */
   sharedRules: ResolvedSharedRules;
+  /**
+   * Resolução COM a camada de fase (Stage C): cada fase já incorpora
+   * `phaseSharedRuleOverrides`/`sharedRulesByPhase`. É o que o materializador
+   * consome — avaliação e funded podem divergir legitimamente.
+   */
+  phases: Record<'evaluation' | 'funded', ResolvedSharedRules>;
 }
 
 // ---------------------------------------------------------------------------

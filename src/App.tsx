@@ -15,6 +15,7 @@ import { TradeSizingModule } from './components/TradeSizingModule';
 import { DatasetModule } from './components/DatasetModule';
 import { HistoryModule } from './components/HistoryModule';
 import { DEFAULT_PROP_FIRMS_2026 } from './data/propFirms2026';
+import { BASE_CATALOG } from './data/catalogBase';
 import { buildScenarioEvidence } from './utils/quant/provenance';
 import {
   captureSavedEvidence,
@@ -398,7 +399,7 @@ export default function App() {
   };
 
   const handleResetFirms = () => {
-    setFirms(DEFAULT_PROP_FIRMS_2026);
+    setFirms([...BASE_CATALOG]);
     applyFirmToSimulation(DEFAULT_PROP_FIRMS_2026[0]);
   };
 

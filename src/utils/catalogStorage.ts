@@ -1,4 +1,4 @@
-import { DEFAULT_PROP_FIRMS_2026 } from '../data/propFirms2026';
+import { BASE_CATALOG } from '../data/catalogBase';
 import type { PropFirmPreset } from '../types/quant';
 import { normalizePropFirmPreset } from './contractual';
 
@@ -19,7 +19,9 @@ export const STORAGE_KEYS = {
   historyCorruptBackup: 'propquant_history_v1_corrupt',
 } as const;
 
-export const CURRENT_CATALOG_VERSION = '2026-nov-contractual-v3';
+// Stage C consumiu a v4 (presets LucidPro entram no catálogo base);
+// a próxima migração de catálogo (Stage D) usará v5.
+export const CURRENT_CATALOG_VERSION = '2026-nov-contractual-v4';
 
 export interface CatalogMigrationResult {
   firms: PropFirmPreset[];
@@ -42,7 +44,7 @@ export function migrateFirmsCatalog(
   storedVersion: string | null
 ): CatalogMigrationResult {
   if (!Array.isArray(raw) || raw.length === 0) {
-    return { firms: DEFAULT_PROP_FIRMS_2026, migratedFrom: null };
+    return { firms: [...BASE_CATALOG], migratedFrom: null };
   }
 
   const stored = raw as StoredFirm[];
@@ -50,7 +52,7 @@ export function migrateFirmsCatalog(
     return { firms: stored.map((item) => normalizePropFirmPreset(item)), migratedFrom: null };
   }
 
-  const defaultsMap = new Map(DEFAULT_PROP_FIRMS_2026.map((firm) => [firm.id, firm]));
+  const defaultsMap = new Map(BASE_CATALOG.map((firm) => [firm.id, firm]));
   const migrated: PropFirmPreset[] = [];
   const seenIds = new Set<string>();
 
@@ -67,7 +69,7 @@ export function migrateFirmsCatalog(
     if (fallback) migrated.push(fallback);
   }
 
-  for (const def of DEFAULT_PROP_FIRMS_2026) {
+  for (const def of BASE_CATALOG) {
     if (!seenIds.has(def.id)) migrated.push(def);
   }
 

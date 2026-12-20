@@ -289,33 +289,52 @@ export function resolveContractualRecord(input: ResolveInput): ResolvedContractu
   const programOk = programAppliesTo(program, firm.firmId, key.contractVersion, key.accountSize);
   const firmOk = firm.firmId === key.firmId;
 
-  const shared: SharedContractualRules = account.sharedRuleOverrides ?? {};
-
-  const resolvedEntries = SHARED_RULE_FACETS.map((facet) => {
-    const contributions: Contribution[] = [];
-    const override = shared[facet];
-    if (override) {
-      contributions.push(
-        toContribution('account_size', contractualRecordKeyString(key), override),
-      );
-    }
-    if (programOk && program) {
-      const rule = program.sharedRules[facet];
-      if (rule) {
-        contributions.push(toContribution('program', programVersionKeyString(program), rule));
+  /**
+   * Resolve as 8 facetas com as camadas: fase do tamanho > tamanho (ambas as
+   * fases) > fase do programa > programa > firma. Camadas de fase vazias
+   * reproduzem exatamente a resolução base do Stage B.
+   */
+  const resolveLayer = (
+    accountPhase: Partial<SharedContractualRules> | undefined,
+    programPhase: SharedContractualRules | undefined,
+  ): ResolvedSharedRules => {
+    const entries = SHARED_RULE_FACETS.map((facet) => {
+      const contributions: Contribution[] = [];
+      const override = accountPhase?.[facet] ?? account.sharedRuleOverrides?.[facet];
+      if (override) {
+        contributions.push(
+          toContribution('account_size', contractualRecordKeyString(key), override),
+        );
       }
-    }
-    if (firmOk) {
-      const rule = firm.sharedRules[facet];
-      // Firma só participa quando universalidade é ESTABELECIDA (verified).
-      if (rule && rule.status === 'verified') {
-        contributions.push(toContribution('firm', firm.firmId, rule));
+      if (programOk && program) {
+        const rule = programPhase?.[facet] ?? program.sharedRules[facet];
+        if (rule) {
+          contributions.push(toContribution('program', programVersionKeyString(program), rule));
+        }
       }
-    }
-    return [facet, resolveFacet(contributions)] as const;
-  });
+      if (firmOk) {
+        const rule = firm.sharedRules[facet];
+        // Firma só participa quando universalidade é ESTABELECIDA (verified).
+        if (rule && rule.status === 'verified') {
+          contributions.push(toContribution('firm', firm.firmId, rule));
+        }
+      }
+      return [facet, resolveFacet(contributions)] as const;
+    });
+    return Object.fromEntries(entries) as ResolvedSharedRules;
+  };
 
-  const sharedRules = Object.fromEntries(resolvedEntries) as ResolvedSharedRules;
+  const sharedRules = resolveLayer(undefined, undefined);
+  const phases: ResolvedContractualRecord['phases'] = {
+    evaluation: resolveLayer(
+      account.phaseSharedRuleOverrides?.evaluation,
+      program?.sharedRulesByPhase?.evaluation,
+    ),
+    funded: resolveLayer(
+      account.phaseSharedRuleOverrides?.funded,
+      program?.sharedRulesByPhase?.funded,
+    ),
+  };
 
   return {
     key: { ...key },
@@ -327,6 +346,7 @@ export function resolveContractualRecord(input: ResolveInput): ResolvedContractu
         }
       : null,
     sharedRules,
+    phases,
   };
 }
 
@@ -401,7 +421,9 @@ export function materializePreset(input: MaterializeInput): MaterializeResult {
   }
 
   const issues: string[] = [];
-  const r = resolved.sharedRules;
+  // Stage C: avaliação e funded resolvem POR FASE (camada `phases`).
+  const rEval = resolved.phases.evaluation;
+  const rFunded = resolved.phases.funded;
 
   const req = <T>(rule: ResolvedRule<T>, label: string): T => {
     if (rule.status === 'conflict') {
@@ -415,24 +437,31 @@ export function materializePreset(input: MaterializeInput): MaterializeResult {
     return rule.value;
   };
 
-  const drawdownMethodology = req(r.drawdownMethodology, 'Metodologia de drawdown') as DrawdownMethodology | null;
-  const drawdownBasis = req(r.drawdownBasis, 'Basis do drawdown') as 'balance' | 'equity' | null;
-  const dailyLossMethodology = req(r.dailyLossMethodology, 'Metodologia de daily loss') as
+  const drawdownMethodologyEval = req(rEval.drawdownMethodology, 'Metodologia de drawdown (avaliação)') as DrawdownMethodology | null;
+  const drawdownMethodologyFunded = req(rFunded.drawdownMethodology, 'Metodologia de drawdown (funded)') as DrawdownMethodology | null;
+  const drawdownBasisEval = req(rEval.drawdownBasis, 'Basis do drawdown (avaliação)') as 'balance' | 'equity' | null;
+  const drawdownBasisFunded = req(rFunded.drawdownBasis, 'Basis do drawdown (funded)') as 'balance' | 'equity' | null;
+  const dailyLossMethodologyEval = req(rEval.dailyLossMethodology, 'Metodologia de daily loss (avaliação)') as
     | DailyLossMethodology
     | null;
-  const consistencyMethodology = r.consistencyMethodology.value as ConsistencyMethodology | null;
-  const breachMode = r.breachMode.value as 'hard' | 'soft' | null;
+  const dailyLossMethodologyFunded = req(rFunded.dailyLossMethodology, 'Metodologia de daily loss (funded)') as
+    | DailyLossMethodology
+    | null;
+  const consistencyMethodologyEval = rEval.consistencyMethodology.value as ConsistencyMethodology | null;
+  const consistencyMethodologyFunded = rFunded.consistencyMethodology.value as ConsistencyMethodology | null;
+  const breachModeEval = rEval.breachMode.value as 'hard' | 'soft' | null;
+  const breachModeFunded = rFunded.breachMode.value as 'hard' | 'soft' | null;
 
   if (issues.length > 0) return { ok: false, issues };
 
-  if (dailyLossMethodology === null) {
+  if (dailyLossMethodologyEval === null || dailyLossMethodologyFunded === null) {
     return { ok: false, issues: ['Metodologia de daily loss sem valor resolvido'] };
   }
 
-  // Consistência interna (espelho do §8 de audit-data).
+  // Consistência interna por fase (espelho do §8 de audit-data).
   for (const [phase, pctScoped, method] of [
-    ['Avaliação', account.evaluation.consistencyPct, consistencyMethodology],
-    ['Funded', account.funded.consistencyPct, consistencyMethodology],
+    ['Avaliação', account.evaluation.consistencyPct, consistencyMethodologyEval],
+    ['Funded', account.funded.consistencyPct, consistencyMethodologyFunded],
   ] as const) {
     if (method === 'none' && pctScoped.value !== null) {
       issues.push(`Consistência na ${phase}: methodology none exige pct null`);
@@ -442,8 +471,11 @@ export function materializePreset(input: MaterializeInput): MaterializeResult {
     }
   }
 
-  if (breachMode === 'soft' && !account.dailyLossSoftBreach) {
-    issues.push('breachMode soft sem parâmetros declarados no registro do tamanho');
+  if (breachModeEval === 'soft' && !account.dailyLossSoftBreach) {
+    issues.push('breachMode soft (avaliação) sem parâmetros declarados no registro do tamanho');
+  }
+  if (breachModeFunded === 'soft' && !account.dailyLossSoftBreach) {
+    issues.push('breachMode soft (funded) sem parâmetros declarados no registro do tamanho');
   }
 
   if (issues.length > 0) return { ok: false, issues };
@@ -451,65 +483,78 @@ export function materializePreset(input: MaterializeInput): MaterializeResult {
   const clock = account.dailyLossResetClock;
   const drawdownLock = account.evaluation.drawdownLockOffsetUsd ?? null;
   const drawdownLockFunded = account.funded.drawdownLockOffsetUsd ?? null;
-  if (String(drawdownMethodology).endsWith('_locked') && (drawdownLock?.value ?? null) === null) {
+  if (String(drawdownMethodologyEval).endsWith('_locked') && (drawdownLock?.value ?? null) === null) {
     issues.push('metodologia de drawdown locked sem lockOffsetUsd declarado');
   }
-  if (String(drawdownMethodology).endsWith('_locked') && (drawdownLockFunded?.value ?? null) === null) {
+  if (String(drawdownMethodologyFunded).endsWith('_locked') && (drawdownLockFunded?.value ?? null) === null) {
     issues.push('metodologia de drawdown funded locked sem lockOffsetUsd declarado');
   }
   if (issues.length > 0) return { ok: false, issues };
 
-  const basisStatus: 'evidenced' | 'unevidenced' | 'conflict' =
-    r.drawdownBasis.status === 'conflict'
+  const basisStatusOf = (
+    rule: ResolvedRule<'balance' | 'equity'>,
+  ): 'evidenced' | 'unevidenced' | 'conflict' =>
+    rule.status === 'conflict'
       ? 'conflict'
-      : r.drawdownBasis.status === 'verified' && r.drawdownBasis.evidenceRefs.length > 0
+      : rule.status === 'verified' && rule.evidenceRefs.length > 0
       ? 'evidenced'
       : 'unevidenced';
+  const basisStatusEval = basisStatusOf(rEval.drawdownBasis);
+  const basisStatusFunded = basisStatusOf(rFunded.drawdownBasis);
 
   const clockStatus = clock.clockStatus;
   const softBreachParams = account.dailyLossSoftBreach;
-
-  const dailyLossEval: DailyLossRule = {
-    amountUsd: toContractualValue(account.evaluation.dailyLossAmountUsd),
-    methodology: dailyLossMethodology,
-    resetTime: clock.time,
-    timezone: clock.timezone,
-    resetClockStatus: clockStatus,
-    breachMode: breachMode ?? 'hard',
-    ...(breachMode === 'soft'
+  const softBreachSpec =
+    breachModeEval === 'soft' || breachModeFunded === 'soft'
       ? {
           softBreach: {
             maxOccurrences: softBreachParams?.maxOccurrences ?? null,
             windowDays: softBreachParams?.windowDays ?? null,
           },
         }
-      : {}),
+      : {};
+
+  const dailyLossEval: DailyLossRule = {
+    amountUsd: toContractualValue(account.evaluation.dailyLossAmountUsd),
+    methodology: dailyLossMethodologyEval,
+    resetTime: clock.time,
+    timezone: clock.timezone,
+    resetClockStatus: clockStatus,
+    breachMode: breachModeEval ?? 'hard',
+    ...(breachModeEval === 'soft' ? softBreachSpec : {}),
   };
   const dailyLossFunded: DailyLossRule = {
-    ...dailyLossEval,
     amountUsd: toContractualValue(account.funded.dailyLossAmountUsd),
+    methodology: dailyLossMethodologyFunded,
+    resetTime: clock.time,
+    timezone: clock.timezone,
+    resetClockStatus: clockStatus,
+    breachMode: breachModeFunded ?? 'hard',
+    ...(breachModeFunded === 'soft' ? softBreachSpec : {}),
   };
 
   const drawdownEval: DrawdownRule = {
     amountUsd: toContractualValue(account.evaluation.drawdownAmountUsd),
-    methodology: drawdownMethodology as DrawdownMethodology,
-    basis: drawdownBasis as 'balance' | 'equity',
+    methodology: drawdownMethodologyEval as DrawdownMethodology,
+    basis: drawdownBasisEval as 'balance' | 'equity',
     lockOffsetUsd: drawdownLock?.value ?? null,
-    basisStatus,
+    basisStatus: basisStatusEval,
   };
   const drawdownFunded: DrawdownRule = {
-    ...drawdownEval,
     amountUsd: toContractualValue(account.funded.drawdownAmountUsd),
+    methodology: drawdownMethodologyFunded as DrawdownMethodology,
+    basis: drawdownBasisFunded as 'balance' | 'equity',
     lockOffsetUsd: drawdownLockFunded?.value ?? null,
+    basisStatus: basisStatusFunded,
   };
 
   const consistencyEval: ConsistencyRule = {
     pct: toContractualValue(account.evaluation.consistencyPct),
-    methodology: consistencyMethodology ?? 'unknown',
+    methodology: consistencyMethodologyEval ?? 'unknown',
   };
   const consistencyFunded: ConsistencyRule = {
     pct: toContractualValue(account.funded.consistencyPct),
-    methodology: consistencyMethodology ?? 'unknown',
+    methodology: consistencyMethodologyFunded ?? 'unknown',
   };
 
   const spec: FirmSeedSpec = {
@@ -555,9 +600,9 @@ export function materializePreset(input: MaterializeInput): MaterializeResult {
       dailyLossLimit: dailyLossEval,
       maxDrawdown: drawdownEval,
       consistency: consistencyEval,
-      permittedStrategies: (r.permittedStrategies.value as string[] | null) ?? [],
-      newsTradingRestricted: (r.newsTradingRestricted.value as boolean | null) ?? null,
-      weekendHoldingRestricted: (r.weekendHoldingRestricted.value as boolean | null) ?? null,
+      permittedStrategies: (rEval.permittedStrategies.value as string[] | null) ?? [],
+      newsTradingRestricted: (rEval.newsTradingRestricted.value as boolean | null) ?? null,
+      weekendHoldingRestricted: (rEval.weekendHoldingRestricted.value as boolean | null) ?? null,
     },
     fundedRules: {
       profitSplitPct: toContractualValue(account.funded.profitSplitPct),
@@ -585,6 +630,9 @@ export function materializePreset(input: MaterializeInput): MaterializeResult {
   const result = buildStrictFirmPreset(spec);
   if (!result.ok) return result;
 
+  // `buildStrictFirmPreset` só retorna ok quando
+  // `validateFirmContract(...).isCompleteForSimulation === true` — a
+  // completude fica na validação (fonte única), como nos presets Stage 0.
   return { ok: true, preset: result.preset };
 }
 
