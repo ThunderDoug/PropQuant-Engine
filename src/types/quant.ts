@@ -472,6 +472,13 @@ export interface PayoutHedgeContext {
   hedgeDuringFunded?: boolean;
   effectiveFundedHedgeFactor?: number;
   minActiveDaysOverride?: number;
+  /**
+   * Stage G · HWM real da fase ao calcular o piso pós-saque. Um saque reduz o
+   * equity corrente mas NUNCA reancora o piso trailing (drawdown G2): sem este
+   * campo o cálculo cai no legado `phaseEquity` (subestima o piso quando
+   * equity < hwm). Caller ausente mantém o fallback legado.
+   */
+  highWaterMarkUsd?: number;
 }
 
 export interface PayoutEligibilityResult {
@@ -486,6 +493,17 @@ export interface PayoutEligibilityResult {
   requiredBufferUsd: number;
   withdrawableAboveBufferUsd: number;
   grossEligibleWithdrawalUsd: number;
+  /**
+   * Stage G · base do limite percentual de saque:
+   * - 'contractual': `maxWithdrawalPct` verificado no contrato (regra normal);
+   * - 'cap_governed_no_pct_limit': contrato publica APENAS o teto por
+   *   solicitação (`maxPayoutUsd` verified) e NÃO publica limite percentual —
+   *   os critérios são lista fechada (meta + consistência + mínimo + teto +
+   *   split). Fallback matemático: pct = 100% (o teto verificado domina o
+   *   gross: `gross = min((profit−buffer)×1, cap)`), sem inventar valor.
+   * Presente em TODOS os resultados (additive).
+   */
+  withdrawalPctBasis: 'contractual' | 'cap_governed_no_pct_limit';
   profitSplitPct: number;
   netTraderPayoutUsd: number;
   retainedBalanceUsd: number;

@@ -1519,9 +1519,14 @@ describe('B-02 · MC intraday adverse parity + trailing floor false-positive fix
   ): PropFirmPreset {
     const base = DEFAULT_PROP_FIRMS_2026.find((f) => f.id === 'lucid-50k-flex');
     assert.ok(base);
+    // Stage G · fixture de EXCURSÃO FLUTUANTE (B-02 inteiro testa adverse →
+    // DLL): a metodologia correta para excursão intradiária é 'equity_based'.
+    // O rótulo anterior 'balance_based' contradizia o próprio teste (base
+    // balance conta apenas perda realizada — correção Stage G G3). As
+    // asserções do B-02 permanecem byte-idênticas.
     const daily = makeDailyLossRule(
       dailyLimit,
-      'balance_based',
+      'equity_based',
       'verified',
       '17:00',
       'America/New_York',

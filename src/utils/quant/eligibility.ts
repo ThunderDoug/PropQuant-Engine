@@ -224,7 +224,18 @@ export function evaluatePayoutEligibility(
   // 7. Withdrawal Caps & Minimum Withdrawal — missing caps fail closed instead
   // of silently behaving as "no cap"; an explicit verified null still means
   // "sem teto" (no contractual cap).
-  if (rules.maxWithdrawalPct.status === 'missing') {
+  // Stage G (G5) · ausência de limite percentual com teto verificado publicado:
+  // os critérios de saque Lucid são lista FECHADA (meta + consistência +
+  // mínimo $500 + teto por solicitação + split) — não existe regra de % na
+  // fonte. O teto verificado É o limite operacional; sem ele o limite real é
+  // desconhecido e o bloqueio continua. Fallback pct = 100% já era o cálculo
+  // existente (`maxPct` abaixo) — aqui apenas alinhamos o gate ao cálculo.
+  const capGovernedNoPctLimit =
+    rules.maxWithdrawalPct.status === 'missing' &&
+    rules.maxPayoutUsd.status === 'verified' &&
+    rules.maxPayoutUsd.value !== null &&
+    rules.maxPayoutUsd.value > 0;
+  if (rules.maxWithdrawalPct.status === 'missing' && !capGovernedNoPctLimit) {
     blockedReasons.push('Percentual máximo de saque ausente no contrato.');
   }
   if (rules.maxPayoutUsd.status === 'missing') {
@@ -268,11 +279,15 @@ export function evaluatePayoutEligibility(
   const retainedBalanceUsd = roundCurrency(
     firm.accountSize + Math.max(0, currentProfitUsd - grossEligibleWithdrawalUsd)
   );
+  // Stage G (G2) · piso pós-saque usa o HWM REAL da fase quando informado:
+  // o saque reduz o equity corrente mas NUNCA reancora o piso trailing.
+  // Sem o campo, fallback legado phaseEquity (chamadores antigos bit-idênticos).
+  const phaseHighWaterMark = hedgeContext?.highWaterMarkUsd ?? phaseEquity;
   const postPayoutFloor = computePhaseDrawdownFloor(
     firm.accountSize,
     rules.maxDrawdown.amountUsd.value ?? firm.maxDrawdownUsd,
     rules.maxDrawdown,
-    phaseEquity
+    phaseHighWaterMark
   );
   const postPayoutDrawdownRemainingUsd = roundCurrency(Math.max(0, retainedBalanceUsd - postPayoutFloor));
 
@@ -345,6 +360,7 @@ export function evaluatePayoutEligibility(
     requiredBufferUsd,
     withdrawableAboveBufferUsd,
     grossEligibleWithdrawalUsd,
+    withdrawalPctBasis: capGovernedNoPctLimit ? 'cap_governed_no_pct_limit' : 'contractual',
     profitSplitPct: splitPct,
     netTraderPayoutUsd,
     retainedBalanceUsd,
