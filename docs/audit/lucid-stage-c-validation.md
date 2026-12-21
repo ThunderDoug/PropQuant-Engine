@@ -105,7 +105,7 @@ Identidade única · 4 tamanhos + 11 não oferecidos · materialização 4/4 sem
 | Unknown | overnight/weekend Daily missing; `maxWithdrawalPct` missing; `maxPayoutUsd` **null verified** (sem teto por request) |
 | Presets | `LUCID_DAILY_PRESETS = []` ·4 falhas estritas (consistência eval exige pct) · `BASE_CATALOG` **56** intacta · Pro/Flex **0 mudanças** |
 | Validação | lint0 · **406/406** · build ✓ ·5 audits0 (`Audited56 presets. NO ISSUES FOUND`) · JSON coverage válido |
-| Commit | `sha` (pendente) |
+| Commit | `b2774d6` (Stage C 3/4 — LucidDaily) |
 
 ### Pergunta bloqueante (checkpoint3 — arbitragem da consistência eval)
 **(a)** manter `conflict`/0 presets até fonte oficial corrigir; **(b)** autorizar registrar a **config50%** (duas regras dedicadas + cushion oficial; add-on fee não itemizado na store); **(c)** autorizar **config40%** (fonte mais nova; perde piso oficial de2 dias). Qualquer (b)/(c) seria decisão explícita documentada — nunca precedência silenciosa.
@@ -129,7 +129,7 @@ Identidade única · 4 tamanhos + 11 não oferecidos · materialização 4/4 sem
 | Presets | **4 criados** (`luciddirect-25k…150k`) · 0 falhas · completude estrita OK · **`BASE_CATALOG` = 60** (49+3+4+0+4) |
 | Testes | lint **0** · **418/418** (+12 Direct: materialização, anti-contaminação cross-program, clock com refs próprias, DLL/LucidScale, payouts/tiers, proveniência, coverage, completude) |
 | Audits | **5/5 exit0** — `audit-data` **"Audited60 presets. NO ISSUES FOUND"** · build ✓ · JSON coverage válido |
-| Commit | `sha` (pendente) |
+| Commit | `484a372` (Stage C 4/4 — LucidDirect) |
 
 ### Perguntas em aberto (registro: `lucid-direct-stage-c-research.md` §7)
 1. Semântica dos tiers de max payout e payouts 6+ (não publicados).

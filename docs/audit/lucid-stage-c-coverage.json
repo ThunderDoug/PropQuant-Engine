@@ -355,7 +355,6 @@
     },
     {
       "programId": "luciddaily",
-      "name": "LucidDaily",
       "contractVersion": "2026.11",
       "effectiveDate": "2026-11-01",
       "status": "conflict",
@@ -386,7 +385,111 @@
         150000
       ],
       "sizesConflict": [],
-      "notes": "CONFLITO BLOQUEANTE: consistência da avaliação50% (15996664/15998336) vs40% standard (16033858) → evaluation.consistencyPct=conflict nos4 registros →0 presets (gate estrito). Reset clock SEM fonte oficial (artigo11404729+FAQ excluem Daily) → clockStatus technical_default (17:00 America/New_York), nunca evidenced. Config registrada Intraday+DLL ON (600/1200/1800/2700 ambas fases, soft). News RESTRICTED true (11404728 \"Not allowed on Daily\"; hard breach funded ±1min USD High;30 dias sem On-Demand). Payouts diários: buffer MLL+100, min $500, sem teto por request, sem janela fixa, MaxDailyProfit6/8/10/12k→live, refund false (política11-nov-2026). Overnight/weekend Daily: missing (não publicado).11 evidências próprias (sem FAQ — escopo Pro/Flex/Direct)."
+      "notes": "CONFLITO BLOQUEANTE: consistência da avaliação50% (15996664/15998336) vs40% standard (16033858) → evaluation.consistencyPct=conflict nos4 registros →0 presets (gate estrito). Reset clock SEM fonte oficial (artigo11404729+FAQ excluem Daily) → clockStatus technical_default (17:00 America/New_York), nunca evidenced. Config registrada Intraday+DLL ON (600/1200/1800/2700 ambas fases, soft). News RESTRICTED true (11404728 \"Not allowed on Daily\"; hard breach funded ±1min USD High;30 dias sem On-Demand). Payouts diários: buffer MLL+100, min $500, sem teto por request, sem janela fixa, MaxDailyProfit6/8/10/12k→live, refund false (política11-nov-2026). Overnight/weekend Daily: missing (não publicado).11 evidências próprias (sem FAQ — escopo Pro/Flex/Direct).",
+      "programName": "LucidDaily",
+      "coveredAccountSizes": [
+        25000,
+        50000,
+        100000,
+        150000
+      ],
+      "registeredConfig": "Intraday (base) + DLL ON (600/1200/1800/2700 ambas fases) — presets bloqueados pelo conflito de consistência eval (50% vs 40%)",
+      "sizes": [
+        {
+          "accountSize": 25000,
+          "coverage": "conflict",
+          "preset": null
+        },
+        {
+          "accountSize": 50000,
+          "coverage": "conflict",
+          "preset": null
+        },
+        {
+          "accountSize": 100000,
+          "coverage": "conflict",
+          "preset": null
+        },
+        {
+          "accountSize": 150000,
+          "coverage": "conflict",
+          "preset": null
+        }
+      ],
+      "evidence": [
+        {
+          "id": "ev-luciddaily-eval-15996664",
+          "url": "https://support.lucidtrading.com/en/articles/15996664-luciddaily-evaluation",
+          "scope": "program",
+          "collectedAt": "2026-12-10"
+        },
+        {
+          "id": "ev-luciddaily-funded-15997244",
+          "url": "https://support.lucidtrading.com/en/articles/15997244-luciddaily-funded-account",
+          "scope": "program",
+          "collectedAt": "2026-12-10"
+        },
+        {
+          "id": "ev-luciddaily-dd-15998425",
+          "url": "https://support.lucidtrading.com/en/articles/15998425-luciddaily-drawdown-rules",
+          "scope": "program",
+          "collectedAt": "2026-12-10"
+        },
+        {
+          "id": "ev-luciddaily-dll-16085900",
+          "url": "https://support.lucidtrading.com/en/articles/16085900-luciddaily-daily-loss-limit-rules",
+          "scope": "program",
+          "collectedAt": "2026-12-10"
+        },
+        {
+          "id": "ev-luciddaily-consist-15998336",
+          "url": "https://support.lucidtrading.com/en/articles/15998336-luciddaily-consistency-rules",
+          "scope": "program",
+          "collectedAt": "2026-12-10"
+        },
+        {
+          "id": "ev-luciddaily-custom-16033858",
+          "url": "https://support.lucidtrading.com/en/articles/16033858-luciddaily-customization-options",
+          "scope": "program",
+          "collectedAt": "2026-12-10"
+        },
+        {
+          "id": "ev-luciddaily-payouts-15997266",
+          "url": "https://support.lucidtrading.com/en/articles/15997266-luciddaily-payout-rules",
+          "scope": "program",
+          "collectedAt": "2026-12-10"
+        },
+        {
+          "id": "ev-lucid-activities-11404728",
+          "url": "https://support.lucidtrading.com/en/articles/11404728-other-trading-activities",
+          "scope": "program",
+          "collectedAt": "2026-12-10"
+        },
+        {
+          "id": "ev-lucid-times-11404729-daily-excluded",
+          "url": "https://support.lucidtrading.com/en/articles/11404729-allowed-trading-times",
+          "scope": "program",
+          "collectedAt": "2026-12-10"
+        },
+        {
+          "id": "ev-lucid-refunds-policy-2026-11",
+          "url": "https://lucidtrading.com/disclaimer-of-liability-refunds-and-chargeback-policy/",
+          "scope": "program",
+          "collectedAt": "2026-12-10"
+        },
+        {
+          "id": "ev-luciddaily-store-2026-12",
+          "url": "https://lucidtrading.com/wp-json/wc/store/v1/products?search=daily&per_page=20",
+          "scope": "program",
+          "collectedAt": "2026-12-10"
+        }
+      ],
+      "openQuestions": [
+        "CONFLITO: consistência eval50% (15996664/15998336) vs40% standard (16033858) — arbitragem pendente (checkpoint3)",
+        "Reset clock sem fonte oficial (technical_default 17:00) — nunca evidenced sem doc própria",
+        "Overnight/weekend Daily não publicado (missing)",
+        "Preços EOD/add-ons por config de checkout não itemizados"
+      ]
     },
     {
       "programId": "luciddirect",
