@@ -240,7 +240,7 @@ test('payouts: caps tier1, buffer0, min0, $500, split90, refund false, cycle0 (g
 });
 
 test('proveniência:10 evidências oficiais próprias — sem refs de Pro/Flex/Daily', () => {
-  assert.equal(LUCID_DIRECT_PROGRAM.evidence.length, 10);
+  assert.equal(LUCID_DIRECT_PROGRAM.evidence.length, 12); // Stage E: +live-new16558826, +live-legacy13425070
   const allIds = LUCID_DIRECT_PROGRAM.evidence.map((e) => e.id);
   // Nunca referências dos outros programas.
   assert.ok(!allIds.some((id) => id.startsWith('ev-lucidpro-')));

@@ -485,6 +485,7 @@
         }
       ],
       "openQuestions": [
+        "CONFLITO consistência (50% eval ×40% customization): Stage E Outcome D (2026-12-10) — pesquisas adicionais sem fonte nova (site: + \"LucidDaily\" + store consistency/add-on = []); interpretações I1-I3 não sustentadas, I4 não resolvida; sem supersededBy, sem escopo de configuração, cronologia proibida, add-on fee não publicado → conflito permanece,0 presets.",
         "CONFLITO: consistência eval50% (15996664/15998336) vs40% standard (16033858) — arbitragem pendente (checkpoint3)",
         "Reset clock sem fonte oficial (technical_default 17:00) — nunca evidenced sem doc própria",
         "Overnight/weekend Daily não publicado (missing)",
@@ -648,6 +649,18 @@
           "url": "https://lucidtrading.com/wp-json/wc/store/v1/products?search=direct&per_page=20",
           "scope": "program",
           "collectedAt": "2026-12-10"
+        },
+        {
+          "id": "ev-luciddirect-live-new-16558826",
+          "url": "https://support.lucidtrading.com/en/articles/16558826-new-live-structure",
+          "scope": "program",
+          "collectedAt": "2026-12-10"
+        },
+        {
+          "id": "ev-luciddirect-live-legacy-13425070",
+          "url": "https://support.lucidtrading.com/en/articles/13425070-luciddirect-live-legacy",
+          "scope": "program",
+          "collectedAt": "2026-12-10"
         }
       ],
       "outOfScopeProductLines": [
@@ -655,7 +668,7 @@
         "LucidDirect Live (Legacy) 13425070"
       ],
       "openQuestions": [
-        "Semântica dos tiers de max payout ('Payouts 1-3' vs '4-5') e payouts 6+ não publicados — preset registra tier1",
+        "Cap máximo de payout além da5ª (tiers6+): Stage E = UNRESOLVED-NOT-UNLIMITED — estrutura ATUAL: Payout5 é o máximo (\"maximum payout level\"/\"final payout\" → move-to-live;16558826), sem6ª; estrutura LEGADA: \"sixth and final\" com teto não publicado (13425070). Artefato LUCID_DIRECT_PAYOUT_TIERS: tiers1-3/4-5 verified, [6,∞) unresolved capUsd null (NUNCA ilimitado). Sub-abertos: gross vs withdrawable, split vs cap, efeito no drawdown, frequência por tier.",
         "Listing 'Trading Days: 8/10' vs critérios de payout sem requisito de dias — origem publicada?",
         "LucidScale DLL dinâmico (60% × maior lucro EOD) não modelado em preset — limitação documentada",
         "Metas de payout GP1/GP2+ sem campo no preset (engine não modela goal recorrente)",

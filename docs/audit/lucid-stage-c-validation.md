@@ -136,3 +136,33 @@ Identidade única · 4 tamanhos + 11 não oferecidos · materialização 4/4 sem
 2. Origem publicada de "Trading Days:8/10" do listing.
 3. LucidScale dinâmico e metas de payout recorrentes: fora do modelo de preset (limitação documentada).
 4. Listing 25K MLL $1.500 (cópia divergente vs duas tabelas oficiais $1.000).
+
+---
+
+## §10 · Checkpoint Stage E — Contractual Resolution & Remaining Blockers (2026-12-10)
+
+**Autorização:** execução de E1–E5 concedida; **release NÃO concedido** (v4 sem release; `CURRENT_CATALOG_VERSION` inalterada; guarda D8 intacta).
+
+### Resultados
+
+| Item | Resultado |
+|---|---|
+| E1 · conflito Daily | **Outcome D** (sem cronologia/votação) — pesquisas sem fonte nova; I1-I3 rejeitadas, I4 não resolvida; add-on fee não publicado (store `[]`); **`conflict`/0 presets preservados**; arbitragem checkpoint3 pendente |
+| E2 · tiers Direct | **UNRESOLVED-NOT-UNLIMITED** — fontes novas `16558826` (Payout5 = máximo) + `13425070` (legado "sixth and final" sem teto); artefato `LUCID_DIRECT_PAYOUT_TIERS` (12 linhas: [1-3]/[4-5] verified, **[6,∞) unresolved `capUsd null`**); sub-abertos documentados (gross/withdrawable, split vs cap, drawdown, frequência, "8/10") |
+| E3 · registro | `docs/audit/contractual-uncertainty-register.json` — **13 entradas** (≥5), schema completo, vocabulário5 status, refs resolvem, presets ⊆60, `not_applicable` mapeado (enum de código intacto) |
+| E4 · cenários | **6 cenários** fora dos presets: Daily40/50 + Direct A/B/C hipotéticos (`contractual=false`, C = unbounded proibido) + documentado (`contractual=true`,3×t1+2×t2 = $5.000/$11.000/$13.500/$16.000, aritmética auditada) |
+| E5 · status+regressão | enum `VerificationStatus` **inalterado**; Pro11+Flex9+Daily11+Direct12 = **43** evidências; presets11 (Daily0); catálogo **60**; v4 sem release |
+| Testes | `tests/stageEUncertaintyRegister.test.ts` **12/12** (E1–E5) + ajustes de contagem (Direct12, Stage D43) |
+| Docs | relatório `stage-e-contractual-resolution.md` (13 seções); research Daily §9.10; research Direct §7.5; coverage atualizado |
+| Suíte completa | lint **0** · **439/439** · build **✓** ·5 audits **✓** (audit-data: NO ISSUES FOUND) · inventário ✓ |
+| Guardas | simulação intocada · golden49/stage0/baseline preservados · `buildStrictFirmPreset` intocado · sem defaults silenciosos · sem registro alterado silenciosamente · sem bypass D8 · sem merge/tag/deploy |
+
+### Pendências (registradas — não resolvidas por suposição)
+
+1. Arbitragem Daily (a/b/c) — **decisão do usuário** (Outcome D mantém o status quo).
+2. Cap pós-5º Direct — aguardando fonte (artefato mantém unresolved; **nunca ilimitado**).
+3. Refunds Pro/Flex — `needs_user_authorization` (mudaria presets).
+4. Listing "Trading Days:8/10" (origem) e valores DLL ON Flex — monitoramento.
+5. **Release v4** — não autorizado; condições Stage D pendentes.
+
+**Checkpoint Stage E ENTREGUE — parando para aprovação.**

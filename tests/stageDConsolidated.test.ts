@@ -145,9 +145,9 @@ test('D3 · evidência: ids globais únicos, metadados completos, refs de record
       assert.ok(ev.sourceExcerpt && ev.sourceExcerpt.length > 100);
     }
   }
-  // Contagens por programa: Pro11 + Flex9 + Daily11 + Direct10 =41.
-  assert.deepEqual(PROP_FIRM_PROGRAMS.map((p) => p.evidence.length), [11, 9, 11, 10]);
-  assert.equal(seen.size, 41, 'total de evidências Stage C');
+  // Contagens por programa: Pro11 + Flex9 + Daily11 + Direct12 (Stage E +live-new/+live-legacy) =43.
+  assert.deepEqual(PROP_FIRM_PROGRAMS.map((p) => p.evidence.length), [11, 9, 11, 12]);
+  assert.equal(seen.size, 43, 'total de evidências Stage C+E');
 
   // Refs de TODOS os campos dos records resolvem no programa de origem.
   for (const rec of ACCOUNT_SIZE_CONTRACT_RECORDS) {

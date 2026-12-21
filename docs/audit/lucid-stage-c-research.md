@@ -231,3 +231,47 @@ Split90/10 · buffer = MLL+$100 · **2º requisito: net profit positivo desde o 
 ### 9.9 Resultado da materialização
 
 `LUCID_DAILY_PRESETS = []` · `LUCID_DAILY_MATERIALIZE_FAILURES =4` (uma issue cada: `Consistência na Avaliação: methodology best_day_over_net_profit exige pct`) · `BASE_CATALOG = 56` (inalterado:49+3+4) · registries =3 programas · coverage =1 conflito de programa +4 de tamanhos.
+
+---
+
+## 9.10 · Stage E — investigação do conflito (2026-12-10) · Outcome D
+
+**Escopo:** E1 do briefing Stage E — investigar as3 fontes com Outcomes A/B/C/D, sem cronologia/votação/suposição. Release NÃO concedido; arbitragem do checkpoint3 permanece pendente (Stage E NÃO arbitra).
+
+### Pesquisas executadas (todas em2026-12-10)
+
+1. `web_search site:support.lucidtrading.com luciddaily consistency OR customization OR add-on` → nenhum artigo novo: resultados = eval `15996664` (50%), consistency `15998336` (50% eval / "No Consistency Percentage" funded), customization `16033858` ("40% (standard)", opções30/40/50).
+2. `web_search "LucidDaily" articles` → mesmas fontes (eval/consistency/customization); sem seção Daily no FAQ (FAQ cobre Pro/Flex/Direct).
+3. Store `wp-json/wc/store/v1/products?search=consistency` → `[]`.
+4. Store `wp-json/wc/store/v1/products?search=add-on` → `[]` — **o fee do add-on de consistência não é publicado como produto.**
+
+### Classificação das interpretações
+
+| # | Interpretação | Status | Razão |
+|---|---|---|---|
+| I1 | customization "40% standard" = add-on comercial | **não sustentada** | fee do add-on não publicado na loja; "standard" na página = configuração padrão do aditivo, não do contrato; aplicabilidade comercial não estabelecida → **Outcome C insustentável** |
+| I2 | customization documenta50% padrão | **não sustentada** | a própria fonte diz "40% (standard)" |
+| I3 | consistência é configuração do programa | **não sustentada** | customization usa "purchased"/config (definida na compra); nenhuma fonte declara mudança de configuração de programa |
+| I4 | fontes referem-se a configurações/estados diferentes sem declaração de escopo | **NÃO RESOLVIDA** | nenhuma fonte declara `supersededBy`/`superseded`/`obsolete`, nem escopo de configuração no artigo de eval |
+
+### Resultado: **Outcome D — conflito permanece sem arbitragem**
+
+- **A** (só eval): não sustentado (não há declaração de que a customization está fora de escopo).
+- **B** (só customization): não sustentado ("standard" ≠ default do contrato; I2 rejeitada).
+- **C** (estados diferentes = add-on): insuficiente — a página de customização usa linguagem de compra ("purchased"), mas o **fee não é publicado** (buscas de loja vazias) → aplicabilidade comercial não comprovada; sem preço/config por checkout, "configuração comercial" é suposição.
+- **D**: adotado — sem fonte de desempate, sem escopo declarado; **cronologia não é mecanismo de resolução** (regra central).
+
+### Efeito no preset e min2days
+
+- `evaluation.consistencyPct = conflict` nos4 re Daily; **0 presets**; `evaluation.consistencyMinDays = missing`.
+- Piso **≥2 days** publicado APENAS para o baseline50% (artigo de eval). O piso do perfil40% **não é publicado no Daily** — não inferido (Flex40%:≥2 e Pro50%:≥2 são de OUTROS programas e proibidos como analogia).
+- A customização altera o risco de breach (critério "maior dia vs percentual") e é definida **na compra** (purchased) — impacto é do preset escolhido, não resolve qual fonte é contratual.
+
+### Cenários de sensibilidade (fora dos presets)
+
+Registrados em `contractual-uncertainty-register.json` → `sensitivityScenarios`:
+`scen-daily-consistency-40` (hipotético, breach mais frequente, sem piso de dias publicado) e `scen-daily-consistency-50` (hipotético, piso≥2) — ambos `contractual=false`, sem números inventados (sem dados de trade/preço de conta).
+
+### O que NÃO foi feito (proteções)
+
+Não se escolheu fonte "mais recente"; não se promoveu40% nem50%; não se criou preset Daily; não se alterou `CURRENT_CATALOG_VERSION`; a arbitragem a/b/c do checkpoint3 permanece **aberta para o usuário**.

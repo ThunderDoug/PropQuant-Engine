@@ -99,3 +99,36 @@ Proveniência: `makeEvidence` gera `contentHash` por (url+excerpt); `collectedAt
 ## 8. Resultado da materialização
 
 `LUCID_DIRECT_PRESETS = 4` · `LUCID_DIRECT_MATERIALIZE_FAILURES = 0` · `BASE_CATALOG = 60` · registries = **4 programas** · coverage = **partial** (programa +4 tamanhos) · audit-data **"Audited60 presets. NO ISSUES FOUND"**.
+
+---
+
+## 7.5 · Stage E — estrutura de tiers de payout (2026-12-10) · UNRESOLVED-NOT-UNLIMITED
+
+**Escopo:** E2 do briefing — tiers de payout (1-3,4-5,6+, gross vs withdrawable, split vs cap, frequência, drawdown, escala, independência por request) representados como estrutura com evidências e intervalos NÃO resolvidos; **ausência nunca vira ilimitado**. Release NÃO concedido.
+
+### Fontes novas coletadas (2)
+
+1. **`16558826-new-live-structure`** (estrutura ATUAL): "**Payout5 represents the maximum payout level** … applies to Flex, Pro, and Direct plans"; "After receiving the **final payout (Payout5)** → live review pool"; "Each funded account must have received at least one payout"; Daily MaxDailyProfit → live; cashout50% do saldo live (split90/10); cooldown2 sem.
+2. **`13425070-luciddirect-live-legacy`** (estrutura LEGADA, cutoff1/18): "After completing their **sixth and final** LucidDirect payout" ou discricionariamente antes; move-to-live caps ($4.000/$8.000/$16.000 por tamanho); escrow (10 dias + $10k); legacy alternativo2.500/5.000/15.000.
+
+### Estrutura resolvida por intervalo (`LUCID_DIRECT_PAYOUT_TIERS` — artefato de dados, não preset)
+
+| Intervalo | Status | capUsd | Fonte |
+|---|---|---|---|
+| Solicitações1-3 | verified | tier1 (1000/2000/2500/3000) | `12890164` (tabela "Payouts1-3") |
+| Solicitações4-5 | verified | tier2 (1000/2500/3000/3500) | `12890164` (tabela "Payouts4-5") |
+| Solicitações **[6,∞)** | **unresolved** | **null (NUNCA "ilimitado")** | `12890164` + `16558826` (atual: máximo5 → move-to-live, sem6ª) + `13425070` (legado:6ª "final" com **teto não publicado**) |
+
+### Respostas por sub-pergunta
+
+- **Cap máximo além da5ª:** estrutura atual = **não existe** (Payout5 é o máximo); legado =6ª existia e era final, **cap não publicado** → intervalo `[6,∞)` = `unresolved`, `capUsd: null`. **Proibido** converter null em ilimitado (cenário C é hipotético e marcado `contractual=false`).
+- **Gross vs withdrawable:** não publicado por tier (apenas split geral90/10 no cashout live50%) → permanece sub-aberto no registro.
+- **Split vs cap:** split publicado (90/10); se aplica antes/depois do teto **não publicado** → sub-aberto.
+- **Frequência entre solicitações:** não publicada (min500 e critérios por solicitação; sem janela/piso de dias) → sub-aberto.
+- **Drawdown:** balance-based EOD (initial + $100) inalterado; efeito de cada pagamento sobre o drawdown não publicado → sub-aberto.
+- **Escala:** "60% × maior lucro EOD" (LucidScale) inalterado; relação com tiers não publicada.
+- **Independência por request:** a tabela declara limites **por solicitação** ("For payouts of $1,000 or more") com reset por ciclo ("Each payout cycle resets these thresholds") → caps NÃO são cumulativos por solicitação; semântica cumulativa total não declarada (sub-aberto).
+
+### Resultado no registro
+
+Entrada `unc-luciddirect-payout-tier-6plus` = `unresolved` + `UNRESOLVED-NOT-UNLIMITED`; entradas `unc-luciddirect-live-structure-terms` (threshold de transição não quantificado) e `unc-luciddirect-trading-days-listing` (origem do "8/10" não publicada) complementam. Cenários A/B/C + documentado em `sensitivityScenarios` (apenas o documentado tem `contractual=true`; aritmética auditada:3×t1+2×t2 =5.000/11.000/13.500/16.000).

@@ -197,6 +197,35 @@ const E_STORE: ContractualEvidence = makeEvidence({
     'DIVERGÊNCIAS DE LISTING (canal de preço ≠ regra): (1) listing 25K TDV/NT declara MLL $1.500 vs $1.000 do help center (12890148+12890192) e do listing Rithmic; (2) "Trading Days: 8/10" nos listings vs lista FECHADA de critérios de payout (12890164) sem requisito de dias. Precedência: help center (regra) sobre cópia de listagem — NÃO facet conflict; documentado aqui e no relatório.',
 });
 
+
+const E_LIVE_NEW: ContractualEvidence = makeEvidence({
+  id: 'ev-luciddirect-live-new-16558826',
+  scope: 'program',
+  sourceType: 'official_help_center',
+  sourceUrl: 'https://support.lucidtrading.com/en/articles/16558826-new-live-structure',
+  sourceTitle: 'New Live Structure | Lucid Trading Help Center',
+  sourceExcerpt:
+    'Traders enter the live review pool when one or more of the following conditions are met: · After receiving the final payout (Payout 5) on their Flex, Pro, or Direct plan · After being paid out a significant amount of capital lifetime · If they earn the Maximum Daily Profit for their LucidDaily account size · … · Payout 5 represents the maximum payout level, not a guaranteed minimum for live eligibility. This maximum payout level applies to Flex, Pro, and Direct plans. · All live transitions occur at the discretion of the Lucid risk team. · Each funded account must have received at least one payout to qualify · Cashout option:50% of live starting balance,90/10 split.',
+  collectedAt: COLLECTED_AT,
+  appliesToAccountSizes: SIZES,
+  verificationNotes:
+    'Evidência da Stage E: a ESTRUTURA ATUAL limita o Direct a5 payouts (Payout5 = máximo) antes do move-to-live — não existe6ª solicitação na estrutura atual. Aplicabilidade ao Direct explícita no texto.',
+});
+
+const E_LIVE_LEGACY: ContractualEvidence = makeEvidence({
+  id: 'ev-luciddirect-live-legacy-13425070',
+  scope: 'program',
+  sourceType: 'official_help_center',
+  sourceUrl: 'https://support.lucidtrading.com/en/articles/13425070-luciddirect-live-legacy',
+  sourceTitle: 'LucidDirect Live (Legacy) | Lucid Trading Help Center',
+  sourceExcerpt:
+    'Traders are transitioned from LucidDirect funded accounts to live trading under one of the following conditions: · After completing their sixth and final LucidDirect payout · At the discretion of the Lucid risk team, before the sixth payout · Account Size · Max Moved Live (Per Account): $25.000 $4.000 · $50.000 $8.000 · $150.000 $16.000 (excess profits forfeited) · escrow release criteria · Minimum Time to Withdraw: Must wait60 days from account opening.',
+  collectedAt: COLLECTED_AT,
+  appliesToAccountSizes: SIZES,
+  verificationNotes:
+    'Evidência da Stage E (estrutura LEGADA, contas com cutoff1/18): a6ª solicitação existia e era a "sixth and final" — o TETO dessa6ª solicitação não é publicado. Preservada para o intervalo [6+] do artefato de tiers; nunca interpretado como ilimitado.',
+});
+
 const DIRECT_EVIDENCE: ContractualEvidence[] = [
   E_FUNDED,
   E_PAYOUTS,
@@ -208,6 +237,8 @@ const DIRECT_EVIDENCE: ContractualEvidence[] = [
   E_ACTIVITIES,
   E_REFUNDS,
   E_STORE,
+  E_LIVE_NEW,
+  E_LIVE_LEGACY,
 ];
 
 // ---------------------------------------------------------------------------
@@ -322,7 +353,7 @@ function buildRecord(size: number): AccountSizeContractRecord {
       : {}),
     rulesSummary: `LucidDirect ${size / 1000}K · conta Instant SEM avaliação (artigo: "does not have an evaluation phase") — phase1Target =0 verified (sem meta de avaliação; motor usa input do usuário). Metas de payout (não modeladas como campo): Profit Goal1 $${t.target1.toLocaleString('pt-BR')} / Goal2+ recorrente por ciclo (artigo de payouts). MLL $${t.mll.toLocaleString('pt-BR')} EOD trailing (trava initial+$100), basis balance. DLL: ${noDll ? 'NENHUMA (25K — payouts em schedule EOD; sem LucidScale)' : `Fixed $${t.dll!.toLocaleString('pt-BR')} que vira LucidScale (60% × maior lucro EOD, dinâmico — não modelado em preset) após a trail`}. Consistência20% só no funded (maior dia ≤20% do lucro do ciclo). Payout: meta reseta a $0 por ciclo, min $${(t.capTier1).toLocaleString('pt-BR')}–${(t.capTier2).toLocaleString('pt-BR')} por request (tiers1-3/4-5), sem janela fixa, split90, sem buffer, refund não aplicável. Clock18:00 America/New_York (evidenced — FAQ+11404729 nomeiam Direct). News permitida; hedging/microscalping/HFT proibidos.`,
     operationalAlert:
-      `LucidScale DLL é DINÂMICO (60% × maior lucro EOD) — preset modela apenas o Fixed DLL inicial; após a Initial Trail Balance o motor não reproduz a escala. Metas de payout NÃO são campo de preset: Profit Goal1 $${t.target1.toLocaleString('pt-BR')} + Goal2+ $${(size === 25000 ? 1250 : size === 50000 ? 2500 : size === 100000 ? 3500 : 4500).toLocaleString('pt-BR')} (recorrente por ciclo; phase1Target =0 verified por ser conta Instant sem avaliação). Max payout registrado = tier "Payouts 1-3" (tabela tem também "Payouts 4-5"; payouts 6+ não publicados — semântica dos tiers em aberto). Listing store divergente:25K TDV/NT MLL $1.500 (vs $1.000 help center+Rithmic) e "Trading Days:8/10" vs critérios de payout sem requisito de dias. Payouts On-Demand (50K+): janela6:00 PM–3:45 PM ET;25K segue schedule EOD.`,
+      `LucidScale DLL é DINÂMICO (60% × maior lucro EOD) — preset modela apenas o Fixed DLL inicial; após a Initial Trail Balance o motor não reproduz a escala. Metas de payout NÃO são campo de preset: Profit Goal1 $${t.target1.toLocaleString('pt-BR')} + Goal2+ $${(size === 25000 ? 1250 : size === 50000 ? 2500 : size === 100000 ? 3500 : 4500).toLocaleString('pt-BR')} (recorrente por ciclo; phase1Target =0 verified por ser conta Instant sem avaliação). Max payout registrado = tier "Payouts 1-3" (tabela tem também "Payouts 4-5"; estrutura ATUAL: Payout5 = máximo → move-to-live, sem6ª; estrutura legada: "sixth and final" com teto de payouts6+ não publicado — ver artefato LUCID_DIRECT_PAYOUT_TIERS). Listing store divergente:25K TDV/NT MLL $1.500 (vs $1.000 help center+Rithmic) e "Trading Days:8/10" vs critérios de payout sem requisito de dias. Payouts On-Demand (50K+): janela6:00 PM–3:45 PM ET;25K segue schedule EOD.`,
     positionLimits: {
       maxMiniLots: t.mini,
       maxMicroLots: t.micro,
@@ -411,6 +442,81 @@ for (const record of LUCID_DIRECT_SIZE_RECORDS) {
   } else {
     LUCID_DIRECT_MATERIALIZE_FAILURES.push({ key: JSON.stringify(record.key), issues: result.issues });
   }
+}
+
+
+// ---------------------------------------------------------------------------
+// E2 · Estrutura de intervalos de payout por solicitação (Stage E)
+//
+// Representa os caps POR CONTA por intervalo de número de solicitação, com
+// datas de coleta, refs de evidência e intervalos NÃO resolvidos explícitos.
+// Regras: um cap null NUNCA significa "ilimitado"; o intervalo [6+] da
+// estrutura atual é `unresolved` (não existe6ª na estrutura atual — Payout5 é
+// o máximo; na estrutura legada a6ª existia e era final, com teto não
+// publicado). Este artefato é DADOS, não preset — nada dele entra no catálogo.
+// ---------------------------------------------------------------------------
+
+export type DirectPayoutTierStatus = 'verified' | 'unresolved' | 'not_applicable';
+
+export interface DirectPayoutTierInterval {
+  firmId: string;
+  programId: string;
+  accountSize: number;
+  /** Primeira solicitação do intervalo (inclusiva). */
+  fromRequest: number;
+  /** Última solicitação do intervalo (inclusiva); null = aberto. */
+  toRequest: number | null;
+  /** Teto USD por solicitação; null = não publicado — NUNCA "ilimitado". */
+  capUsd: number | null;
+  status: DirectPayoutTierStatus;
+  evidenceRefs: string[];
+  collectedAt: string;
+  notes: string;
+}
+
+export const LUCID_DIRECT_PAYOUT_TIERS: DirectPayoutTierInterval[] = [];
+
+for (const size of LUCID_DIRECT_SIZES) {
+  const t = TERMS[size];
+  LUCID_DIRECT_PAYOUT_TIERS.push(
+    {
+      firmId: LUCID_FIRM_ID,
+      programId: PROGRAM_ID,
+      accountSize: size,
+      fromRequest: 1,
+      toRequest: 3,
+      capUsd: t.capTier1,
+      status: 'verified',
+      evidenceRefs: [E_PAYOUTS.id],
+      collectedAt: COLLECTED_AT,
+      notes: 'Teto "Payouts1-3" da tabela oficial — limite por solicitação individual (não cumulativo; a tabela não publica semântica cumulativa).',
+    },
+    {
+      firmId: LUCID_FIRM_ID,
+      programId: PROGRAM_ID,
+      accountSize: size,
+      fromRequest: 4,
+      toRequest: 5,
+      capUsd: t.capTier2,
+      status: 'verified',
+      evidenceRefs: [E_PAYOUTS.id],
+      collectedAt: COLLECTED_AT,
+      notes: 'Teto "Payouts4-5" da tabela oficial; "Each payout cycle resets these thresholds".',
+    },
+    {
+      firmId: LUCID_FIRM_ID,
+      programId: PROGRAM_ID,
+      accountSize: size,
+      fromRequest: 6,
+      toRequest: null,
+      capUsd: null,
+      status: 'unresolved',
+      evidenceRefs: [E_PAYOUTS.id, E_LIVE_NEW.id, E_LIVE_LEGACY.id],
+      collectedAt: COLLECTED_AT,
+      notes:
+        'ESTRUTURA ATUAL: Payout5 = "maximum payout level"/"final payout" para Flex/Pro/Direct → move-to-live (não há6ª solicitação;16558826). ESTRUTURA LEGADA: "sixth and final LucidDirect payout" (13425070) — o TETO da6ª não é publicado. capUsd null = não publicado — NUNCA interpretar como ilimitado. Sub-abertos: gross vs withdrawable, split antes/depois do teto, efeito da payout no drawdown, frequência entre tiers.',
+    },
+  );
 }
 
 // ---------------------------------------------------------------------------
