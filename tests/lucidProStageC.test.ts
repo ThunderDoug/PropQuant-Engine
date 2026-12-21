@@ -12,6 +12,9 @@ import {
   LUCID_PRO_PROGRAM,
   LUCID_TRADING_FIRM,
 } from '../src/data/stageC/lucidTrading.ts';
+import { LUCID_FLEX_PRESETS } from '../src/data/stageC/lucidFlex.ts';
+import { LUCID_DAILY_PRESETS } from '../src/data/stageC/luciddaily.ts';
+import { LUCID_DIRECT_PRESETS } from '../src/data/stageC/lucidDirect.ts';
 import { resolveContractualRecord } from '../src/utils/contractualResolver.ts';
 import { buildEvidenceIndex } from '../src/utils/contractualCatalog.ts';
 import { validateFirmContract } from '../src/utils/contractual.ts';
@@ -229,10 +232,15 @@ test('sem permissões de estratégia não suportadas: exatamente o que a FAQ dec
   }
 });
 
-test('golden Stage 0 intacto: 49 originais + presets Stage C no catálogo base (únicos)', () => {
+test('golden Stage 0 intacto: 49 originais + presets Stage C (Pro/Flex/Daily/Direct) no catálogo base (únicos)', () => {
   assert.equal(DEFAULT_PROP_FIRMS_2026.length, 49);
   // Base = 49 Stage 0 + 3 LucidPro + 4 LucidFlex (Stage C · 2/4).
-  assert.equal(BASE_CATALOG.length, 49 + LUCID_PRO_PRESETS.length + 4);
+  // Motivo da atualização (Stage C 4/4): +4 presets LucidDirect; fórmula
+  // relativa a todos os arrays Stage C (unicidade e golden49 preservados).
+  assert.equal(
+    BASE_CATALOG.length,
+    49 + LUCID_PRO_PRESETS.length + LUCID_FLEX_PRESETS.length + LUCID_DAILY_PRESETS.length + LUCID_DIRECT_PRESETS.length,
+  );
   const ids = BASE_CATALOG.map((p) => p.id);
   assert.equal(new Set(ids).size, ids.length, 'ids duplicados no catálogo base');
   // Presets legados Lucid permanecem intactos (não alterados pela Stage C).

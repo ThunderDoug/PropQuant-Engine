@@ -109,3 +109,30 @@ Identidade única · 4 tamanhos + 11 não oferecidos · materialização 4/4 sem
 
 ### Pergunta bloqueante (checkpoint3 — arbitragem da consistência eval)
 **(a)** manter `conflict`/0 presets até fonte oficial corrigir; **(b)** autorizar registrar a **config50%** (duas regras dedicadas + cushion oficial; add-on fee não itemizado na store); **(c)** autorizar **config40%** (fonte mais nova; perde piso oficial de2 dias). Qualquer (b)/(c) seria decisão explícita documentada — nunca precedência silenciosa.
+
+
+## Checkpoint 4/4 — LucidDirect (commit desta unidade) · 2026-12-10 · PARCIALMENTE VERIFICADO
+
+**Escopo:** somente LucidDirect. Pro/Flex/Daily/golden49/v4 **inalterados** (Daily segue com conflito e **0 presets** — não resolvido aqui). Golden49 intacto; guards de contagem atualizados relativamente (motivo documentado nos testes).
+
+| Item | Resultado |
+|---|---|
+| Tamanhos | **4 oferecidos** (25/50/100/150K; store TDV/NT=Rithmic ✓) +11 não oferecidos; LucidXDirect = outra linha (fora) |
+| Evidência | **10 fontes oficiais próprias** (funded `12890148`, payouts `12890164`, consist `12890178`, DLL `12890185`, drawdown `12890192`, FAQ (escopo nomeia Direct), times `11404729` (seção nomeia Direct), activities `11404728` ("Allowed on … Direct"), refund policy, store). **Zero refs de Pro/Flex/Daily** |
+| Conta | `evaluationType:'Instant'` sem avaliação; `phase1Target=0` verified (audit: Instant ≤0; builder exige não-null) — metas de payout GP1/GP2+ em evidência/alerta (não são campo) |
+| Drawdown | EOD trailing **locked** + basis **balance** + trava$100; MLL **1.000/2.000/3.500/5.000** (próprios —100K/150K ≠ outros programas); trail = inicial+MLL+100 |
+| DLL | Fixed **None/1.200/2.100/3.000** (25K override `none` com evidência própria) + **LucidScale** 60%×maior lucro EOD **dinâmico** (limitação documentada no alerta) · soft · "no add-ons" |
+| Clock | **18:00 America/New_York `evidenced`** — FAQ+`11404729` nomeiam Direct (fontes próprias; Daily segue `technical_default`) |
+| Restrições | news **permitida** (`false`, "Allowed on … Direct") · weekend `true` · strategies [futures,EA,copy] · minDays **0** / max `null` · position 2/20–10/100 |
+| Payouts | split90 · buffer0 · min0/0 · min$500 · **cap tier1** 1.000/2.000/2.500/3.000 (tier2 documentado; **payouts6+ aberto**) · cycle0 · refund **false verified** · GP1 1.5k–9k em evidência |
+| Divergências (não conflict) | listing25K MLL $1.500 vs $1.000 oficial · listing "Trading Days8/10" vs critérios sem dias — precedência help center, documentadas |
+| Presets | **4 criados** (`luciddirect-25k…150k`) · 0 falhas · completude estrita OK · **`BASE_CATALOG` = 60** (49+3+4+0+4) |
+| Testes | lint **0** · **418/418** (+12 Direct: materialização, anti-contaminação cross-program, clock com refs próprias, DLL/LucidScale, payouts/tiers, proveniência, coverage, completude) |
+| Audits | **5/5 exit0** — `audit-data` **"Audited60 presets. NO ISSUES FOUND"** · build ✓ · JSON coverage válido |
+| Commit | `sha` (pendente) |
+
+### Perguntas em aberto (registro: `lucid-direct-stage-c-research.md` §7)
+1. Semântica dos tiers de max payout e payouts 6+ (não publicados).
+2. Origem publicada de "Trading Days:8/10" do listing.
+3. LucidScale dinâmico e metas de payout recorrentes: fora do modelo de preset (limitação documentada).
+4. Listing 25K MLL $1.500 (cópia divergente vs duas tabelas oficiais $1.000).

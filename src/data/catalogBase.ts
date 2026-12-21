@@ -13,6 +13,7 @@ import { DEFAULT_PROP_FIRMS_2026 } from './propFirms2026';
 import { LUCID_PRO_PRESETS } from './stageC/lucidTrading';
 import { LUCID_FLEX_PRESETS } from './stageC/lucidFlex';
 import { LUCID_DAILY_PRESETS } from './stageC/luciddaily';
+import { LUCID_DIRECT_PRESETS } from './stageC/lucidDirect';
 
 export const BASE_CATALOG: readonly PropFirmPreset[] = [
   ...DEFAULT_PROP_FIRMS_2026,
@@ -21,4 +22,7 @@ export const BASE_CATALOG: readonly PropFirmPreset[] = [
   // LucidDaily (3/4): presets bloqueados pelo conflito oficial de
   // consistência da avaliação — array vazio por design (gate estrito).
   ...LUCID_DAILY_PRESETS,
+  // LucidDirect (4/4): presets da conta Instant (sem avaliação) — gate
+  // estrito de completude decide a materialização.
+  ...LUCID_DIRECT_PRESETS,
 ];

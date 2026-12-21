@@ -17,6 +17,7 @@ import {
   LUCID_PRO_PRESETS,
 } from '../src/data/stageC/lucidTrading';
 import { LUCID_FLEX_PRESETS } from '../src/data/stageC/lucidFlex';
+import { LUCID_DIRECT_PRESETS } from '../src/data/stageC/lucidDirect';
 import { BASE_CATALOG } from '../src/data/catalogBase';
 import { ACCOUNT_SIZE_CONTRACT_RECORDS, PROP_FIRM_PROGRAMS, CONTRACTUAL_COVERAGE } from '../src/data/propFirmPrograms';
 import { resolveContractualRecord } from '../src/utils/contractualResolver';
@@ -65,14 +66,16 @@ test('CONFLITO oficial de consistência bloqueia os4 registros (0 presets por de
   assert.match(LUCID_DAILY_PROGRAM.history[0]!.changeSummary, /CONFLITO de consistência/);
 });
 
-test('catálogo intacto: BASE segue56 (Pro+Flex) e nenhum preset Daily existe', () => {
-  assert.equal(BASE_CATALOG.length, 56);
+test('catálogo intacto: BASE = 49+3+4+4 (Stage C Direto incluído) e nenhum preset Daily existe', () => {
+  // Motivo da atualização (Stage C 4/4): o registro do LucidDirect adiciona
+  // 4 presets ao catálogo ativo — unicidade e golden49 preservados.
+  assert.equal(BASE_CATALOG.length, 49 + LUCID_PRO_PRESETS.length + LUCID_FLEX_PRESETS.length + LUCID_DAILY_PRESETS.length + LUCID_DIRECT_PRESETS.length);
   const ids = new Set(BASE_CATALOG.map((p) => p.id));
   for (const id of DAILY_IDS) assert.equal(ids.has(id), false);
   assert.equal(LUCID_PRO_PRESETS.length, 3);
   assert.equal(LUCID_FLEX_PRESETS.length, 4);
   // Programas registrados: agora3.
-  assert.deepEqual(PROP_FIRM_PROGRAMS.map((p) => p.programId), ['lucidpro', 'lucidflex', 'luciddaily']);
+  assert.deepEqual(PROP_FIRM_PROGRAMS.map((p) => p.programId), ['lucidpro', 'lucidflex', 'luciddaily', 'luciddirect']);
   assert.ok(ACCOUNT_SIZE_CONTRACT_RECORDS.filter((r) => r.key.programId === 'luciddaily').length === 4);
   assert.ok(CONTRACTUAL_COVERAGE.filter((c) => c.programId === 'luciddaily').length === 5);
 });

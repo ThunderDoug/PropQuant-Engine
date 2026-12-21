@@ -387,6 +387,177 @@
       ],
       "sizesConflict": [],
       "notes": "CONFLITO BLOQUEANTE: consistência da avaliação50% (15996664/15998336) vs40% standard (16033858) → evaluation.consistencyPct=conflict nos4 registros →0 presets (gate estrito). Reset clock SEM fonte oficial (artigo11404729+FAQ excluem Daily) → clockStatus technical_default (17:00 America/New_York), nunca evidenced. Config registrada Intraday+DLL ON (600/1200/1800/2700 ambas fases, soft). News RESTRICTED true (11404728 \"Not allowed on Daily\"; hard breach funded ±1min USD High;30 dias sem On-Demand). Payouts diários: buffer MLL+100, min $500, sem teto por request, sem janela fixa, MaxDailyProfit6/8/10/12k→live, refund false (política11-nov-2026). Overnight/weekend Daily: missing (não publicado).11 evidências próprias (sem FAQ — escopo Pro/Flex/Direct)."
+    },
+    {
+      "programId": "luciddirect",
+      "programName": "LucidDirect",
+      "status": "partial",
+      "verificationStatus": "verified",
+      "coveredAccountSizes": [
+        25000,
+        50000,
+        100000,
+        150000
+      ],
+      "sizesNotOffered": [
+        5000,
+        10000,
+        15000,
+        20000,
+        75000,
+        125000,
+        200000,
+        250000,
+        300000,
+        400000,
+        500000
+      ],
+      "registeredConfig": "Conta Instant sem avaliação: EOD trailing locked (balance) + Fixed DLL por tamanho (25K None) + consistência 20% funded-only — única config (no add-ons)",
+      "sizes": [
+        {
+          "accountSize": 25000,
+          "coverage": "partial",
+          "preset": "lucid-trading-luciddirect-25k"
+        },
+        {
+          "accountSize": 50000,
+          "coverage": "partial",
+          "preset": "lucid-trading-luciddirect-50k"
+        },
+        {
+          "accountSize": 100000,
+          "coverage": "partial",
+          "preset": "lucid-trading-luciddirect-100k"
+        },
+        {
+          "accountSize": 150000,
+          "coverage": "partial",
+          "preset": "lucid-trading-luciddirect-150k"
+        }
+      ],
+      "facets": {
+        "pricing": "verified_329_515_700_836",
+        "targets": "phase1Target_0_verified_instant; payout_goals_GP1_GP2plus_in_evidence",
+        "drawdown": "verified_eod_trailing_locked_balance_lock100",
+        "dailyLossMethodology": "verified_balance_based_fixed_dll_25k_none_override",
+        "resetClock": {
+          "status": "evidenced",
+          "time": "18:00",
+          "timezone": "America/New_York"
+        },
+        "consistency": "eval_none_funded_20_verified",
+        "payouts": "verified_buffer0_min0_min500_split90_cycle0_refund_false_cap_tier1",
+        "maxPayoutUsd": "tier1_1000_2000_2500_3000 (tier2 documentado; payouts6+ abertos)",
+        "maxWithdrawalPct": "missing",
+        "refundOnFirstPayout": "verified_false",
+        "positionLimits": "verified_2_20_a_10_100",
+        "tradingRestrictions": "news_allowed_weekend_true_strategies_verified"
+      },
+      "divergences": [
+        {
+          "id": "luciddirect-store-25k-mll-1500",
+          "facet": "drawdownAmountUsd.25000",
+          "sources": [
+            {
+              "url": "https://lucidtrading.com/wp-json/wc/store/v1/products?search=direct&per_page=20",
+              "value": "listing 25K TDV/NT: Max Loss Limit $1.500"
+            },
+            {
+              "url": "https://support.lucidtrading.com/en/articles/12890192-luciddirect-drawdown",
+              "value": "MLL Amount $1.000 (tabela oficial)"
+            }
+          ],
+          "resolution": "documentada — listing 25K Rithmic e as DUAS tabelas oficiais (12890148+12890192) dizem $1.000; precedência help center sobre cópia de listagem; NÃO facet conflict; registrado em verificationNotes + relatório"
+        },
+        {
+          "id": "luciddirect-store-trading-days",
+          "facet": "minTradingDays",
+          "sources": [
+            {
+              "url": "https://lucidtrading.com/wp-json/wc/store/v1/products?search=direct&per_page=20",
+              "value": "listing: Trading Days 8 (25K) / 10 (50K)"
+            },
+            {
+              "url": "https://support.lucidtrading.com/en/articles/12890164-luciddirect-payout-objectives",
+              "value": "lista fechada de critérios sem requisito de dias"
+            }
+          ],
+          "resolution": "documentada — minTradingDays=0 verified pela lista fechada do help center; listing = cópia possivelmente legada; NÃO facet conflict; pergunta em aberto no relatório §7"
+        }
+      ],
+      "evidence": [
+        {
+          "id": "ev-luciddirect-funded-12890148",
+          "url": "https://support.lucidtrading.com/en/articles/12890148-luciddirect-funded-account",
+          "scope": "program",
+          "collectedAt": "2026-12-10"
+        },
+        {
+          "id": "ev-luciddirect-payouts-12890164",
+          "url": "https://support.lucidtrading.com/en/articles/12890164-luciddirect-payout-objectives",
+          "scope": "program",
+          "collectedAt": "2026-12-10"
+        },
+        {
+          "id": "ev-luciddirect-consist-12890178",
+          "url": "https://support.lucidtrading.com/en/articles/12890178-luciddirect-consistency-percentage",
+          "scope": "program",
+          "collectedAt": "2026-12-10"
+        },
+        {
+          "id": "ev-luciddirect-dll-12890185",
+          "url": "https://support.lucidtrading.com/en/articles/12890185-luciddirect-daily-loss-limit",
+          "scope": "program",
+          "collectedAt": "2026-12-10"
+        },
+        {
+          "id": "ev-luciddirect-drawdown-12890192",
+          "url": "https://support.lucidtrading.com/en/articles/12890192-luciddirect-drawdown",
+          "scope": "program",
+          "collectedAt": "2026-12-10"
+        },
+        {
+          "id": "ev-lucid-faq-direct-2026-12",
+          "url": "https://lucidtrading.com/general-faq/",
+          "scope": "program",
+          "collectedAt": "2026-12-10"
+        },
+        {
+          "id": "ev-lucid-times-direct-11404729",
+          "url": "https://support.lucidtrading.com/en/articles/11404729-allowed-trading-times",
+          "scope": "program",
+          "collectedAt": "2026-12-10"
+        },
+        {
+          "id": "ev-lucid-activities-direct-11404728",
+          "url": "https://support.lucidtrading.com/en/articles/11404728-other-trading-activities",
+          "scope": "program",
+          "collectedAt": "2026-12-10"
+        },
+        {
+          "id": "ev-lucid-refunds-direct-2026-11",
+          "url": "https://lucidtrading.com/disclaimer-of-liability-refunds-and-chargeback-policy/",
+          "scope": "program",
+          "collectedAt": "2026-12-10"
+        },
+        {
+          "id": "ev-luciddirect-store-2026-12",
+          "url": "https://lucidtrading.com/wp-json/wc/store/v1/products?search=direct&per_page=20",
+          "scope": "program",
+          "collectedAt": "2026-12-10"
+        }
+      ],
+      "outOfScopeProductLines": [
+        "LucidXDirect (25k/50k/150k)",
+        "LucidDirect Live (Legacy) 13425070"
+      ],
+      "openQuestions": [
+        "Semântica dos tiers de max payout ('Payouts 1-3' vs '4-5') e payouts 6+ não publicados — preset registra tier1",
+        "Listing 'Trading Days: 8/10' vs critérios de payout sem requisito de dias — origem publicada?",
+        "LucidScale DLL dinâmico (60% × maior lucro EOD) não modelado em preset — limitação documentada",
+        "Metas de payout GP1/GP2+ sem campo no preset (engine não modela goal recorrente)",
+        "Listing 25K TDV/NT MLL $1.500 vs $1.000 oficial (canal de preço vs regra)"
+      ]
     }
   ],
   "catalog": {
@@ -404,12 +575,13 @@
     "precedence": "phase(size) > size > phase(program) > program > firm(verified only)"
   },
   "currentCatalogVersion": "2026-nov-contractual-v4",
-  "baseCatalogSize": 56,
+  "baseCatalogSize": 60,
   "byStatus": {
     "verified": [],
     "partial": [
       "lucidpro",
-      "lucidflex"
+      "lucidflex",
+      "luciddirect"
     ],
     "conflict": [
       "luciddaily"

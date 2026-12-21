@@ -12,6 +12,8 @@ import {
   LUCID_FLEX_PROGRAM,
 } from '../src/data/stageC/lucidFlex.ts';
 import { LUCID_PRO_PRESETS, LUCID_TRADING_FIRM } from '../src/data/stageC/lucidTrading.ts';
+import { LUCID_DAILY_PRESETS } from '../src/data/stageC/luciddaily.ts';
+import { LUCID_DIRECT_PRESETS } from '../src/data/stageC/lucidDirect.ts';
 import { resolveContractualRecord } from '../src/utils/contractualResolver.ts';
 import { validateFirmContract } from '../src/utils/contractual.ts';
 
@@ -212,9 +214,11 @@ test('evidências: só domínio oficial, hash, cobertura de tamanhos, sem tercei
   assert.ok(store?.verificationNotes?.includes('Consistency Rule: None'));
 });
 
-test('catálogo: 49 Stage 0 + 3 Pro + 4 Flex = 56 únicos; legados intactos', () => {
+test('catálogo: 49 Stage 0 + 3 Pro + 4 Flex + 0 Daily + 4 Direct = 60 únicos; legados intactos', () => {
   assert.equal(DEFAULT_PROP_FIRMS_2026.length, 49);
-  assert.equal(BASE_CATALOG.length, 56);
+  // Motivo da atualização (Stage C 4/4): presets do LucidDirect somados —
+  // golden49 e unicidade preservados (fórmula relativa aos arrays).
+  assert.equal(BASE_CATALOG.length, 49 + 3 + LUCID_FLEX_PRESETS.length + LUCID_DAILY_PRESETS.length + LUCID_DIRECT_PRESETS.length);
   const ids = BASE_CATALOG.map((p) => p.id);
   assert.equal(new Set(ids).size, ids.length, 'ids duplicados');
   for (const legacyId of ['lucid-50k-flex', 'lucid-lucidflex-50k', 'lucid-lucidflex-25k']) {
