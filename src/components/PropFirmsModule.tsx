@@ -39,6 +39,7 @@ import { UNCERTAINTY_REGISTER } from '../utils/contractualTransparencyData';
 const UNCERTAINTY_ENTRY_COUNT = UNCERTAINTY_REGISTER.entries.length;
 import {
   ContractualTransparencySummary,
+  EconomicCompatibilityBadge,
   EvidenceExplorer,
   LucidProgramStatusCards,
   ScenarioClassificationPanel,
@@ -554,6 +555,9 @@ export function PropFirmsModule({
                           >
                             {badge.label}
                           </span>
+                          {/* Stage H · G8 — compatibilidade econômica do preset
+                              (fonte única: assessEconomicCompatibility). */}
+                          <EconomicCompatibilityBadge preset={firm} />
                         </div>
                         <div className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
                           {firm.model} · {firm.category} · {firm.evaluationType}

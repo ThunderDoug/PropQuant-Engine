@@ -4,6 +4,7 @@
  * `src/utils/contractualTransparencyData` — estes componentes só apresentam.
  */
 export { ContractualStatusBadge, ContractualFieldDetail, ContractualUncertaintyNotice } from './ContractualStatus';
+export { EconomicCompatibilityBadge, EconomicCompatibilityDetail } from './EconomicCompatibility';
 export {
   EvidenceExplorer,
   UncertaintyRegisterPanel,
