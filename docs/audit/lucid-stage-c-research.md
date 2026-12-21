@@ -155,3 +155,79 @@ O `short_description` dos SKUs da loja traz **"Consistency Rule: None"**, contra
 ### 8.8 Próximo passo
 
 **LucidDaily (commit 3/4)** — artigos próprios já localizados (`15996664` eval, `15997244` funded, `15998425` drawdown, `15998336` consistency, `15997266` payouts, `16033858` customization, `16085900` DLL); **tamanho próprio, config própria (drawdown intraday/EOD configurável), sem herança**.
+
+
+## 9. LucidDaily — programa 3/4
+
+**Escopo:** somente LucidDaily. Pro/Flex/golden49/v4 **não modificados** (guard: BASE segue56;0 presets novos). **Resultado: registros entregues, presets bloqueados por conflito oficial de consistência — "parcialmente verificado", não "auditado".**
+
+### 9.1 Tamanhos descobertos (16 SKUs, dois canais)
+
+Universo testado: $5k–$500k + tamanhos intermediários. **Oferecidos:25K, 50K, 100K, 150K** (avaliação + store + funded + drawdown + DLL). Não oferecidos (11):5k/10k/15k/20k/75k/125k/200k/250k/300k/400k/500k. Store: SKUs rotulados **por config de drawdown** (Intraday/EOD) e por provedor (TDV/NT, Rithmic) — preços idênticos entre provedores (cross-check25K/100K/150K ✓); **50K ausente do search=p1** (encontrado na página2).
+
+### 9.2 Config de termos registrada (preços + regras completas publicadas)
+
+**Intraday nas duas fases + DLL ON** ("Cheapest version of LucidDaily", opção1 do artigo de customização `16033858`; DLL ON = "termos publicados completos" — fixa nas duas fases). Alternativas documentadas: EOD (add-on mais caro; funded EOD configurável), DLL OFF, consistências30/40/50.
+
+### 9.3 Matriz A–F (config Intraday + DLL ON)
+
+| Faceta | 25K | 50K | 100K | 150K | Status | Evidência |
+|---|---|---|---|---|---|---|
+| A · Fee eval (Intraday) | $74.86 | $99.71 | $162.74 | $235.87 | verified | Store API (`ev-luciddaily-store-2026-12`) |
+| A · Reset (Intraday) | $52.00 | $69.00 | $113.00 | $165.00 | verified | Store API |
+| A · Fee EOD (alternativa) | $90.29 | $129.14 | $208.86 | $297.44 | verified (documentada) | Store API + customização (preço mais alto) |
+| B · Meta fase1 / fase2 | $1.250 / 0 | $3.000 / 0 | $6.000 / 0 | $9.000 / 0 | verified | Avaliação `15996664` |
+| C · MLL eval+fund | $1.000 | $2.000 | $3.000 | $4.500 | verified | Avaliação + drawdown + funded |
+| C · Drawdown (base) | Intraday locked, basis equity, trava +$100, trail = inicial+MLL+100 | idem | idem | idem | verified | Drawdown `15998425` + customização (`unrealized included` → equity) |
+| C · Trail/MLL travada | $26.100/$25.100 | $52.100/$50.100 | $103.100/$100.100 | $154.600/$150.100 | verified | Tabela drawdown |
+| D · DLL (ON, ambas fases) | $600 | $1.200 | $1.800 | $2.700 | verified | DLL `16085900` (soft, não traila, restritiva se MLL acima) |
+| E · Notícias | **Proibido em Daily** (não-USD ou ≠High: fora do texto da regra) | idem | idem | idem | verified **true** | Atividades `11404728` + funded (hard breach USD High ±1min;30 dias sem On-Demand) |
+| E · Overnight/weekend | — | — | — | — | **missing** (FAQ+artigo de horários excluem Daily) | sem fonte Daily |
+| E · Estratégias | Futuros + EA + copy | idem | idem | idem | verified | Atividades `11404728` |
+| E · Consistência **eval** | **CONFLITO:50% vs40%** | idem | idem | idem | **conflict** | `15996664`+`15998336` (50%) vs `16033858` (40% standard) |
+| F · Min days / max | **2** / take-as-long | idem | idem | idem | verified / verified | Avaliação ("pass in two days" com cushion50%) |
+| F · Buffer | $1.100 | $2.100 | $3.100 | $4.600 | verified | Payouts (MLL+$100; Buffer Balance26.1k…154.6k = Inicial Trail) |
+| F · Min profit days / min dia |0 / $0 | idem | idem | idem | verified | Payouts (lista fechada: buffer + net positivo ≥$1) |
+| F · Min request / teto por request | $500 / **null** | idem | idem | idem | verified | Payouts ("não segue estrito teto por request") |
+| F · MaxDailyProfit → live | $6.000 | $8.000 | $10.000 | $12.000 | verified (alerta) | Payouts (automático ao live; não é teto de request) |
+| F · Split / ciclo / refund |90 /0 (sem janela fixa) / **false** | idem | idem | idem | verified | Payouts + **política de reembolso** `disclaimer…refunds-and-chargeback-policy` (at.11-nov-2026: não reembolsável após negociação) |
+| F · Max daily loss (reset) | **0** (ausência confirmada) | idem | idem | idem | verified | Payouts (lista fechada) |
+| · Position limits | mini2 / micro20 |4/40 |6/60 |10/100 | verified | Avaliação + funded |
+| · Reset clock | **17:00 America/New_York — `technical_default`** | idem | idem | idem | **sem fonte oficial** | Artigo de horários `11404729` = "LucidPro, LucidFlex and LucidDirect" (evidência negativa) + FAQ escopada |
+| · Consistency funded | **none** (null verified) | idem | idem | idem | verified | Funded + consistência ("applies only during evaluation") |
+
+### 9.4 CONFLITO BLOQUEANTE (nunca resolvido por cronologia)
+
+| Fonte | Afirmação |
+|---|---|
+| Avaliação `15996664` | coluna **"Consistency %" =50%** (todas as linhas) + "evaluation50% consistency has cushion … pass in two days" |
+| Consistência `15998336` | "you must have Consistency Percentage of **50% or less**" + tabela de cushion |
+| Customização `16033858` | "Consistency:30%,40% or50%" + "**40% (standard)**: … Mid tier price" +50% é "add-on … small fee" |
+
+**Decisão:** `evaluation.consistencyPct = conflict` (value null,3 refs) em todos os4 registros → materialização estrita falha ("methodology best_day_over_net_profit exige pct") → **0 presets LucidDaily**. As2 regras dedicadas (50%) e a lista de opções (40% standard) são incompatíveis sobre o requisito padrão; cronologia não arbitra. **Arbitragens possíveis (checkpoint3):** (a) manter `conflict` até correção oficial; (b) autorizar registro explícito da **config50%** (duas regras dedicadas + cushion oficial; add-on com fee não itemizado na store); (c) autorizar **config40%** (fonte mais nova; perde piso oficial de2 dias). Qualquer (b)/(c) seria decisão documentada do usuário, não precedência silenciosa.
+
+### 9.5 Reset clock — sem fonte oficial (nunca17:00 como evidência)
+
+- General FAQ: escopada a **LucidPro, LucidFlex, LucidDirect** (título + Q01 de horários + Q02 overnight).
+- Artigo `11404729` (Allowed Trading Times): seções apenas para **Pro/Flex/Direct** e **LucidLive** — **nenhuma seção Daily**.
+- Registro: `clockStatus: 'technical_default'` com o fallback do motor (`17:00 America/New_York`) rotulado **explicitamente como NÃO contratual** — nunca `evidenced`/`verified`. Evidência negativa própria (`ev-lucid-times-11404729-daily-excluded`) + nota no `rulesSummary` e `operationalAlert` de cada registro.
+- Proibido: copiar18:00 (Pro/Flex) ou promover17:00; nenhum dos dois é evidência do Daily.
+
+### 9.6 Notícias — restrição program-level (dif de Pro/Flex)
+
+`11404728`: "**Not allowed on Daily** — Trading red folder news on the LucidDaily is a hard breach; … not eligible for On-Demand payouts for **30 calendar days** — Allowed on Flex, Pro and Direct." → `newsTradingRestricted = true` **ambas as fases** (funded com detalhe de breach em `15997244`: Impact=High AND USD, flat ±1min). Pro/Flex continuam `false` (fontes próprias) — sem contaminação.
+
+### 9.7 Payouts Daily (fechados por lista)
+
+Split90/10 · buffer = MLL+$100 · **2º requisito: net profit positivo desde o último payout (sem contagem de dias)** · min request $500 · **sem teto por request** ("não segue estrito") · **sem janela fixa** (cycle0, payout a qualquer dia, desembolso ≤2 dias úteis) · Max Daily Profit $6k/$8k/$10k/$12k → **live automático** (não é teto; anotado no alerta) · **refund false verified** (política firm-wide, registrada no escopo Daily nesta etapa para não alterar a saída Pro/Flex) · Múltiplos requests por sessão só com DLL ON; violação de news/hedging barra On-Demand.
+
+### 9.8 Outros achados
+
+- Store Daily =16 SKUs (25K/50K/100K/150K × eval/reset × Intraday/EOD × provedor) — **nenhum preço de consistency/DLL add-on itemizado**.
+- Atividades permitidas (`11404728`): scalping genuíno, DCA, flipping, EA/copy — permitidos (geral); **microscalping/HFT proibidos** (FAQ, escopo Pro/Flex/Direct — anotado, não é facet de preset Daily).
+- Inatividade30 dias / resets só de eval / limites10 eval+5 funded — regras firm-wide (FAQ escopada; sem faceta).
+- **Não coletado/aberto:** FAQ refund policy Daily (política firm-wide cobre), horário de sessão Daily (não publicado), preços de add-ons de consistency/DLL, config EOD como preset (add-on, opcional).
+
+### 9.9 Resultado da materialização
+
+`LUCID_DAILY_PRESETS = []` · `LUCID_DAILY_MATERIALIZE_FAILURES =4` (uma issue cada: `Consistência na Avaliação: methodology best_day_over_net_profit exige pct`) · `BASE_CATALOG = 56` (inalterado:49+3+4) · registries =3 programas · coverage =1 conflito de programa +4 de tamanhos.

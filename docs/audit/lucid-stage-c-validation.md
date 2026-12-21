@@ -88,3 +88,24 @@ Identidade única · 4 tamanhos + 11 não oferecidos · materialização 4/4 sem
 | Conflitos/divergências | 1 divergência de listagem documentada (não facet conflict) |
 | Presets | 4 criados · 0 falhas |
 | Testes/audits | 392/392 · lint 0 · build 0 · 5 audits 0 |
+
+
+## Checkpoint 3/4 — LucidDaily (commit desta unidade) · 2026-12-10 · ⚠️ CONFLITO BLOQUEANTE
+
+**Escopo:** somente LucidDaily. Pro/Flex/golden49/v4 **inalterados** (BASE segue56 =49+3+4;0 presets novos;14 testes novos; suíte **406/406**).
+
+| Item | Resultado |
+|---|---|
+| Tamanhos | **4 oferecidos** (25/50/100/150K) +11 não oferecidos; store cross-check TDV/NT vs Rithmic ✓ (50K na página2) |
+| Evidência | **11 fontes oficiais próprias** (eval `15996664`, funded `15997244`, drawdown `15998425`, DLL `16085900`, consistência `15998336`, customização `16033858`, payouts `15997266`, atividades `11404728`, horários `11404729` = evidência NEGATIVA de escopo, política de reembolso `disclaimer…refunds-and-chargeback-policy` at.11-nov-2026, Store API). **Sem FAQ** (escopada a Pro/Flex/Direct) |
+| Shared (config Intraday+DLL ON) | `trailing_intraday_locked`+**equity**+lock$100; `balance_based`/soft; **newsRestricted true** ambas fases (`Not allowed on Daily`); consist eval `best_day` × funded `none`; weekend **missing** |
+| Size-specific | fees/resets Intraday (74.86/52→235.87/165), targets/MLL, DLL600/1.2/1.8/2.7, buffer MLL+100, minDays2 ("pass in two days"), position2/20–10/100, MaxDailyProfit6–12k→live, refund **false verified** |
+| **Conflict** | **consistência eval:50% (`15996664`+`15998336`) vs40% standard (`16033858`)** → `evaluation.consistencyPct = conflict` nos4 registros → materialização falha → **0 presets** (cronologia não arbitra) |
+| Reset clock | **SEM FONTE OFICIAL** (FAQ+`11404729` excluem Daily) → `clockStatus: 'technical_default'` (17:00 America/New_York rotulado NÃO contratual) — nunca `evidenced` |
+| Unknown | overnight/weekend Daily missing; `maxWithdrawalPct` missing; `maxPayoutUsd` **null verified** (sem teto por request) |
+| Presets | `LUCID_DAILY_PRESETS = []` ·4 falhas estritas (consistência eval exige pct) · `BASE_CATALOG` **56** intacta · Pro/Flex **0 mudanças** |
+| Validação | lint0 · **406/406** · build ✓ ·5 audits0 (`Audited56 presets. NO ISSUES FOUND`) · JSON coverage válido |
+| Commit | `sha` (pendente) |
+
+### Pergunta bloqueante (checkpoint3 — arbitragem da consistência eval)
+**(a)** manter `conflict`/0 presets até fonte oficial corrigir; **(b)** autorizar registrar a **config50%** (duas regras dedicadas + cushion oficial; add-on fee não itemizado na store); **(c)** autorizar **config40%** (fonte mais nova; perde piso oficial de2 dias). Qualquer (b)/(c) seria decisão explícita documentada — nunca precedência silenciosa.

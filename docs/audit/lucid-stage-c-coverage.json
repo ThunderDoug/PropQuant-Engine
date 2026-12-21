@@ -352,6 +352,41 @@
         "refundOnFirstPayout não localizado",
         "divergência de listagem Consistency None vs 40%"
       ]
+    },
+    {
+      "programId": "luciddaily",
+      "name": "LucidDaily",
+      "contractVersion": "2026.11",
+      "effectiveDate": "2026-11-01",
+      "status": "conflict",
+      "checkedAt": "2026-12-10",
+      "sizesOffered": [
+        25000,
+        50000,
+        100000,
+        150000
+      ],
+      "sizesNotOffered": [
+        5000,
+        10000,
+        15000,
+        20000,
+        75000,
+        125000,
+        200000,
+        250000,
+        300000,
+        400000,
+        500000
+      ],
+      "sizesVerified": [
+        25000,
+        50000,
+        100000,
+        150000
+      ],
+      "sizesConflict": [],
+      "notes": "CONFLITO BLOQUEANTE: consistência da avaliação50% (15996664/15998336) vs40% standard (16033858) → evaluation.consistencyPct=conflict nos4 registros →0 presets (gate estrito). Reset clock SEM fonte oficial (artigo11404729+FAQ excluem Daily) → clockStatus technical_default (17:00 America/New_York), nunca evidenced. Config registrada Intraday+DLL ON (600/1200/1800/2700 ambas fases, soft). News RESTRICTED true (11404728 \"Not allowed on Daily\"; hard breach funded ±1min USD High;30 dias sem On-Demand). Payouts diários: buffer MLL+100, min $500, sem teto por request, sem janela fixa, MaxDailyProfit6/8/10/12k→live, refund false (política11-nov-2026). Overnight/weekend Daily: missing (não publicado).11 evidências próprias (sem FAQ — escopo Pro/Flex/Direct)."
     }
   ],
   "catalog": {
@@ -367,5 +402,19 @@
       "ResolvedContractualRecord.phases"
     ],
     "precedence": "phase(size) > size > phase(program) > program > firm(verified only)"
+  },
+  "currentCatalogVersion": "2026-nov-contractual-v4",
+  "baseCatalogSize": 56,
+  "byStatus": {
+    "verified": [],
+    "partial": [
+      "lucidpro",
+      "lucidflex"
+    ],
+    "conflict": [
+      "luciddaily"
+    ],
+    "unknown": [],
+    "not_investigated": []
   }
 }
