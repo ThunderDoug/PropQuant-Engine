@@ -61,6 +61,13 @@ import {
   extractModelingNotes,
   formatPct,
 } from './portfolioQuant/displayModel';
+// Stage F · transparência contratual no portfólio (F3/F5)
+import {
+  ContractualTransparencySummary,
+  ContractualUncertaintyNotice,
+  LucidProgramStatusCards,
+} from './contractual';
+import { buildEconomicUncertaintyNotices } from '../utils/contractualTransparencyData';
 import {
   runUnifiedPortfolioSimulation,
   type UnifiedPortfolioAccount,
@@ -143,6 +150,9 @@ const PAYOUT_STATUS_LABELS: Record<JointPayoutStatus, string> = {
   blocked: 'Bloqueado',
   rejected: 'Rejeitado',
 };
+
+// Stage F · avisos econômicos derivados do registro (puros, imutáveis).
+const ECONOMIC_UNCERTAINTY_NOTICES = buildEconomicUncertaintyNotices();
 
 function inferOutcomeType(grossPnlUsd: number): JointOutcomeType {
   if (grossPnlUsd > 0) return 'win';
@@ -1287,6 +1297,14 @@ export function PortfolioQuantModule({
         </div>
       </section>
 
+      {/* Stage F · Transparência contratual no portfólio (F3) — contagens
+          distintas de presets/programas/cenários + status por programa.
+          LucidDaily permanece visível com conflito não resolvido. */}
+      <section className="space-y-6" data-testid="portfolio-transparency">
+        <ContractualTransparencySummary />
+        <LucidProgramStatusCards />
+      </section>
+
       {/* Shared Portfolio Builder + Joint Scenario Matrix (Phase 1) */}
       <section className="grid grid-cols-1 gap-6 xl:grid-cols-12">
         {/* Accounts Configuration */}
@@ -1893,6 +1911,11 @@ export function PortfolioQuantModule({
             </div>
           ) : phase11Result.data ? (
             <>
+              {/* Stage F · limitações contratuais das estimativas (F5) —
+                  identifica regra afetada, output, conhecido vs premissa;
+                  não quantificável exibe a string oficial, nunca zero/infinito. */}
+              <ContractualUncertaintyNotice notices={ECONOMIC_UNCERTAINTY_NOTICES} />
+
               {/* 4 KPI Summary Strip */}
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
                 <div className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-[#0F1624]">

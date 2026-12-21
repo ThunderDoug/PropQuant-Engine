@@ -1,0 +1,87 @@
+/**
+ * Stage F · Classificação de dados em exports (F6).
+ *
+ * Regras:
+ *  - Simulações de usuário são exportadas com classificação EXPLÍCITA
+ *    (`simulacao_usuario_nao_contratual`) — nunca parecem presets contratuais.
+ *  - O export de transparência carrega registro completo (status, evidências,
+ *    decisões) e a classificação de cada cenário (hipotético vs documentado).
+ *  - Nenhum valor hipotético é gravado em campo de regra contratual verificada.
+ *  - O export NUNCA altera o catálogo nem a versão vigente.
+ */
+import type { SavedSimulation } from '../types/quant';
+import { CURRENT_CATALOG_VERSION } from './catalogStorage';
+import {
+  SIMULATION_DATA_CLASSIFICATION_LABELS,
+  UNCERTAINTY_REGISTER,
+  buildTransparencySummary,
+  type ScenarioClassification,
+  type UncertaintyRegister,
+} from './contractualTransparencyData';
+
+export const SIMULATION_DATA_CLASSIFICATION = 'simulacao_usuario_nao_contratual';
+
+export interface ClassifiedSimulation extends SavedSimulation {
+  /** Classificação canônica — uma simulação de usuário nunca é preset contratual. */
+  dataClassification: typeof SIMULATION_DATA_CLASSIFICATION;
+}
+
+/** Anota cada simulação com sua classificação (aditivo — campos originais intactos). */
+export function classifySimulations(simulations: SavedSimulation[]): ClassifiedSimulation[] {
+  return simulations.map((sim) => ({
+    ...sim,
+    dataClassification: SIMULATION_DATA_CLASSIFICATION,
+  }));
+}
+
+export interface ExportedScenarioClassification {
+  id: string;
+  classification: ScenarioClassification;
+  contractual: boolean;
+  assumption: string;
+  prohibited: string;
+}
+
+export interface TransparencyExportPayload {
+  format: 'propquant-contractual-transparency';
+  version: 1;
+  generatedAt: string;
+  /** Versão vigente do catálogo — nunca alterada neste export. */
+  catalogVersion: string;
+  catalog: ReturnType<typeof buildTransparencySummary>;
+  /** Registro completo da Stage E — status, fontes e decisões preservados. */
+  register: UncertaintyRegister;
+  /** Classificação explícita de cada cenário de sensibilidade. */
+  scenarios: ExportedScenarioClassification[];
+  disclaimer: string;
+}
+
+/**
+ * Export de transparência contratual — fonte única = artefatos de auditoria
+ * (register JSON). Preserva: status de verificação, refs de evidência,
+ * classificação de cenários, campos não resolvidos, indicadores de padrão
+ * técnico e requisitos de autorização do usuário (todos presentes no registro).
+ */
+export function buildTransparencyExportPayload(
+  generatedAt = new Date().toISOString(),
+): TransparencyExportPayload {
+  return {
+    format: 'propquant-contractual-transparency',
+    version: 1,
+    generatedAt,
+    catalogVersion: CURRENT_CATALOG_VERSION,
+    catalog: buildTransparencySummary(),
+    register: UNCERTAINTY_REGISTER,
+    scenarios: UNCERTAINTY_REGISTER.sensitivityScenarios.map((s) => ({
+      id: s.id,
+      classification: s.contractual ? 'documented_arithmetic' : 'hypothetical_non_contractual',
+      contractual: s.contractual,
+      assumption: s.assumption,
+      prohibited: s.prohibited,
+    })),
+    disclaimer:
+      'Cenários hipotéticos NÃO são presets contratuais e nunca substituem regras verificadas. ' +
+      SIMULATION_DATA_CLASSIFICATION_LABELS +
+      ' Dados contratuais e hipóteses permanecem classificados — nenhum valor hipotético é exportado em campo de regra verificada.',
+  };
+}

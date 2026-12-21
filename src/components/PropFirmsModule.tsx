@@ -31,6 +31,19 @@ import {
 import { exportSimulationsToCsv, formatFactor, formatLot, formatUsd } from '../utils/quantEngine';
 import { deriveEvidenceBadge } from '../utils/quant/savedScenarioEvidence';
 import { safeAppendHistoryRecord } from '../utils/history';
+// Stage F · transparência contratual (camada de apresentação + painéis + exports)
+import { presentPresetContractStatus, presentationBadge, type PresentationStatus } from '../utils/contractualPresentation';
+import { buildTransparencyExportPayload, classifySimulations } from '../utils/contractualExports';
+import { UNCERTAINTY_REGISTER } from '../utils/contractualTransparencyData';
+
+const UNCERTAINTY_ENTRY_COUNT = UNCERTAINTY_REGISTER.entries.length;
+import {
+  ContractualTransparencySummary,
+  EvidenceExplorer,
+  LucidProgramStatusCards,
+  ScenarioClassificationPanel,
+  UncertaintyRegisterPanel,
+} from './contractual';
 
 interface PropFirmsModuleProps {
   firms: PropFirmPreset[];
@@ -258,47 +271,9 @@ function formToPreset(form: FirmFormState): PropFirmPreset {
 }
 
 function getVerificationBadge(status: VerificationStatus, isComplete: boolean) {
-  if (!isComplete || status === 'missing') {
-    return {
-      label: 'Dados Ausentes',
-      className: 'bg-red-500/10 text-red-700 dark:text-red-300 border-red-500/30',
-    };
-  }
-  switch (status) {
-    case 'verified':
-      return {
-        label: 'Verificado',
-        className: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30',
-      };
-    case 'user_assumed':
-      return {
-        label: 'Premissa Usuário',
-        className: 'bg-sky-500/10 text-sky-700 dark:text-sky-300 border-sky-500/30',
-      };
-    case 'historical':
-      return {
-        label: 'Histórico',
-        className: 'bg-slate-500/10 text-slate-700 dark:text-slate-300 border-slate-500/30',
-      };
-    case 'calibrated':
-      // R3 · calibrado ≠ verificado: selo azul (derivado de dados), nunca verde.
-      return {
-        label: 'Calibrado',
-        className: 'bg-blue-500/10 text-blue-700 dark:text-blue-300 border-blue-500/30',
-      };
-    case 'conflict':
-      // Stage B · conflito entre fontes: selo vermelho — nunca resolvido
-      // silenciosamente, nunca exibido como verificado.
-      return {
-        label: 'Conflito',
-        className: 'bg-red-500/10 text-red-700 dark:text-red-300 border-red-500/30',
-      };
-    default:
-      return {
-        label: 'Pendente',
-        className: 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/30',
-      };
-  }
+  // Stage F · a lógica de status vive na camada de apresentação (fonte única);
+  // este badge apenas delega. Status desconhecido nunca vira "Verificado".
+  return presentationBadge(presentPresetContractStatus(status, isComplete));
 }
 
 export function PropFirmsModule({
@@ -317,20 +292,25 @@ export function PropFirmsModule({
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<'Todas' | PropFirmCategory>('Todas');
   const [companyFilter, setCompanyFilter] = useState<string>('Todas');
+  const [statusFilter, setStatusFilter] = useState<'Todos' | PresentationStatus>('Todos');
   const [editingFirm, setEditingFirm] = useState<FirmFormState | null>(null);
 
   const uniqueCompanies = Array.from(new Set(firms.map((f) => f.name)));
+  const presetStatusOf = (firm: PropFirmPreset): PresentationStatus =>
+    presentPresetContractStatus(firm.verificationStatus, validateFirmContract(firm).isCompleteForSimulation);
+  const availableStatuses = Array.from(new Set(firms.map(presetStatusOf)));
 
   const filteredFirms = firms.filter((firm) => {
     const matchesCategory = categoryFilter === 'Todas' || firm.category === categoryFilter;
     const matchesCompany = companyFilter === 'Todas' || firm.name === companyFilter;
+    const matchesStatus = statusFilter === 'Todos' || presetStatusOf(firm) === statusFilter;
     const q = searchQuery.trim().toLowerCase();
     const matchesSearch =
       !q ||
       firm.name.toLowerCase().includes(q) ||
       firm.model.toLowerCase().includes(q) ||
       firm.drawdownType.toLowerCase().includes(q);
-    return matchesCategory && matchesCompany && matchesSearch;
+    return matchesCategory && matchesCompany && matchesStatus && matchesSearch;
   });
 
   const handleOpenCreate = () => {
@@ -342,6 +322,22 @@ export function PropFirmsModule({
     if (!editingFirm || !editingFirm.name.trim()) return;
     onSaveFirm(formToPreset(editingFirm));
     setEditingFirm(null);
+  };
+
+  const handleDownloadTransparency = () => {
+    const payload = buildTransparencyExportPayload();
+    safeAppendHistoryRecord({
+      type: 'export_event',
+      status: 'completed',
+      snapshot: { kind: 'contractual_transparency_json', recordCount: payload.register.entries.length },
+    });
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `propquant-transparencia-${new Date().toISOString().slice(0, 10)}.json`;
+    link.click();
+    URL.revokeObjectURL(url);
   };
 
   const handleDownloadCsv = () => {
@@ -369,7 +365,8 @@ export function PropFirmsModule({
       status: 'completed',
       snapshot: { kind: 'simulations_json', recordCount: simulations.length },
     });
-    const blob = new Blob([JSON.stringify(simulations, null, 2)], {
+    // Stage F · classificação explícita — simulação de usuário nunca é preset contratual.
+    const blob = new Blob([JSON.stringify(classifySimulations(simulations), null, 2)], {
       type: 'application/json',
     });
     const url = URL.createObjectURL(blob);
@@ -459,6 +456,21 @@ export function PropFirmsModule({
             {uniqueCompanies.map((name) => (
               <option key={name} value={name}>
                 {name}
+              </option>
+            ))}
+          </select>
+
+          <select
+            aria-label="Filtrar por status contratual"
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value as 'Todos' | PresentationStatus)}
+            className="h-10 rounded-lg border border-slate-300 bg-white px-3 text-xs font-medium text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-[#111827] dark:text-slate-100"
+            data-testid="status-filter"
+          >
+            <option value="Todos">Status contratual: Todos ({firms.length})</option>
+            {availableStatuses.map((st) => (
+              <option key={st} value={st}>
+                {presentationBadge(st).label} ({firms.filter((f) => presetStatusOf(f) === st).length})
               </option>
             ))}
           </select>
@@ -651,6 +663,69 @@ export function PropFirmsModule({
             </table>
           </div>
         )}
+      </div>
+
+      {/* Stage F · Transparência contratual — evidência, registro, cenários, cards */}
+      <div className="space-y-6" data-testid="propfirms-transparency-section">
+        <div className="rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-[#111827]">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
+                Transparência Contratual — Evidência, Incerteza e Cenários
+              </h2>
+              <p className="mt-0.5 max-w-3xl text-xs text-slate-500 dark:text-slate-400">
+                Status, fontes e pendências vêm do registro de incerteza e da evidência oficial (fonte única em
+                docs/audit). LucidDaily permanece visível com conflito de consistência não resolvido (0 presets) —
+                nunca é removido silenciosamente. Cenários hipotéticos são marcados e não entram no catálogo.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handleDownloadTransparency}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-[#0F1624] dark:text-slate-200"
+              data-testid="export-transparency"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Exportar transparência (.json)
+            </button>
+          </div>
+          <ContractualTransparencySummary />
+        </div>
+
+        <LucidProgramStatusCards />
+
+        <div className="rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-[#111827]">
+          <h2 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
+            Explorador de Evidência Contratual
+          </h2>
+          <p className="mb-4 mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+            Cada fonte informa programa, escopo (compartilhada vs programa), campos citados no registro e link
+            oficial. Conflitos exibem TODAS as fontes em disputa — nenhuma é selecionada automaticamente.
+          </p>
+          <EvidenceExplorer />
+        </div>
+
+        <div className="rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-[#111827]">
+          <h2 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
+            Registro de Incerteza Contratual ({UNCERTAINTY_ENTRY_COUNT} entradas)
+          </h2>
+          <p className="mb-4 mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+            Cada campo abre com firma, programa, tamanho, status, valor (quando verificado), fontes, questão, presets
+            impactados e última verificação — sem precisar abrir os JSONs.
+          </p>
+          <UncertaintyRegisterPanel />
+        </div>
+
+        <div className="rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-[#111827]">
+          <h2 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
+            Classificação de Cenários — Hipotético vs Documentado
+          </h2>
+          <p className="mb-4 mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+            Cenários de sensibilidade da Stage E: hipotéticos nunca viram presets; o documentado é aritmética de
+            tabela, não garantia futura.
+          </p>
+          <ScenarioClassificationPanel />
+        </div>
       </div>
 
       {/* Saved Simulations History */}
