@@ -20,9 +20,11 @@ import { LUCID_DIRECT_PROGRAM, LUCID_DIRECT_SIZE_RECORDS } from '../src/data/sta
 import { LUCID_FLEX_PROGRAM, LUCID_FLEX_SIZE_RECORDS } from '../src/data/stageC/lucidFlex.ts';
 import { LUCID_PRO_SIZE_RECORDS, LUCID_TRADING_FIRM } from '../src/data/stageC/lucidTrading.ts';
 import type { AccountSizeContractRecord } from '../src/types/contractualCatalog.ts';
-import type { ArbitrageInputs, PropFirmPreset } from '../src/types/quant.ts';
+import type { ArbitrageInputs, PropFirmPreset, SavedSimulation } from '../src/types/quant.ts';
 import { CURRENT_CATALOG_VERSION, migrateFirmsCatalog } from '../src/utils/catalogStorage.ts';
 import { normalizePropFirmPreset, validateFirmContract } from '../src/utils/contractual.ts';
+import { runPathDependentPortfolioMonteCarlo } from '../src/utils/pathDependentPortfolioMonteCarloEngine.ts';
+import { classifySimulations } from '../src/utils/contractualExports.ts';
 import {
   runContractualLifecycleSimulation,
   type LifecycleAccountConfig,
@@ -34,6 +36,7 @@ import { computePhaseDrawdownFloor } from '../src/utils/quant/drawdown.ts';
 import {
   calculateArbitrage,
   evaluatePayoutEligibility,
+  exportSimulationsToCsv,
   runMonteCarloSimulation,
 } from '../src/utils/quantEngine.ts';
 
@@ -78,7 +81,7 @@ function day(
             grossPnlUsd: path.dailyPnlUsd,
             outcomeType: path.dailyPnlUsd >= 0 ? ('win' as const) : ('loss' as const),
             accountStatus: 'active' as const,
-            payoutStatus: path.realizedPayoutUsd ? ('approved' as const) : ('not_eligible' as const),
+            payoutStatus: path.realizedPayoutUsd ? ('approved' as const) : ('eligible' as const),
           },
           path: { sessionId: session, ...path },
         },
@@ -271,6 +274,109 @@ test('dia do saque: o valor sacado não conta como daily loss na mesma sessão',
   assert.equal(result.steps[0]!.realizedPayoutUsd, 1800);
   assert.equal(result.steps[1]!.dailyLossUsedUsd, 0); // +600 −100 no dia
   assert.equal(result.steps[2]!.dailyLossUsedUsd, 100);
+});
+
+test('lifecycle: aprovar a avaliação abre conta nova, sem levar o lucro junto', () => {
+  const run = (firm: PropFirmPreset, ...pnls: number[]) =>
+    runContractualLifecycleSimulation({
+      freshAccountPerPhase: true,
+      accounts: [{ accountId: 'A', firm, initialPhase: 'evaluation_phase_1' }],
+      scenarios: pnls.map((pnl, i) => day(`d${i + 1}`, { A: { dailyPnlUsd: pnl } })),
+    });
+
+  // 1 etapa: do dia da aprovação direto para a funded, sem Fase 2 fantasma.
+  for (const firm of [pro, flex, topstep]) {
+    const { steps, transitions } = run(firm, 1000, 1000, 1100, 100, 100);
+    assert.equal(steps[2]!.balanceUsd, 53_100, firm.id);
+    assert.deepEqual(
+      steps.slice(3).map((s) => [s.phase, s.balanceUsd, s.contractualPayoutOpportunityUsd]),
+      [
+        ['funded', 50_100, 0],
+        ['funded', 50_200, 0],
+      ],
+      firm.id,
+    );
+    assert.equal(transitions.at(-1)!.reason, 'single_phase_program', firm.id);
+  }
+
+  // 2 etapas: os $900 da Fase 1 não pagam a meta de $500 da Fase 2.
+  const std = preset('funding-pips-std-10k');
+  const twoStep = run(std, 300, 300, 300, 100, 100, 100, 200, 50);
+  assert.deepEqual(
+    twoStep.steps.slice(3).map((s) => s.phase),
+    ['evaluation_phase_2', 'evaluation_phase_2', 'evaluation_phase_2', 'funded', 'funded'],
+  );
+  assert.equal(twoStep.steps.at(-1)!.balanceUsd, 10_050);
+
+  // O Monte Carlo do portfólio repassa a opção ao lifecycle.
+  const terminalBalance = (freshAccountPerPhase: boolean) =>
+    runPathDependentPortfolioMonteCarlo({
+      accounts: [{ accountId: 'A', firm: std, initialPhase: 'evaluation_phase_1', hedgeRatio: 1 }],
+      scenarios: [
+        {
+          scenarioId: 'win',
+          probability: 1,
+          marketEvent: 'win',
+          outcomes: { A: day('d', { A: { dailyPnlUsd: 300 } }).accounts.A!.outcome },
+          accountPaths: { A: { sessionId: 'd', sessionIdByPeriod: ['1', '2', '3', '4'] } },
+        },
+      ],
+      iterations: 1,
+      horizonPeriods: 4,
+      seed: 1,
+      availableCashUsd: 0,
+      samplePathCount: 1,
+      freshAccountPerPhase,
+    }).samplePaths[0]!.terminalAccountBalanceUsd.A;
+  assert.deepEqual([terminalBalance(false), terminalBalance(true)], [11_200, 10_300]);
+});
+
+test('lifecycle troca para a meta do 2º ciclo depois do saque', () => {
+  const run = (daily: number) =>
+    runContractualLifecycleSimulation({
+      accounts: [{ accountId: 'A', firm: direct, initialPhase: 'funded' }],
+      scenarios: [600, 600, 600, 600, 600, daily, daily, daily, daily, daily].map((pnl, i) =>
+        day(`d${i + 1}`, { A: { dailyPnlUsd: pnl, realizedPayoutUsd: i === 4 ? 1800 : 0 } }),
+      ),
+    });
+  const opportunities = run(500).steps.map((s) => s.contractualPayoutOpportunityUsd);
+  assert.deepEqual(opportunities.map((v) => v > 0), [...Array(4).fill(false), true, ...Array(4).fill(false), true]);
+  assert.equal(run(499).steps.at(-1)!.contractualPayoutOpportunityUsd, 0);
+});
+
+test('CSV e JSON marcam o hedge das três firmas e só delas', () => {
+  const sims = ['Lucid Trading', 'Funding Pips', 'Topstep', 'FTMO'].map(
+    (firmName): SavedSimulation => ({
+      id: firmName,
+      createdAt: '2026-12-22T00:00:00.000Z',
+      firmName,
+      firmModel: 'm',
+      arbitrageInputs: {
+        hedgeFactorMode: 'include_dd',
+        drawdownUsd: 2000,
+        evaluationFeeUsd: 100,
+        activationFeeUsd: 0,
+        additionalProfitUsd: 0,
+        totalTargetUsd: 3000,
+        payoutGrossProfitUsd: 1000,
+        profitSplitPct: 90,
+        refundOnFirstPayout: false,
+      },
+      hedgeFactor: 1,
+      scenarioANet: 0,
+      scenarioBFirstNet: 0,
+      instrumentId: 'US100',
+      propFirmLot: 1,
+      brokerHedgeLot: 1,
+      requiredEquityUsd: 0,
+      realDepositUsd: 0,
+      bonusPct: 100,
+    }),
+  );
+  const marks = ['sim', 'sim', 'sim', ''];
+  const csv = exportSimulationsToCsv(sims).trim().split('\n').slice(1);
+  assert.deepEqual(csv.map((line) => line.endsWith('sim"')), marks.map(Boolean));
+  assert.deepEqual(classifySimulations(sims).map((r) => Boolean(r.hedgeSemAutorizacao)), marks.map(Boolean));
 });
 
 test('lifecycle roda a fase funded de todos os presets das três firmas', () => {

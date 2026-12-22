@@ -99,8 +99,8 @@ unresolved|not_applicable|technical_default|requires_authorization`
   eleva a progressão de tier a lacuna material mesmo sem declaração.
 - Invariante: `compatibilityConsistencyIssues` = [] em todos os presets.
 
-**Distribuição atual (60 presets):26 simulation_compatible /
-24 compatible_with_limitations /10 blocked** — cada blocked com lacuna
+**Distribuição atual (60 presets): 16 simulation_compatible /
+33 compatible_with_limitations / 11 blocked** (integração unificada, 2026-12-22) — cada blocked com lacuna
 material real (ex.: `fff-premier-plus-eod-50k` e `apex-25k-eod` por
 activation ausente, `onefunded-1step-*` por cap+consistency).
 
@@ -176,6 +176,20 @@ incerteza propagada, validação econômica (sem alegação de calibração),
 evidência resolvida, isolamento da produção, determinismo e gates Stage
 G. **A suíte reporta (não esconde) a inversão não-classificável do
 preset fictício como FAIL do check `anti_monotonicity_classified`.**
+
+## Integração unificada (Lucid × Funding Pips × Topstep)
+
+- **Precedência:** `phase(size) > size > phase(program) > program > firm`,
+  no resolvedor da Lucid (`contractualResolver.ts`). Funding Pips e Topstep
+  são presets explícitos por conta, sem herança; os textos por firma e
+  programa ficam em `firmPolicies.ts`.
+- **Regras de ciclo da funded:** `lockAfterFirstPayout`,
+  `requireCycleNetProfit` e `cycleProfitGoalUsd {first, subsequent}`. O
+  resolvedor bloqueia o preset se uma delas for declarada sem `verified`.
+- **Janela de saque 0** é valor contratual ("no fixed payout window");
+  ausente continua bloqueando.
+- **`freshAccountPerPhase`** no lifecycle: cada fase aprovada começa em conta
+  nova. O portfólio usa `true`; o default `false` preserva o histórico.
 
 ## Fluxo de integração (reutilizável)
 

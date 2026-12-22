@@ -71,6 +71,12 @@ export interface ContractualLifecycleConfig {
   scenarios: LifecycleScenario[];
   /** Optional portfolio-level stop conditions evaluated after each complete day. */
   portfolioStopRules?: LifecyclePortfolioStopRules;
+  /**
+   * Quando true, passar de fase abre uma conta nova (saldo inicial, lucro zero) e
+   * programas de 1 etapa pulam a Fase 2, como no Monte Carlo. Default false
+   * preserva o histórico: o lucro da avaliação segue para a fase seguinte.
+   */
+  freshAccountPerPhase?: boolean;
 }
 
 export interface LifecycleScenarioSnapshot {
@@ -159,6 +165,8 @@ interface RuntimeAccount {
   processedDays: number;
   /** Dias em que houve soft breach de daily loss (conta sobreviveu). */
   softBreachEvents: SoftBreachEvent[];
+  /** Fase aprovada no passo anterior; a conta nova começa no próximo. */
+  advancedPhase: boolean;
 }
 
 const EPSILON = 1e-8;
@@ -218,6 +226,39 @@ function getRules(account: LifecycleAccountConfig) {
 function toJourneyPhase(phase: ContractualPayoffPhase): JourneyPhase {
   if (phase === 'funded') return 'Funded';
   return phase === 'evaluation_phase_2' ? 'Fase 2' : 'Fase 1';
+}
+
+/**
+ * Passar de fase abre uma conta nova: o lucro da avaliação não conta como meta
+ * da fase seguinte nem vira saque na funded (ver `freshAccountPerPhase`).
+ * Roda no passo seguinte, para o dia da aprovação mostrar o saldo real.
+ */
+function startNextPhase(
+  account: LifecycleAccountConfig,
+  state: RuntimeAccount,
+  scenarioId: string,
+  transitions: LifecycleTransition[],
+): void {
+  const { accountSize, evaluationRules } = account.firm;
+  state.advancedPhase = false;
+  // Programa de 1 etapa (meta 0 publicada): não há Fase 2 para cumprir.
+  if (state.phase === 'evaluation_phase_2' && evaluationRules.phase2TargetUsd.value === 0) {
+    state.phase = 'funded';
+    transitions.push({
+      scenarioId,
+      accountId: account.accountId,
+      from: 'evaluation_phase_2',
+      to: 'funded',
+      reason: 'single_phase_program',
+    });
+  }
+  state.balanceUsd = accountSize;
+  state.equityUsd = accountSize;
+  state.highWaterMarkUsd = accountSize;
+  state.cumulativeProfitUsd = 0;
+  state.sessionStartBalanceUsd = accountSize;
+  state.sessionStartEquityUsd = accountSize;
+  state.payoutCycleElapsedDays = 0;
 }
 
 function drawdownFloor(
@@ -320,6 +361,7 @@ export function runContractualLifecycleSimulation(
       realizedPayoutTotalUsd: 0,
       processedDays: 0,
       softBreachEvents: [],
+      advancedPhase: false,
     };
   }
 
@@ -345,6 +387,8 @@ export function runContractualLifecycleSimulation(
       const { outcome, path } = scenario.accounts[id];
       if (state.status !== 'active') continue;
       cumulativePortfolioPnlUsd += path.dailyPnlUsd;
+
+      if (state.advancedPhase) startNextPhase(account, state, scenario.scenarioId, transitions);
 
       // Unknown drawdown/daily-loss mechanics are rejected before this path step.
       getRules({ ...account, initialPhase: state.phase });
@@ -486,6 +530,7 @@ export function runContractualLifecycleSimulation(
       }
 
       if (!violation && payoff.phasePassed) {
+        state.advancedPhase = config.freshAccountPerPhase === true;
         if (state.phase === 'evaluation_phase_1') {
           state.phase = 'evaluation_phase_2';
           state.priorDailyPnlUsd = [];

@@ -77,6 +77,8 @@ export interface PathDependentMonteCarloConfig {
    * continuam após a falha — armadilha documentada).
    */
   stopCashFlowsOnBreach?: boolean;
+  /** Repassado ao lifecycle: cada fase aprovada começa em conta nova. */
+  freshAccountPerPhase?: boolean;
   /** Number of detailed paths retained for audit; defaults to zero. */
   samplePathCount?: number;
 }
@@ -378,6 +380,7 @@ export function runPathDependentPortfolioMonteCarlo(
     const lifecycle = runContractualLifecycleSimulation({
       accounts: config.accounts,
       scenarios: lifecycleScenarios,
+      freshAccountPerPhase: config.freshAccountPerPhase,
       portfolioStopRules: {
         minimumActiveAccounts: config.minimumActiveAccounts ?? 1,
         ...(config.maxPortfolioLossUsd == null ? {} : { maxPortfolioLossUsd: config.maxPortfolioLossUsd }),

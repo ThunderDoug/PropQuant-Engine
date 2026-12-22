@@ -558,6 +558,7 @@ export function PortfolioQuantModule({
         maxPortfolioLossUsd: maxPortfolioLossUsd > 0 ? maxPortfolioLossUsd : null,
         samplePathCount: Math.min(8, iterations),
         stopCashFlowsOnBreach,
+        freshAccountPerPhase: true,
       });
     });
   }, [
