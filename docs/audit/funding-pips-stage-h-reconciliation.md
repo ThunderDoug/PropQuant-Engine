@@ -233,7 +233,7 @@ Auditoria independente de segunda passagem (8 áreas de foco, saídas reais):
 | `audit-viability.ts` | executa; FP F-indices 1.04–1.08 `Incompatível` preservados |
 | `audit-provenance.ts` | executa; lista de re-verificação preservada |
 | `audit-integration-pipeline.tsx` | `presets produção: 60 \| registro E: 26 \| v4: 2026-nov-contractual-v4` · `compat: 21/29/10` · `ISSUES: 0 ✅` |
-| CI (GitHub Actions) | run ID registrado no push (§Q) |
+| CI (GitHub Actions) | run `50940671913` — **concluído com sucesso** (tsc · 588 testes · inventory · build · audit-data · audit-viability · audit-provenance) |
 
 ## N. Pendências e aprovações exigidas
 
