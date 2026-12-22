@@ -102,8 +102,11 @@ export function computeIntradayWorstEquity(args: {
  *
  * - Fechamento (`nextEquity`) sempre é comparado ao piso do dia (inclui pico e
  *   fecho no `effectiveHwm`).
- * - A excursão intradiária só conta nas metodologias trailing intradiário, e a
- *   base de comparação é:
+ * - Com `realTimeBreach` (piso EOD verificado em tempo real, ex.: MLL Topstep),
+ *   a excursão intradiária é comparada ao piso do início do dia, que é o piso
+ *   vigente durante a sessão.
+ * - Sem `realTimeBreach`, a excursão intradiária só conta nas metodologias
+ *   trailing intradiário, e a base de comparação é:
  *     - **sem adverse** → o piso do **início do dia** (`floorBeforeUsd`): sem
  *       amostra de dip, a abertura só pode violar um piso que já existia —
  *       comparar contra o piso elevado pelo próprio fecho produziria falso
@@ -118,6 +121,7 @@ export function evaluateFloorBreach(args: {
   floorBeforeUsd: number;
   intradayWorstEquityUsd: number;
   intradayAdverseOffsetUsd: number;
+  realTimeBreach?: boolean;
 }): boolean {
   const {
     isIntradayMethodology,
@@ -126,9 +130,12 @@ export function evaluateFloorBreach(args: {
     floorBeforeUsd,
     intradayWorstEquityUsd,
     intradayAdverseOffsetUsd,
+    realTimeBreach,
   } = args;
   if (nextEquityUsd <= floorUsd) return true;
-  if (!isIntradayMethodology) return false;
+  if (!isIntradayMethodology) {
+    return Boolean(realTimeBreach) && intradayWorstEquityUsd <= floorBeforeUsd;
+  }
   const basisUsd = intradayAdverseOffsetUsd > 0 ? floorUsd : floorBeforeUsd;
   return intradayWorstEquityUsd <= basisUsd;
 }
@@ -254,11 +261,13 @@ export function runDailySimulation(
     const activeRules = getActiveRulesForPhase(activePhase);
     const isHedgeActiveToday = activePhase !== 'Funded' || hedgeDuringFunded;
 
+    const hasPaidOut = activePhase === 'Funded' && payoutsCount > 0;
     const floorBefore = computePhaseDrawdownFloor(
       firm.accountSize,
       activeRules.ddLimit,
       activeRules.ddRule,
-      phaseHighWaterMark
+      phaseHighWaterMark,
+      hasPaidOut
     );
     const remainingToFloorBefore = Math.max(1, roundCurrency(phaseEquity - floorBefore));
     const effectiveLiquidationLoss =
@@ -353,7 +362,8 @@ export function runDailySimulation(
       firm.accountSize,
       activeRules.ddLimit,
       activeRules.ddRule,
-      effectiveHwm
+      effectiveHwm,
+      hasPaidOut
     );
     const drawdownRemaining = roundCurrency(Math.max(0, nextEquity - floorUsd));
     const phasePnl = roundCurrency(nextEquity - firm.accountSize);
@@ -392,6 +402,7 @@ export function runDailySimulation(
         floorBeforeUsd: floorBefore,
         intradayWorstEquityUsd: intradayWorstEquity,
         intradayAdverseOffsetUsd: entry.intradayAdverseOffsetUsd ?? 0,
+        realTimeBreach: activeRules.ddRule.realTimeBreach,
       })
     ) {
       violationReason =

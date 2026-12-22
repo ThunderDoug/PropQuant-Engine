@@ -14,6 +14,7 @@ import { PropFirmsModule } from './components/PropFirmsModule';
 import { TradeSizingModule } from './components/TradeSizingModule';
 import { DatasetModule } from './components/DatasetModule';
 import { DEFAULT_PROP_FIRMS_2026 } from './data/propFirms2026';
+import { getFirmPolicyAlert } from './data/firmPolicies';
 import { buildScenarioEvidence } from './utils/quant/provenance';
 import {
   captureSavedEvidence,
@@ -463,6 +464,7 @@ export default function App() {
             viabilidade: activeFirm.viability,
             statusVerificacao: activeFirm.verificationStatus,
             camposAusentesCriticos: contractValidation?.missingCriticalFields ?? [],
+            politicaDaMesa: getFirmPolicyAlert(activeFirm.firmId) ?? null,
           }
         : null,
       modulo1Arbitragem: {

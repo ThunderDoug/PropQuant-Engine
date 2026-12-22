@@ -204,9 +204,17 @@ export function evaluatePayoutEligibility(
     .map((s) => s.netMesaPnlUsd)
     .filter((v) => v > 0);
 
+  // `fundedSteps` recomeça após cada saque: a soma é o lucro líquido do ciclo.
+  const cycleNetProfitUsd = roundCurrency(
+    fundedSteps.reduce((acc, s) => acc + s.netMesaPnlUsd, 0)
+  );
+  if (rules.requireCycleNetProfit && cycleNetProfitUsd <= 0) {
+    blockedReasons.push('Ciclo de saque sem lucro líquido positivo desde o último saque.');
+  }
+
   const consistencyEval = evaluateConsistency(
     positiveDays,
-    currentProfitUsd,
+    rules.requireCycleNetProfit ? cycleNetProfitUsd : currentProfitUsd,
     overrideFundedTargetUsd ?? Math.max(currentProfitUsd, 1),
     rules.consistency
   );
@@ -272,7 +280,8 @@ export function evaluatePayoutEligibility(
     firm.accountSize,
     rules.maxDrawdown.amountUsd.value ?? firm.maxDrawdownUsd,
     rules.maxDrawdown,
-    phaseEquity
+    phaseEquity,
+    true
   );
   const postPayoutDrawdownRemainingUsd = roundCurrency(Math.max(0, retainedBalanceUsd - postPayoutFloor));
 

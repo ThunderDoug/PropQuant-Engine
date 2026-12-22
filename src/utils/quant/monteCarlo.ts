@@ -470,11 +470,13 @@ export function runMonteCarloSimulation(
         : (firm.evaluationRules.dailyLossLimit.amountUsd.value ?? 0);
       const isHedgeActiveToday = !isFunded || hedgeDuringFunded;
 
+      const hasPaidOut = isFunded && payoutsCount > 0;
       const floorBefore = computePhaseDrawdownFloor(
         firm.accountSize,
         activeDdLimit,
         activeDdRule,
-        phaseHighWaterMark
+        phaseHighWaterMark,
+        hasPaidOut
       );
       const remainingToFloorBefore = Math.max(10, phaseEquity - floorBefore);
       const effectiveLiquidationLoss =
@@ -598,7 +600,8 @@ export function runMonteCarloSimulation(
         firm.accountSize,
         activeDdLimit,
         activeDdRule,
-        effectiveHwm
+        effectiveHwm,
+        hasPaidOut
       );
       const phasePnl = nextEquity - firm.accountSize;
 
@@ -637,6 +640,7 @@ export function runMonteCarloSimulation(
         floorBeforeUsd: floorBefore,
         intradayWorstEquityUsd: intradayWorstEquity,
         intradayAdverseOffsetUsd: intradayAdverseOffsetUsd,
+        realTimeBreach: activeDdRule.realTimeBreach,
       });
 
       if (violatedDaily || violatedFloor) {

@@ -228,7 +228,8 @@ function drawdownFloor(
   const peak = intraday
     ? Math.max(runtime.highWaterMarkUsd, drawdownBasis + intradayPeakPnlUsd)
     : runtime.highWaterMarkUsd;
-  return computePhaseDrawdownFloor(initial, drawdownUsd, drawdown, peak);
+  const hasPaidOut = runtime.phase === 'funded' && runtime.realizedPayoutTotalUsd > 0;
+  return computePhaseDrawdownFloor(initial, drawdownUsd, drawdown, peak, hasPaidOut);
 }
 
 function validate(config: ContractualLifecycleConfig): void {
@@ -363,9 +364,14 @@ export function runContractualLifecycleSimulation(
       const adverseEquity = openingEquity + adversePnl;
       const adverseBalance = openingBalance + adversePnl;
       const intradayDrawdown = dailyRules.drawdown.methodology.includes('intraday');
-      const drawdownTestValue = dailyRules.drawdown.basis === 'equity'
-        ? (intradayDrawdown ? adverseEquity : candidateEquity)
-        : (intradayDrawdown ? adverseBalance : candidateBalance);
+      const closingValue = dailyRules.drawdown.basis === 'equity' ? candidateEquity : candidateBalance;
+      const adverseValue = dailyRules.drawdown.basis === 'equity' ? adverseEquity : adverseBalance;
+      // Piso EOD verificado em tempo real: vale o pior entre excursão e fechamento.
+      const drawdownTestValue = intradayDrawdown
+        ? adverseValue
+        : dailyRules.drawdown.realTimeBreach
+          ? Math.min(adverseValue, closingValue)
+          : closingValue;
       let violation: string | null = null;
       if (dailyRules.dailyLossUsd !== null) {
         // B-23: delega ao avaliador compartilhado (o mesmo do daily e do MC) —
@@ -446,6 +452,7 @@ export function runContractualLifecycleSimulation(
           totalRealizedPayoutUsd += requested;
           scenarioRealizedPayoutUsd += requested;
           state.payoutCycleElapsedDays = 0;
+          if (account.firm.fundedRules.requireCycleNetProfit) state.priorDailyPnlUsd = [];
           const postPayoutFloor = drawdownFloor(account, state, 0);
           const postPayoutValue = dailyRules.drawdown.basis === 'equity' ? state.equityUsd : state.balanceUsd;
           if (postPayoutValue <= postPayoutFloor + EPSILON) {

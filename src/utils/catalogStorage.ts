@@ -15,7 +15,10 @@ export const STORAGE_KEYS = {
   simulations: 'propquant_simulations_v1',
 } as const;
 
-export const CURRENT_CATALOG_VERSION = '2026-nov-contractual-v3';
+// v3.1: regras da Topstep (dez/2026). O ramo da integração v4 já usa o sufixo
+// -v4: ao integrar os dois, escolha uma string nova para que ambas as mudanças
+// cheguem a quem tem catálogo salvo.
+export const CURRENT_CATALOG_VERSION = '2026-dec-contractual-v3.1';
 
 export interface CatalogMigrationResult {
   firms: PropFirmPreset[];

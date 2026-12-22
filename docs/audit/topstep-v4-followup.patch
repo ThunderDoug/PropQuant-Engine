@@ -1,0 +1,149 @@
+diff --git a/src/data/firmPolicies.ts b/src/data/firmPolicies.ts
+index 1fc4bc0..5b625f8 100644
+--- a/src/data/firmPolicies.ts
++++ b/src/data/firmPolicies.ts
+@@ -19,6 +19,8 @@ export type FeatureSupport =
+ 
+ export interface FeatureCoverage {
+   feature: string;
++  /** Presente nas lacunas que mudam o resultado: entram na compatibilidade. */
++  materialId?: string;
+   support: FeatureSupport;
+   note?: string;
+   /** Rótulo curto do aviso na tela (só o que muda o resultado). */
+@@ -110,11 +112,13 @@ export const TOPSTEP_MODEL_COVERAGE: readonly FeatureCoverage[] = [
+   },
+   {
+     feature: 'Scaling Plan da XFA (contratos conforme o saldo)',
++    materialId: 'xfa_scaling',
+     support: 'not_implemented',
+     short: 'Scaling Plan da XFA',
+   },
+   {
+     feature: 'Limite de contratos e restrições de volatilidade',
++    materialId: 'contract_limits',
+     support: 'not_implemented',
+     note: 'a barra só avisa quando o lote passa do limite; as simulações não cortam',
+     short: 'limite de contratos',
+@@ -183,6 +187,10 @@ export function getFirmPolicyAlert(firmId: string | undefined): string | undefin
+   return parts.length > 0 ? parts.join(' ') : undefined;
+ }
+ 
++export function getModelCoverage(firmId: string | undefined): readonly FeatureCoverage[] {
++  return firmId === 'topstep' ? TOPSTEP_MODEL_COVERAGE : [];
++}
++
+ export function getModelGapsNotice(firmId: string | undefined): string | undefined {
+   if (firmId !== 'topstep') return undefined;
+   const gaps = TOPSTEP_MODEL_COVERAGE.flatMap((c) =>
+diff --git a/src/utils/integration/compatibility.ts b/src/utils/integration/compatibility.ts
+index 7f66824..24478d5 100644
+--- a/src/utils/integration/compatibility.ts
++++ b/src/utils/integration/compatibility.ts
+@@ -13,6 +13,7 @@
+  * `simulation_compatible`. `blocked_contractual_input` material alinha-se
+  * com `validateFirmContract` (fail-closed já existente).
+  */
++import { getModelCoverage } from '../../data/firmPolicies';
+ import type { PropFirmPreset } from '../../types/quant';
+ import { validateFirmContract } from '../contractual';
+ import { UNCERTAINTY_REGISTER } from '../contractualTransparencyData';
+@@ -128,7 +129,9 @@ function cap(preset: PropFirmPreset): DomainCapability[] {
+     domain: 'drawdown',
+     capability: 'hwm_post_payout_floor',
+     level: 'supported',
+-    reason: 'piso pós-saque ancorado no HWM real da fase (correção Stage G)',
++    reason: preset.fundedRules.maxDrawdown.lockAfterFirstPayout
++      ? 'após o 1º saque o piso vai para o nível de trava (lockAfterFirstPayout)'
++      : 'piso pós-saque ancorado no HWM real da fase (correção Stage G)',
+     material: false,
+   });
+   out.push({
+@@ -457,6 +460,18 @@ export function assessEconomicCompatibility(
+     });
+   }
+ 
++  // --- Lacunas materiais da firma que o preset não representa ------------
++  for (const gap of getModelCoverage(preset.firmId)) {
++    if (!gap.materialId) continue;
++    domains.push({
++      domain: 'lifecycle',
++      capability: gap.materialId,
++      level: gap.support,
++      reason: `não simulado: ${gap.feature}`,
++      material: true,
++    });
++  }
++
+   // --- Validação fail-closed existente (fonte de verdade do gate) --------
+   const validation = validateFirmContract(preset);
+   if (!validation.isCompleteForSimulation) {
+diff --git a/tests/stageGEconomicIntegrity.test.ts b/tests/stageGEconomicIntegrity.test.ts
+index e00ccc1..e75e523 100644
+--- a/tests/stageGEconomicIntegrity.test.ts
++++ b/tests/stageGEconomicIntegrity.test.ts
+@@ -179,10 +179,14 @@ test('G2 · saque não reancora o HWM: piso pós-saque usa o HWM real (correçã
+   // Legado (hwm=phaseEquity) daria floor 50k; correção dá 53k — o saque
+   // reduz equity, mas o piso continua ancorado no pico da fase.
+   const steps = Array.from({ length: 10 }, () => ({ netMesaPnlUsd: 2000 }));
+-  const trailingPreset = DEFAULT_PROP_FIRMS_2026.find(
+-    (p) => p.id === 'topstep-50k' && p.fundedRules.maxDrawdown.methodology === 'trailing_eod'
+-  );
+-  assert.ok(trailingPreset, 'preset trailing_eod de referência ausente');
++  // O preset real trava no saldo inicial; o exemplo precisa de trailing sem trava.
++  const trailingPreset = structuredClone(DEFAULT_PROP_FIRMS_2026.find((p) => p.id === 'topstep-50k')!);
++  trailingPreset.fundedRules.maxDrawdown = {
++    ...trailingPreset.fundedRules.maxDrawdown,
++    methodology: 'trailing_eod',
++    lockOffsetUsd: null,
++    lockAfterFirstPayout: false,
++  };
+ 
+   const withHwm = evaluatePayoutEligibility(
+     52_000,
+diff --git a/tests/topstepV4Integration.test.ts b/tests/topstepV4Integration.test.ts
+new file mode 100644
+index 0000000..98ea9a0
+--- /dev/null
++++ b/tests/topstepV4Integration.test.ts
+@@ -0,0 +1,40 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import { BASE_CATALOG } from '../src/data/catalogBase.ts';
++import { DEFAULT_PROP_FIRMS_2026 } from '../src/data/propFirms2026.ts';
++import { CURRENT_CATALOG_VERSION, migrateFirmsCatalog } from '../src/utils/catalogStorage.ts';
++import {
++  assessEconomicCompatibility,
++  compatibilityConsistencyIssues,
++} from '../src/utils/integration/compatibility.ts';
++
++// Topstep sobre a integração v4.
++const TOPSTEP = DEFAULT_PROP_FIRMS_2026.filter((f) => f.firmId === 'topstep');
++
++test('compatibilidade não declara a Topstep como totalmente simulável', () => {
++  assert.equal(TOPSTEP.length, 2);
++  for (const firm of TOPSTEP) {
++    const report = assessEconomicCompatibility(firm);
++    assert.equal(report.overall, 'compatible_with_limitations', firm.id);
++    assert.deepEqual(report.materialGaps, ['lifecycle.xfa_scaling', 'lifecycle.contract_limits']);
++    assert.match(
++      report.domains.find((d) => d.capability === 'hwm_post_payout_floor')!.reason,
++      /nível de trava/
++    );
++    assert.deepEqual(compatibilityConsistencyIssues(firm, report), []);
++  }
++});
++
++test('catálogo v3 ou v3.1 salvo passa ao v4 já com as regras da Topstep', () => {
++  for (const stored of ['2026-nov-contractual-v3', '2026-dec-contractual-v3.1']) {
++    const outdated = structuredClone(TOPSTEP[0]!);
++    outdated.evaluationRules.consistency.pct.value = 50;
++    const { firms, migratedFrom } = migrateFirmsCatalog([outdated], stored);
++    assert.equal(migratedFrom, stored);
++    assert.notEqual(CURRENT_CATALOG_VERSION, stored);
++    assert.deepEqual(
++      firms.find((f) => f.id === outdated.id),
++      BASE_CATALOG.find((f) => f.id === outdated.id)
++    );
++  }
++});
