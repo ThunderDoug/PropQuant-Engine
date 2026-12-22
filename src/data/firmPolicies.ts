@@ -6,7 +6,8 @@
  * de versão, e presets editados pelo usuário nunca são sobrescritos.
  *
  * Artigos de help.topstep.com conferidos em 2026-12-22; Termos de Uso lidos em
- * 2026-12-21. Ver docs/audit/topstep-2026-12-auditoria.md.
+ * 2026-12-21. Ver docs/audit/topstep-2026-12-auditoria.md. Lucid Trading e
+ * Funding Pips conferidas em 2026-12-22: docs/audit/unified-contractual-reconciliation.md.
  */
 import type { PropFirmPreset } from '../types/quant';
 
@@ -91,6 +92,26 @@ export const HEDGING_POLICIES: readonly HedgingPolicy[] = [
     openQuestion:
       'May a trader hold, in a personal account at an outside (non-Topstep) broker, a position opposite to the one open in a $50K Trading Combine or Express Funded Account (for example NQ/MNQ against a US100 CFD) in order to offset risk? Does this fall under "coordinated trading ... including unconnected accounts or third parties" (Prohibited Conduct) or Terms of Use section 27? Is the answer the same for Combine, XFA and Live accounts?',
   },
+  {
+    firmId: 'lucid-trading',
+    status: 'blocked_contractual_input',
+    badge: 'Hedge sem autorização',
+    notice:
+      'a Lucid proíbe todas as formas de hedge, inclusive entre contas suas, entre usuários e entre mesas diferentes. A corretora pessoal externa não é citada pelo nome, mas a lista não é exaustiva e nada a autoriza. A violação pode voltar o saldo ao do dia anterior e, na reincidência, encerrar a conta. Só faça com confirmação escrita da Lucid.',
+    sourceUrls: ['https://support.lucidtrading.com/en/articles/11404734-prohibited-hedging'],
+    openQuestion:
+      'Does the Prohibited Hedging rule ("all forms of hedging, including but not limited to") cover a position held in a personal account at an outside retail broker, opposite to the one open in a Lucid account? Is the answer the same for LucidPro, LucidFlex, LucidDaily and LucidDirect, in evaluation and funded accounts?',
+  },
+  {
+    firmId: 'funding-pips',
+    status: 'blocked_contractual_input',
+    badge: 'Hedge sem autorização',
+    notice:
+      'os termos da Funding Pips proíbem hedge e posições opostas entre contas na empresa ou em outros provedores, o que alcança a corretora externa. A violação pode custar a conta, os saques e a taxa.',
+    sourceUrls: ['https://fundingpips.com/terms-and-conditions'],
+    openQuestion:
+      'Do T&C section 9 and Appendix B section 3 ("Opening opposing positions across accounts held with the Company or other providers") prohibit an opposite position in a personal account at an outside retail broker in every program and phase?',
+  },
 ];
 
 export const TOPSTEP_MODEL_COVERAGE: readonly FeatureCoverage[] = [
@@ -160,6 +181,122 @@ export const TOPSTEP_MODEL_COVERAGE: readonly FeatureCoverage[] = [
   },
 ];
 
+// ---------------------------------------------------------------------------
+// Lucid Trading: cada programa tem a própria cobertura; nada é herdado entre eles.
+// ---------------------------------------------------------------------------
+
+const LUCID_COMMON_COVERAGE: readonly FeatureCoverage[] = [
+  {
+    feature: 'Proibição de hedge: o motor calcula o hedge externo mesmo sem autorização',
+    materialId: 'hedge_authorization',
+    support: 'not_implemented',
+    note: 'os números continuam, marcados como não autorizados',
+  },
+  {
+    feature: 'Limite de contratos',
+    materialId: 'contract_limits',
+    support: 'not_implemented',
+    note: 'a barra só avisa quando o lote passa do limite; as simulações não cortam',
+    short: 'limite de contratos',
+  },
+  {
+    feature: 'Zeragem às 16:45 ET e passagem para conta Live',
+    support: 'not_implemented',
+    short: 'horário de zeragem e conta Live',
+  },
+];
+
+const LUCID_SCALE_DLL: FeatureCoverage = {
+  feature: 'LucidScale: daily loss de 60% do maior lucro de fechamento depois do Initial Trail Balance',
+  materialId: 'lucidscale_dll',
+  support: 'not_implemented',
+  note: 'o motor mantém o valor fixo inicial',
+  short: 'daily loss LucidScale',
+};
+
+const LUCID_MODEL_COVERAGE: Record<string, readonly FeatureCoverage[]> = {
+  lucidflex: [
+    { feature: 'Piso em inicial + $100 após o 1º saque e lucro líquido positivo por ciclo', support: 'supported' },
+    {
+      feature: 'Scaling Plan da conta funded',
+      materialId: 'flex_scaling',
+      support: 'not_implemented',
+      short: 'Scaling Plan do LucidFlex',
+    },
+    {
+      feature: 'Limite de 5 saques antes da conta Live',
+      materialId: 'flex_payout_limit',
+      materialDomain: 'payout',
+      support: 'not_implemented',
+      short: 'limite de 5 saques',
+    },
+    ...LUCID_COMMON_COVERAGE,
+  ],
+  lucidpro: [
+    { feature: 'Meta de lucro e consistência de 40% por ciclo de saque', support: 'supported' },
+    {
+      feature: 'Teto de saque maior a partir do 2º',
+      materialId: 'payout_cap_by_number',
+      materialDomain: 'payout',
+      support: 'supported_with_limitations',
+      note: 'usa sempre o teto do 1º saque (conservador)',
+      short: 'teto por número do saque (usa sempre o menor)',
+    },
+    LUCID_SCALE_DLL,
+    ...LUCID_COMMON_COVERAGE,
+  ],
+  luciddirect: [
+    { feature: 'Metas de lucro (1º ciclo e seguintes) e consistência de 20% por ciclo', support: 'supported' },
+    {
+      feature: 'Teto de saque maior no 4º e no 5º',
+      materialId: 'payout_cap_by_number',
+      materialDomain: 'payout',
+      support: 'supported_with_limitations',
+      note: 'usa sempre o teto dos saques 1 a 3 (conservador); do 6º em diante não há teto publicado',
+      short: 'teto por número do saque (usa sempre o menor)',
+    },
+    LUCID_SCALE_DLL,
+    ...LUCID_COMMON_COVERAGE,
+  ],
+};
+
+/** Registro anterior aos programas: os números não batem com o LucidFlex oficial. */
+const LUCID_LEGACY_DIVERGENCE: FeatureCoverage = {
+  feature:
+    'registro legado diverge do LucidFlex oficial (drawdown, consistência e dias mínimos); números preservados para regressão',
+  materialId: 'legacy_contract_divergence',
+  materialDomain: 'drawdown',
+  support: 'blocked_contractual_input',
+};
+
+export const FUNDING_PIPS_MODEL_COVERAGE: readonly FeatureCoverage[] = [
+  {
+    feature: 'Proibição de hedge: o motor calcula o hedge externo mesmo sem autorização',
+    materialId: 'hedge_authorization',
+    support: 'not_implemented',
+    note: 'os números continuam, marcados como não autorizados',
+  },
+  {
+    feature: 'Outros ciclos de saque (Weekly 60% no Standard; On Demand 100%)',
+    materialId: 'alternative_payout_cycles',
+    materialDomain: 'payout',
+    support: 'not_implemented',
+    short: 'outros ciclos de saque (On Demand)',
+  },
+  {
+    feature: 'Janela de ±5 min em notícias na conta Master e encerramento por 30 dias sem operar',
+    support: 'not_implemented',
+    short: 'janela de notícias e inatividade',
+  },
+  {
+    feature: 'Daily loss sobre o maior entre saldo e equity na abertura',
+    materialId: 'daily_loss_opening_floating',
+    support: 'supported_with_limitations',
+    note: 'o Monte Carlo supõe abertura sem posição aberta',
+    short: 'daily loss com posição aberta na virada do dia',
+  },
+];
+
 /** A interface é pt-BR: os avisos consideram um cliente no Brasil. */
 const UI_COUNTRY = 'BR';
 
@@ -168,8 +305,13 @@ export const firmIdFromName = (name: string) =>
   name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-');
 
 /** Presets personalizados derivam o firmId do nome ("Topstep XFA meu"): é a mesma firma. */
+const FIRM_ALIASES: readonly [RegExp, string][] = [
+  [/(^|-)top-?step/, 'topstep'],
+  [/(^|-)lucid(-|$|trading|flex|pro|daily|direct)/, 'lucid-trading'],
+  [/(^|-)funding-?pips/, 'funding-pips'],
+];
 const policyFirmId = (firmId: string | undefined) =>
-  firmId && /(^|-)top-?step/.test(firmId) ? 'topstep' : firmId;
+  FIRM_ALIASES.find(([pattern]) => firmId && pattern.test(firmId))?.[1] ?? firmId;
 
 const findRestriction = (firmId: string | undefined, countryCode: string) =>
   AVAILABILITY_RESTRICTIONS.find(
@@ -215,16 +357,41 @@ export function getFirmPolicyAlert(firmId: string | undefined): string | undefin
   return parts.length > 0 ? parts.join(' ') : undefined;
 }
 
-export function getModelCoverage(firmId: string | undefined): readonly FeatureCoverage[] {
-  return policyFirmId(firmId) === 'topstep' ? TOPSTEP_MODEL_COVERAGE : [];
+/** Preset, ou só o firmId quando não há preset (aí vale apenas o que é comum à firma). */
+type FirmRef = string | Pick<PropFirmPreset, 'firmId' | 'id'> | undefined;
+
+function lucidCoverage(presetId: string | undefined): readonly FeatureCoverage[] {
+  if (presetId === 'lucid-50k-flex') {
+    return [LUCID_LEGACY_DIVERGENCE, ...LUCID_MODEL_COVERAGE.lucidflex!];
+  }
+  const program = /(?:^|-)(lucid(?:flex|pro|direct))-/.exec(presetId ?? '')?.[1];
+  const coverage = (program && LUCID_MODEL_COVERAGE[program]) || LUCID_COMMON_COVERAGE;
+  // A conta de 25K não tem LucidScale (tabela oficial do LucidDirect: None).
+  return presetId?.endsWith('-25k') ? coverage.filter((c) => c !== LUCID_SCALE_DLL) : coverage;
 }
 
-export function getModelGapsNotice(firmId: string | undefined): string | undefined {
-  const coverage = getModelCoverage(firmId);
+export function getModelCoverage(firm: FirmRef): readonly FeatureCoverage[] {
+  const [firmId, presetId] = typeof firm === 'object' ? [firm.firmId, firm.id] : [firm, undefined];
+  switch (policyFirmId(firmId)) {
+    case 'topstep':
+      return TOPSTEP_MODEL_COVERAGE;
+    case 'lucid-trading':
+      return lucidCoverage(presetId);
+    case 'funding-pips':
+      return FUNDING_PIPS_MODEL_COVERAGE;
+    default:
+      return [];
+  }
+}
+
+export function getModelGapsNotice(firm: FirmRef): string | undefined {
+  const coverage = getModelCoverage(firm);
   const shorts = (support: FeatureSupport) =>
     coverage.flatMap((c) => (c.support === support && c.short ? [c.short] : [])).join(', ');
-  if (!shorts('not_implemented')) return undefined;
-  return `Modelo parcial — não são simulados: ${shorts('not_implemented')}. Só em parte: ${shorts('supported_with_limitations')}.`;
+  const missing = shorts('not_implemented');
+  if (!missing) return undefined;
+  const partial = shorts('supported_with_limitations');
+  return `Modelo parcial — não são simulados: ${missing}.${partial ? ` Só em parte: ${partial}.` : ''}`;
 }
 
 /**
@@ -233,12 +400,14 @@ export function getModelGapsNotice(firmId: string | undefined): string | undefin
  */
 export function withoutUnauthorizedHedge(firm: PropFirmPreset): PropFirmPreset {
   const strategies = firm.evaluationRules?.permittedStrategies;
-  if (!findHedgingPolicy(firm.firmId) || !strategies?.some((s) => /hedg/i.test(s))) return firm;
+  // Entradas que registram a proibição (Funding Pips) ficam.
+  const permitsHedge = (s: string) => /hedg/i.test(s) && !/proib/i.test(s);
+  if (!findHedgingPolicy(firm.firmId) || !strategies?.some(permitsHedge)) return firm;
   return {
     ...firm,
     evaluationRules: {
       ...firm.evaluationRules,
-      permittedStrategies: strategies.filter((s) => !/hedg/i.test(s)),
+      permittedStrategies: strategies.filter((s) => !permitsHedge(s)),
     },
   };
 }
@@ -250,7 +419,7 @@ export function withoutUnauthorizedHedge(firm: PropFirmPreset): PropFirmPreset {
 export function getEditedPresetNotice(
   firm: Pick<PropFirmPreset, 'firmId' | 'isCustom' | 'verificationStatus'>
 ): string | undefined {
-  if (firm.firmId !== 'topstep' || firm.isCustom || firm.verificationStatus !== 'user_assumed') {
+  if (!findHedgingPolicy(firm.firmId) || firm.isCustom || firm.verificationStatus !== 'user_assumed') {
     return undefined;
   }
   return 'Preset oficial editado por você: atualizações do catálogo não são aplicadas a ele. Confira os valores com as regras atuais.';

@@ -58,7 +58,8 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       minTradingDays: makeVerified(0, EFF_2026, 'Sem mínimo de dias na avaliação'),
       maxTradingDays: makeVerified(null, EFF_2026, 'Sem prazo máximo'),
       consistency: makeConsistencyRule(null, 'none', 'verified'),
-      permittedStrategies: ['Arbitragem de liquidez', 'Hedging em conta externa'],
+      // Hedge proibido pela Lucid (ver firmPolicies): nada é listado como permitido.
+      permittedStrategies: [],
       newsTradingRestricted: false,
       weekendHoldingRestricted: true,
     },
@@ -81,6 +82,9 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
     positionLimits: { maxMiniLots: 4, maxMicroLots: 40, notes: 'Eval cheio sem scaling; LucidFlex funded escala 2→3→4 por lucro' },
     rulesSummary:
       'Meta única de $3.000 com Drawdown Estático de $2.000 e taxa reduzida (~$98). Excelente relação DD/Taxa para arbitragem assimétrica.',
+    // Números mantidos (regressão Stage 0); a divergência fica visível.
+    operationalAlert:
+      'REGISTRO LEGADO, não confere com o LucidFlex oficial: o drawdown real é trailing de fim de dia com trava em +$100 (aqui: estático), com consistência de 40% ou 50% e mínimo de 3 ou 2 dias na avaliação (aqui: nenhum). Os resultados tendem a ser otimistas; use os presets LucidFlex por tamanho.',
   }),
 
   buildFirmPreset({
@@ -118,7 +122,8 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       maxTradingDays: makeVerified(null, EFF_2026),
       consistency: makeConsistencyRule(null, 'none', 'verified'),
       permittedStrategies: ['Trading manual ou EA apenas como risk manager; hedging/arbitragem/latency proibidos (T&C §9b)'],
-      newsTradingRestricted: false,
+      // Conta Master: janela de ±5 min em notícias de alto impacto.
+      newsTradingRestricted: true,
       weekendHoldingRestricted: false,
     },
     fundedRules: {
@@ -142,7 +147,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
     rulesSummary:
       'Metas 8% / 5% (T&C §8c), perda diária 5% (reset 00:00 CEST, base maior entre saldo/equity), Drawdown Estático 10% sobre equity, 3 dias mínimos por fase (config 5%), ciclo Bi-Weekly 80%/14d (preset) e reembolso no 4º reward.',
     operationalAlert:
-      'ALERTA: Hedging/arbitragem proibidos (T&C §9b) — simulações com hedge são hipotéticas. Preset modela apenas o ciclo Bi-Weekly 80%/14d; Weekly 60% e On Demand 100% (35% + 7 dias de 0,5%+) não são modelados. Base do daily loss (maior entre saldo/equity) não é implementada no motor (equity fixo). Preço $399 parece promo (lista $652/$544) — confirmar no checkout.',
+      'ALERTA: Hedging/arbitragem proibidos (T&C §9b) — simulações com hedge são hipotéticas. Preset modela apenas o ciclo Bi-Weekly 80%/14d; Weekly 60% e On Demand 100% (35% + 7 dias de 0,5%+) não são modelados. Daily loss medido sobre o maior entre saldo e equity na abertura (T&C §8b); o Monte Carlo supõe abertura sem posição aberta. Preço $399 parece promo (lista $652/$544) — confirmar no checkout.',
   }),
 
   buildFirmPreset({
@@ -179,7 +184,8 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       maxTradingDays: makeVerified(null, EFF_2026),
       consistency: makeConsistencyRule(null, 'none', 'verified'),
       permittedStrategies: ['Trading manual ou EA apenas como risk manager; hedging/arbitragem/latency proibidos (T&C §9b)'],
-      newsTradingRestricted: false,
+      // Conta Master: janela de ±5 min em notícias de alto impacto.
+      newsTradingRestricted: true,
       weekendHoldingRestricted: false,
     },
     fundedRules: {
@@ -202,7 +208,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
     rulesSummary:
       'Metas 6% / 6% (T&C §8c), perda diária 3% (reset 00:00 CEST, base maior entre saldo/equity), Drawdown Estático 6% sobre equity, 0 dias mínimos e ciclo Weekly 80%/7d (preset).',
     operationalAlert:
-      'ALERTA: Hedging/arbitragem proibidos (T&C §9b) — simulações com hedge são hipotéticas. Preset modela apenas o ciclo Weekly 80%/7d; On Demand 100% (35% + 7 dias de 0,5%+) não é modelado. Base do daily loss (maior entre saldo/equity) não é implementada no motor (equity fixo). Preço $349 parece promo (lista $466) — confirmar no checkout.',
+      'ALERTA: Hedging/arbitragem proibidos (T&C §9b) — simulações com hedge são hipotéticas. Preset modela apenas o ciclo Weekly 80%/7d; On Demand 100% (35% + 7 dias de 0,5%+) não é modelado. Daily loss medido sobre o maior entre saldo e equity na abertura (T&C §8b); o Monte Carlo supõe abertura sem posição aberta. Preço $349 parece promo (lista $466) — confirmar no checkout.',
   }),
 
   buildFirmPreset({
@@ -552,13 +558,18 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       minTradingDays: makeVerified(2, EFF_2026),
       maxTradingDays: makeVerified(null, EFF_2026),
       consistency: makeConsistencyRule(50, 'best_day_over_net_profit', 'verified'),
-      permittedStrategies: ['Arbitragem compatível com EOD'],
+      permittedStrategies: [],
       newsTradingRestricted: false,
       weekendHoldingRestricted: true,
     },
     fundedRules: {
       dailyLossLimit: makeDailyLossRule(null, 'none', 'verified'),
-      maxDrawdown: makeDrawdownRule(2000, 'trailing_eod_locked', 'balance', 100, 'verified'),
+      // Regras do LucidFlex conferidas em 2026-12-22 (artigos 12945815 e 12945796).
+      maxDrawdown: {
+        ...makeDrawdownRule(2000, 'trailing_eod_locked', 'balance', 100, 'verified'),
+        lockAfterFirstPayout: true,
+      },
+      requireCycleNetProfit: true,
       consistency: makeConsistencyRule(null, 'none', 'verified'),
       profitBufferUsd: makeVerified(0, EFF_2026),
       minProfitableDays: makeVerified(5, EFF_2026),
@@ -1840,7 +1851,8 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       maxTradingDays: makeVerified(null, EFF_2026),
       consistency: makeConsistencyRule(null, 'none', 'verified'),
       permittedStrategies: ['Trading manual ou EA apenas como risk manager; hedging/arbitragem/latency proibidos (T&C §9b)'],
-      newsTradingRestricted: false,
+      // Conta Master: janela de ±5 min em notícias de alto impacto.
+      newsTradingRestricted: true,
       weekendHoldingRestricted: false,
     },
     fundedRules: {
@@ -1864,7 +1876,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
     rulesSummary:
       'Conta $10K Standard: metas 8% ($800) / 5% ($500), perda diária 5% ($500, reset 00:00 CEST), Drawdown Estático 10% sobre equity, 3 dias mínimos por fase (config 5%), ciclo Bi-Weekly 80%/14d e reembolso no 4º reward.',
     operationalAlert:
-      'ALERTA: Hedging/arbitragem proibidos (T&C §9b) — simulações com hedge são hipotéticas. Preset modela apenas o ciclo Bi-Weekly 80%/14d; Weekly 60% e On Demand 100% (35% + 7 dias de 0,5%+) não são modelados. Base do daily loss (maior entre saldo/equity) não é implementada no motor (equity fixo). Taxa $59 = config 3%, mas DLL do preset é 5% — confirmar config no checkout.',
+      'ALERTA: Hedging/arbitragem proibidos (T&C §9b) — simulações com hedge são hipotéticas. Preset modela apenas o ciclo Bi-Weekly 80%/14d; Weekly 60% e On Demand 100% (35% + 7 dias de 0,5%+) não são modelados. Daily loss medido sobre o maior entre saldo e equity na abertura (T&C §8b); o Monte Carlo supõe abertura sem posição aberta. Taxa $59 = config 3%, mas DLL do preset é 5% — confirmar config no checkout.',
   }),
 
   buildFirmPreset({
@@ -1900,7 +1912,8 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       maxTradingDays: makeVerified(null, EFF_2026),
       consistency: makeConsistencyRule(null, 'none', 'verified'),
       permittedStrategies: ['Trading manual ou EA apenas como risk manager; hedging/arbitragem/latency proibidos (T&C §9b)'],
-      newsTradingRestricted: false,
+      // Conta Master: janela de ±5 min em notícias de alto impacto.
+      newsTradingRestricted: true,
       weekendHoldingRestricted: false,
     },
     fundedRules: {
@@ -1924,7 +1937,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
     rulesSummary:
       'Conta $25K Standard: metas 8% ($2.000) / 5% ($1.250), perda diária 5% ($1.250, reset 00:00 CEST), Drawdown Estático 10% sobre equity, 3 dias mínimos por fase (config 5%), ciclo Bi-Weekly 80%/14d e reembolso no 4º reward.',
     operationalAlert:
-      'ALERTA: Hedging/arbitragem proibidos (T&C §9b) — simulações com hedge são hipotéticas. Preset modela apenas o ciclo Bi-Weekly 80%/14d; Weekly 60% e On Demand 100% (35% + 7 dias de 0,5%+) não são modelados. Base do daily loss (maior entre saldo/equity) não é implementada no motor (equity fixo). Taxa $139 abaixo da lista ($195/$160) — confirmar no checkout.',
+      'ALERTA: Hedging/arbitragem proibidos (T&C §9b) — simulações com hedge são hipotéticas. Preset modela apenas o ciclo Bi-Weekly 80%/14d; Weekly 60% e On Demand 100% (35% + 7 dias de 0,5%+) não são modelados. Daily loss medido sobre o maior entre saldo e equity na abertura (T&C §8b); o Monte Carlo supõe abertura sem posição aberta. Taxa $139 abaixo da lista ($195/$160) — confirmar no checkout.',
   }),
 
   buildFirmPreset({
@@ -1961,7 +1974,8 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       maxTradingDays: makeVerified(null, EFF_2026),
       consistency: makeConsistencyRule(null, 'none', 'verified'),
       permittedStrategies: ['Trading manual ou EA apenas como risk manager; hedging/arbitragem/latency proibidos (T&C §9b)'],
-      newsTradingRestricted: false,
+      // Conta Master: janela de ±5 min em notícias de alto impacto.
+      newsTradingRestricted: true,
       weekendHoldingRestricted: false,
     },
     fundedRules: {
@@ -1984,7 +1998,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
     rulesSummary:
       'Conta $10K Pro: metas 6% ($600) / 6% ($600), perda diária 3% ($300, reset 00:00 CEST), Drawdown Estático 6% sobre equity, 0 dias mínimos e ciclo Weekly 80%/7d (preset).',
     operationalAlert:
-      'ALERTA: Hedging/arbitragem proibidos (T&C §9b) — simulações com hedge são hipotéticas. Preset modela apenas o ciclo Weekly 80%/7d; On Demand 100% (35% + 7 dias de 0,5%+) não é modelado. Base do daily loss (maior entre saldo/equity) não é implementada no motor (equity fixo). Taxa $49 parece promo (lista $55) — confirmar no checkout.',
+      'ALERTA: Hedging/arbitragem proibidos (T&C §9b) — simulações com hedge são hipotéticas. Preset modela apenas o ciclo Weekly 80%/7d; On Demand 100% (35% + 7 dias de 0,5%+) não é modelado. Daily loss medido sobre o maior entre saldo e equity na abertura (T&C §8b); o Monte Carlo supõe abertura sem posição aberta. Taxa $49 parece promo (lista $55) — confirmar no checkout.',
   }),
 
   buildFirmPreset({
@@ -2325,13 +2339,18 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       minTradingDays: makeVerified(2, EFF_2026),
       maxTradingDays: makeVerified(null, EFF_2026),
       consistency: makeConsistencyRule(50, 'best_day_over_net_profit', 'verified'),
-      permittedStrategies: ['Hedge externo compatível com EOD'],
+      permittedStrategies: [],
       newsTradingRestricted: false,
       weekendHoldingRestricted: true,
     },
     fundedRules: {
       dailyLossLimit: makeDailyLossRule(null, 'none', 'verified'),
-      maxDrawdown: makeDrawdownRule(1000, 'trailing_eod_locked', 'balance', 100, 'verified'),
+      // Regras do LucidFlex conferidas em 2026-12-22 (artigos 12945815 e 12945796).
+      maxDrawdown: {
+        ...makeDrawdownRule(1000, 'trailing_eod_locked', 'balance', 100, 'verified'),
+        lockAfterFirstPayout: true,
+      },
+      requireCycleNetProfit: true,
       consistency: makeConsistencyRule(null, 'none', 'verified'),
       profitBufferUsd: makeVerified(0, EFF_2026),
       minProfitableDays: makeVerified(5, EFF_2026),

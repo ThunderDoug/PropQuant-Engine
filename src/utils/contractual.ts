@@ -443,7 +443,7 @@ export function normalizePropFirmPreset(raw: Partial<PropFirmPreset> & { id: str
         status,
         today
       ),
-      permittedStrategies: ['Hedge / Arbitragem permitida sob confirmação contratual'],
+      permittedStrategies: ['Hedge / Arbitragem: sem informação no contrato (não é permissão)'],
       newsTradingRestricted: null,
       weekendHoldingRestricted: null,
       maxTradingDays: { value: null, status, effectiveDate: today },

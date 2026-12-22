@@ -116,7 +116,7 @@ const E_PAYOUTS: ContractualEvidence = makeEvidence({
   sourceUrl: 'https://support.lucidtrading.com/en/articles/12945796-lucidflex-payout-rules',
   sourceTitle: 'LucidFlex Payouts | Lucid Trading Help Center',
   sourceExcerpt:
-    'All LucidFlex funded account payouts are split 90% to the trader and 10% to Lucid Trading · Trading Days with Profit: at least the minimum required profit on 5 separate days during the payout cycle; minimum profit resets after every approved payout — $100 (25K) / $150 (50K) / $200 (100K) / $250 (150K) · Minimum payout request: $500 · Maximum payout request: 50% of their account balance up to a maximum dollar amount — $1.000/$2.000/$2.500/$3.000 · up to 5 payouts then moved live · There is no buffer balance that must be maintained in LucidFlex funded accounts · There is no fixed payout window · disbursed within 2 business days.',
+    'All LucidFlex funded account payouts are split 90% to the trader and 10% to Lucid Trading · Trading Days with Profit: at least the minimum required profit on 5 separate days during the payout cycle; minimum profit resets after every approved payout — $100 (25K) / $150 (50K) / $200 (100K) / $250 (150K) · Traders must have positive net profit (even just $1) during each payout cycle in order to request a payout · Minimum payout request: $500 · Maximum payout request: 50% of their account balance up to a maximum dollar amount — $1.000/$2.000/$2.500/$3.000 · up to 5 payouts then moved live · There is no buffer balance that must be maintained in LucidFlex funded accounts · There is no fixed payout window · disbursed within 2 business days.',
   collectedAt: COLLECTED_AT,
   appliesToAccountSizes: SIZES,
 });
@@ -326,6 +326,12 @@ function buildRecord(size: number): AccountSizeContractRecord {
       profitSplitPct: sv(90, 'verified', [E_PAYOUTS.id, E_FAQ.id]),
       // Política de reembolso do LucidFlex não localizada (help center).
       refundOnFirstPayout: sv<boolean>(null, 'unverified', [], undefined),
+      // Reconferido em 2026-12-22. "Once you request a payout from LucidFlex,
+      // your MLL automatically adjusts to the Locked MLL Balance" — só o Flex
+      // publica esta regra (Pro/Direct/Daily não).
+      lockAfterFirstPayout: sv(true, 'verified', [E_DD.id]),
+      // "positive net profit (even just $1) during each payout cycle".
+      requireCycleNetProfit: sv(true, 'verified', [E_PAYOUTS.id]),
     },
     dailyLossResetClock: {
       time: '18:00',

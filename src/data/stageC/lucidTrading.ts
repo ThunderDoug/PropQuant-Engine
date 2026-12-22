@@ -149,7 +149,7 @@ const E_PAYOUTS: ContractualEvidence = makeEvidence({
   sourceUrl: 'https://support.lucidtrading.com/en/articles/12890092-lucidpro-payout-rules',
   sourceTitle: 'LucidPro Payout Rules | Lucid Trading Help Center',
   sourceExcerpt:
-    'Payout Profit Goals: $250 (25K) / $500 (50K) / $750 (100K) / $1.000 (150K) · Profit Buffer: must exceed the Initial MLL + $100 (Buffer Balance $26.100/$52.100/$103.100/$154.600) · Minimum Withdrawal $500 · Maximum First Payout: $1.000/$2.000/$2.500/$3.000 · Maximum Each Payout after First: $1.500/$2.500/$3.000/$3.500 · All of the following requirements must be met: profit goals, consistency rule 40%, profit buffer · There is no fixed payout window · Profits are distributed within two business days · Payout Profit Split: Trader 90% / Lucid 10%',
+    'Payout Profit Goals: $250 (25K) / $500 (50K) / $750 (100K) / $1.000 (150K) · This profit goal resets after each payout · Your largest single-day profit must be no more than 40% of your total profit during the payout cycle · Profit Buffer: must exceed the Initial MLL + $100 (Buffer Balance $26.100/$52.100/$103.100/$154.600) · Minimum Withdrawal $500 · Maximum First Payout: $1.000/$2.000/$2.500/$3.000 · Maximum Each Payout after First: $1.500/$2.500/$3.000/$3.500 · All of the following requirements must be met: profit goals, consistency rule 40%, profit buffer · There is no fixed payout window · Profits are distributed within two business days · Payout Profit Split: Trader 90% / Lucid 10%',
   collectedAt: COLLECTED_AT,
   appliesToAccountSizes: SIZES,
 });
@@ -302,13 +302,15 @@ interface SizeTerms {
   dllFunded: number | null | 'conflict';
   micro: number;
   nano: number;
+  /** Meta mínima de lucro de cada ciclo de saque. */
+  payoutGoal: number;
 }
 
 const TERMS: Record<number, SizeTerms> = {
-  25000: { fee: 117.43, reset: 82, target: 1250, mll: 1000, dllEval: null, dllFunded: 'conflict', micro: 2, nano: 20 },
-  50000: { fee: 181.43, reset: 127, target: 3000, mll: 2000, dllEval: 1200, dllFunded: 1200, micro: 4, nano: 40 },
-  100000: { fee: 280.16, reset: 196.11, target: 6000, mll: 3000, dllEval: 1800, dllFunded: 1800, micro: 6, nano: 60 },
-  150000: { fee: 375.96, reset: 263.17, target: 9000, mll: 4500, dllEval: 2700, dllFunded: 2700, micro: 10, nano: 100 },
+  25000: { fee: 117.43, reset: 82, target: 1250, mll: 1000, dllEval: null, dllFunded: 'conflict', micro: 2, nano: 20, payoutGoal: 250 },
+  50000: { fee: 181.43, reset: 127, target: 3000, mll: 2000, dllEval: 1200, dllFunded: 1200, micro: 4, nano: 40, payoutGoal: 500 },
+  100000: { fee: 280.16, reset: 196.11, target: 6000, mll: 3000, dllEval: 1800, dllFunded: 1800, micro: 6, nano: 60, payoutGoal: 750 },
+  150000: { fee: 375.96, reset: 263.17, target: 9000, mll: 4500, dllEval: 2700, dllFunded: 2700, micro: 10, nano: 100, payoutGoal: 1000 },
 };
 
 function buildRecord(size: number): AccountSizeContractRecord {
@@ -380,6 +382,13 @@ function buildRecord(size: number): AccountSizeContractRecord {
       // Política de reembolso do LucidPro NÃO localizada nas fontes oficiais
       // (a "Refund Policy" do help center é do LucidDaily) → desconhecido.
       refundOnFirstPayout: sv<boolean>(null, 'unverified', [], undefined),
+      // Reconferido em 2026-12-22: consistência de 40% e meta são do ciclo e
+      // reiniciam a cada saque ("These conditions reset after every approved payout").
+      requireCycleNetProfit: sv(true, 'verified', [E_PAYOUTS.id]),
+      cycleProfitGoalUsd: {
+        first: sv(t.payoutGoal, 'verified', [E_PAYOUTS.id]),
+        subsequent: sv(t.payoutGoal, 'verified', [E_PAYOUTS.id]),
+      },
     },
     dailyLossResetClock: {
       time: '18:00',

@@ -167,7 +167,8 @@ function pickInitialFirms(firms: PropFirmPreset[], activeFirm: PropFirmPreset): 
     const validation = validateFirmContract(item);
     return (
       validation.isCompleteForSimulation &&
-      (item.fundedRules.payoutCycleDays.value ?? 0) > 0 &&
+      // 0 é válido: a Lucid não fixa janela de saque.
+      (item.fundedRules.payoutCycleDays.value ?? -1) >= 0 &&
       item.evaluationRules.dailyLossLimit.methodology !== 'unknown' &&
       item.fundedRules.dailyLossLimit.methodology !== 'unknown'
     );
@@ -2493,10 +2494,20 @@ export function PortfolioQuantModule({
                 <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
                   Busca exaustiva na grade discreta de multiplicadores por conta sobre a matriz conjunta.
                 </p>
-                <HedgeUnauthorizedTag
-                  firmId={resolvedAccounts.find((a) => findHedgingPolicy(a.firm.firmId))?.firm.firmId}
-                  className="mt-2"
-                />
+                {[
+                  ...new Map(
+                    resolvedAccounts
+                      .filter((a) => findHedgingPolicy(a.firm.firmId))
+                      .map((a) => [findHedgingPolicy(a.firm.firmId)!.firmId, a.firm] as const)
+                  ).values(),
+                ].map((firm) => (
+                  <HedgeUnauthorizedTag
+                    key={firm.firmId}
+                    firmId={firm.firmId}
+                    firmName={firm.name}
+                    className="mr-2 mt-2"
+                  />
+                ))}
               </div>
               {phase8Result.data?.status === 'optimal' && (
                 <button

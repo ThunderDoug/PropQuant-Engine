@@ -26,6 +26,8 @@ export interface ContractualAccountState {
   cumulativeProfitUsd: number;
   /** Prior trading-day P&L values for qualifying-day and consistency rules. */
   priorDailyPnlUsd?: number[];
+  /** Saques já recebidos na conta: decide a meta do 1º ciclo ou dos seguintes. */
+  payoutsReceivedUsd?: number;
   /** Number of elapsed trading days in the current evaluation phase. */
   priorTradingDays?: number;
   /** Optional override for the phase target when modeling a custom plan. */
@@ -249,7 +251,17 @@ export function calculateContractualPayoff(
   const payout = evaluatePayoutEligibility(
     roundCurrency(firm.accountSize + cumulativeProfit),
     fundedSteps,
-    firm
+    firm,
+    undefined,
+    undefined,
+    (accountState.payoutsReceivedUsd ?? 0) > 0
+      ? {
+          brokerCumulativePnlUsd: 0,
+          feesPaidCumulativeUsd: 0,
+          feeRefundUsd: 0,
+          payoutsReceivedCumulativeUsd: accountState.payoutsReceivedUsd,
+        }
+      : undefined
   );
 
   const scenarioAllowsPayout =

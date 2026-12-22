@@ -48,7 +48,7 @@ export function ContextToolbar({
   const [savedFeedback, setSavedFeedback] = useState(false);
   const activeFirm = firms.find((f) => f.id === selectedFirmId) ?? firms[0];
   const policyAlert = getFirmPolicyAlert(activeFirm?.firmId);
-  const modelGaps = getModelGapsNotice(activeFirm?.firmId);
+  const modelGaps = getModelGapsNotice(activeFirm);
   const editedNotice = activeFirm ? getEditedPresetNotice(activeFirm) : undefined;
 
   const firmNames = Array.from(new Set(firms.map((f) => f.name)));

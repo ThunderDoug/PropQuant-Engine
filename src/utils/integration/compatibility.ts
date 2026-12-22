@@ -345,6 +345,17 @@ function cap(preset: PropFirmPreset): DomainCapability[] {
     material: false,
   });
 
+  if (preset.fundedRules.cycleProfitGoalUsd) {
+    const { first, subsequent } = preset.fundedRules.cycleProfitGoalUsd;
+    out.push({
+      domain: 'payout',
+      capability: 'cycle_profit_goal',
+      level: 'supported',
+      reason: `meta de lucro por ciclo: $${first.value} no 1º e $${subsequent.value} nos seguintes`,
+      material: false,
+    });
+  }
+
   // --- Costs --------------------------------------------------------------
   const evalFeeL = valueLevel(preset.pricing.evaluationFee, 'taxa de avaliação');
   out.push({
@@ -461,7 +472,7 @@ export function assessEconomicCompatibility(
   }
 
   // --- Lacunas materiais da firma que o preset não representa ------------
-  for (const gap of getModelCoverage(preset.firmId)) {
+  for (const gap of getModelCoverage(preset)) {
     if (!gap.materialId) continue;
     domains.push({
       domain: gap.materialDomain ?? 'lifecycle',

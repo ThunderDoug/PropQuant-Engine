@@ -226,6 +226,11 @@ export interface AccountFundedScope {
   profitSplitPct: CV<number>;
   refundOnFirstPayout: CV<boolean>;
   refundOnPayoutNumber?: CV<number>;
+  /** Regras de ciclo e pós-saque. Declaradas por programa a partir da PRÓPRIA
+   *  evidência; ausentes = não aplicadas (nunca herdadas de outro programa). */
+  lockAfterFirstPayout?: CV<boolean>;
+  requireCycleNetProfit?: CV<boolean>;
+  cycleProfitGoalUsd?: { first: CV<number>; subsequent: CV<number> };
 }
 
 /**

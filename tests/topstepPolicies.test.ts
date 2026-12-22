@@ -26,7 +26,8 @@ function preset(id: string): PropFirmPreset {
 
 const standard = preset('topstep-50k');
 const consistency = preset('topstep-combine-50k-xfa');
-const otherFirm = preset('lucid-50k-flex');
+// Firma sem política de hedge registrada (a Lucid passou a ter uma).
+const otherFirm = preset('tradeify-select-flex-50k');
 const noop = () => {};
 
 const arb: ArbitrageInputs = {

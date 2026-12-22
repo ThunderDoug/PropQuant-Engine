@@ -489,6 +489,18 @@ export function materializePreset(input: MaterializeInput): MaterializeResult {
   if (String(drawdownMethodologyFunded).endsWith('_locked') && (drawdownLockFunded?.value ?? null) === null) {
     issues.push('metodologia de drawdown funded locked sem lockOffsetUsd declarado');
   }
+  // Regra de ciclo declarada sem valor confirmado bloqueia: ignorá-la liberaria
+  // saques que o contrato não permite.
+  for (const [label, rule] of [
+    ['lockAfterFirstPayout', account.funded.lockAfterFirstPayout],
+    ['requireCycleNetProfit', account.funded.requireCycleNetProfit],
+    ['cycleProfitGoalUsd.first', account.funded.cycleProfitGoalUsd?.first],
+    ['cycleProfitGoalUsd.subsequent', account.funded.cycleProfitGoalUsd?.subsequent],
+  ] as const) {
+    if (rule && (rule.value === null || rule.status !== 'verified')) {
+      issues.push(`${label} declarado sem valor verificado (${rule.status})`);
+    }
+  }
   if (issues.length > 0) return { ok: false, issues };
 
   const basisStatusOf = (
@@ -546,6 +558,7 @@ export function materializePreset(input: MaterializeInput): MaterializeResult {
     basis: drawdownBasisFunded as 'balance' | 'equity',
     lockOffsetUsd: drawdownLockFunded?.value ?? null,
     basisStatus: basisStatusFunded,
+    ...(account.funded.lockAfterFirstPayout?.value ? { lockAfterFirstPayout: true } : {}),
   };
 
   const consistencyEval: ConsistencyRule = {
@@ -623,6 +636,15 @@ export function materializePreset(input: MaterializeInput): MaterializeResult {
       refundOnFirstPayout: toContractualValue(account.funded.refundOnFirstPayout),
       ...(account.funded.refundOnPayoutNumber !== undefined
         ? { refundOnPayoutNumber: toContractualValue(account.funded.refundOnPayoutNumber) }
+        : {}),
+      ...(account.funded.requireCycleNetProfit?.value ? { requireCycleNetProfit: true } : {}),
+      ...(account.funded.cycleProfitGoalUsd
+        ? {
+            cycleProfitGoalUsd: {
+              first: toContractualValue(account.funded.cycleProfitGoalUsd.first),
+              subsequent: toContractualValue(account.funded.cycleProfitGoalUsd.subsequent),
+            },
+          }
         : {}),
     },
   };

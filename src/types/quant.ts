@@ -213,6 +213,16 @@ export interface FundedAccountRules {
   /** O saque exige lucro líquido positivo no ciclo (desde o último saque) e a
    *  consistência funded é medida sobre esse lucro, não sobre o saldo acumulado. */
   requireCycleNetProfit?: boolean;
+  /** Lucro líquido mínimo do CICLO de saque (reinicia a cada saque) — ex.:
+   *  LucidPro $500; LucidDirect 50K $3.000 no 1º ciclo e $2.500 nos seguintes. */
+  cycleProfitGoalUsd?: CycleProfitGoal;
+}
+
+export interface CycleProfitGoal {
+  /** Meta do ciclo que antecede o 1º saque. */
+  first: ContractualValue<number>;
+  /** Meta de cada ciclo após um saque aprovado. */
+  subsequent: ContractualValue<number>;
 }
 
 export interface PropFirmPreset {

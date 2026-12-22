@@ -31,7 +31,8 @@ import {
 
 const preset = (id: string) => DEFAULT_PROP_FIRMS_2026.find((f) => f.id === id)!;
 const topstep = preset('topstep-50k');
-const other = preset('lucid-50k-flex');
+// Firma sem política de hedge registrada (a Lucid passou a ter uma).
+const other = preset('tradeify-select-flex-50k');
 const noop = () => {};
 
 const arb: ArbitrageInputs = {
@@ -185,7 +186,7 @@ test('catálogo salvo legado não mantém hedge como estratégia permitida na To
 });
 
 test('exportações levam a marca junto, só para a Topstep', () => {
-  const sims = [savedSimulation('Topstep'), savedSimulation('Lucid Trading')];
+  const sims = [savedSimulation('Topstep'), savedSimulation('Tradeify')];
   const csv = exportSimulationsToCsv(sims).split('\n');
   assert.ok(csv[0]!.includes('Hedge_Sem_Autorizacao'));
   assert.deepEqual(csv.slice(1).map((row) => row.endsWith('sim"')), [true, false]);

@@ -8,8 +8,8 @@
  * oficial "does not have an evaluation phase" (`12890148`) — os campos de
  * `evaluation.*` do registro espelham os termos PUBLICADOS da conta única
  * (mapeamento documentado, nunca default silencioso):
- *   - phase1Target = "Profit Goal 1" da tabela de payouts (1.500/3.000/
- *     6.000/9.000) — primeiro objetivo de payout, NÃO um alvo de avaliação;
+ *   - phase1Target = 0 + verified (não há avaliação); as metas de saque
+ *     (Profit Goal 1 e 2+) ficam em `funded.cycleProfitGoalUsd`;
  *   - phase2 = 0 + verified (não existe segunda fase);
  *   - minTradingDays = 0 (lista FECHADA de critérios de payout não inclui
  *     dias; listing da store "Trading Days:8/10" = cópia divergente,
@@ -303,7 +303,8 @@ export const LUCID_DIRECT_PROGRAM: PropFirmProgram = {
 
 interface DirectSizeTerms {
   fee: number;
-  target1: number; // Profit Goal 1 (mapeado para phase1Target)
+  target1: number; // Profit Goal 1 (1º ciclo de saque)
+  target2: number; // Profit Goal 2+ (ciclos seguintes)
   mll: number;
   dll: number | null; // Fixed DLL (25K = None)
   capTier1: number; // Payouts 1-3
@@ -313,10 +314,10 @@ interface DirectSizeTerms {
 }
 
 const TERMS: Record<number, DirectSizeTerms> = {
-  25000: { fee: 329, target1: 1500, mll: 1000, dll: null, capTier1: 1000, capTier2: 1000, mini: 2, micro: 20 },
-  50000: { fee: 515, target1: 3000, mll: 2000, dll: 1200, capTier1: 2000, capTier2: 2500, mini: 4, micro: 40 },
-  100000: { fee: 700, target1: 6000, mll: 3500, dll: 2100, capTier1: 2500, capTier2: 3000, mini: 6, micro: 60 },
-  150000: { fee: 836, target1: 9000, mll: 5000, dll: 3000, capTier1: 3000, capTier2: 3500, mini: 10, micro: 100 },
+  25000: { fee: 329, target1: 1500, target2: 1250, mll: 1000, dll: null, capTier1: 1000, capTier2: 1000, mini: 2, micro: 20 },
+  50000: { fee: 515, target1: 3000, target2: 2500, mll: 2000, dll: 1200, capTier1: 2000, capTier2: 2500, mini: 4, micro: 40 },
+  100000: { fee: 700, target1: 6000, target2: 3500, mll: 3500, dll: 2100, capTier1: 2500, capTier2: 3000, mini: 6, micro: 60 },
+  150000: { fee: 836, target1: 9000, target2: 4500, mll: 5000, dll: 3000, capTier1: 3000, capTier2: 3500, mini: 10, micro: 100 },
 };
 
 function buildRecord(size: number): AccountSizeContractRecord {
@@ -351,9 +352,9 @@ function buildRecord(size: number): AccountSizeContractRecord {
           },
         }
       : {}),
-    rulesSummary: `LucidDirect ${size / 1000}K · conta Instant SEM avaliação (artigo: "does not have an evaluation phase") — phase1Target =0 verified (sem meta de avaliação; motor usa input do usuário). Metas de payout (não modeladas como campo): Profit Goal1 $${t.target1.toLocaleString('pt-BR')} / Goal2+ recorrente por ciclo (artigo de payouts). MLL $${t.mll.toLocaleString('pt-BR')} EOD trailing (trava initial+$100), basis balance. DLL: ${noDll ? 'NENHUMA (25K — payouts em schedule EOD; sem LucidScale)' : `Fixed $${t.dll!.toLocaleString('pt-BR')} que vira LucidScale (60% × maior lucro EOD, dinâmico — não modelado em preset) após a trail`}. Consistência20% só no funded (maior dia ≤20% do lucro do ciclo). Payout: meta reseta a $0 por ciclo, min $${(t.capTier1).toLocaleString('pt-BR')}–${(t.capTier2).toLocaleString('pt-BR')} por request (tiers1-3/4-5), sem janela fixa, split90, sem buffer, refund não aplicável. Clock18:00 America/New_York (evidenced — FAQ+11404729 nomeiam Direct). News permitida; hedging/microscalping/HFT proibidos.`,
+    rulesSummary: `LucidDirect ${size / 1000}K · conta Instant SEM avaliação (artigo: "does not have an evaluation phase") — phase1Target =0 verified (sem meta de avaliação; motor usa input do usuário). Metas de saque por ciclo (aplicadas pelo motor): Profit Goal1 $${t.target1.toLocaleString('pt-BR')} / Goal2+ recorrente por ciclo (artigo de payouts). MLL $${t.mll.toLocaleString('pt-BR')} EOD trailing (trava initial+$100), basis balance. DLL: ${noDll ? 'NENHUMA (25K — payouts em schedule EOD; sem LucidScale)' : `Fixed $${t.dll!.toLocaleString('pt-BR')} que vira LucidScale (60% × maior lucro EOD, dinâmico — não modelado em preset) após a trail`}. Consistência20% só no funded (maior dia ≤20% do lucro do ciclo). Payout: meta reseta a $0 por ciclo, min $${(t.capTier1).toLocaleString('pt-BR')}–${(t.capTier2).toLocaleString('pt-BR')} por request (tiers1-3/4-5), sem janela fixa, split90, sem buffer, refund não aplicável. Clock18:00 America/New_York (evidenced — FAQ+11404729 nomeiam Direct). News permitida; hedging/microscalping/HFT proibidos.`,
     operationalAlert:
-      `LucidScale DLL é DINÂMICO (60% × maior lucro EOD) — preset modela apenas o Fixed DLL inicial; após a Initial Trail Balance o motor não reproduz a escala. Metas de payout NÃO são campo de preset: Profit Goal1 $${t.target1.toLocaleString('pt-BR')} + Goal2+ $${(size === 25000 ? 1250 : size === 50000 ? 2500 : size === 100000 ? 3500 : 4500).toLocaleString('pt-BR')} (recorrente por ciclo; phase1Target =0 verified por ser conta Instant sem avaliação). Max payout registrado = tier "Payouts 1-3" (tabela tem também "Payouts 4-5"; estrutura ATUAL: Payout5 = máximo → move-to-live, sem6ª; estrutura legada: "sixth and final" com teto de payouts6+ não publicado — ver artefato LUCID_DIRECT_PAYOUT_TIERS). Listing store divergente:25K TDV/NT MLL $1.500 (vs $1.000 help center+Rithmic) e "Trading Days:8/10" vs critérios de payout sem requisito de dias. Payouts On-Demand (50K+): janela6:00 PM–3:45 PM ET;25K segue schedule EOD.`,
+      `LucidScale DLL é DINÂMICO (60% × maior lucro EOD) — preset modela apenas o Fixed DLL inicial; após a Initial Trail Balance o motor não reproduz a escala. Metas de saque por ciclo aplicadas pelo motor: Profit Goal1 $${t.target1.toLocaleString('pt-BR')} + Goal2+ $${t.target2.toLocaleString('pt-BR')} (recorrente por ciclo; phase1Target =0 verified por ser conta Instant sem avaliação). Max payout registrado = tier "Payouts 1-3" (tabela tem também "Payouts 4-5"; estrutura ATUAL: Payout5 = máximo → move-to-live, sem6ª; estrutura legada: "sixth and final" com teto de payouts 6+ não publicado — ver artefato LUCID_DIRECT_PAYOUT_TIERS). Listing store divergente:25K TDV/NT MLL $1.500 (vs $1.000 help center+Rithmic) e "Trading Days:8/10" vs critérios de payout sem requisito de dias. Payouts On-Demand (50K+): janela6:00 PM–3:45 PM ET;25K segue schedule EOD.`,
     positionLimits: {
       maxMiniLots: t.mini,
       maxMicroLots: t.micro,
@@ -369,9 +370,8 @@ function buildRecord(size: number): AccountSizeContractRecord {
       // Conta SEM avaliação: valor0 EXPLÍCITO + verified (audit-data:
       // Instant ⇒ phase1Target ≤0; builder exige valor não-null — precedente
       // do phase2=0). As metas de PAYOUT (Profit Goal 1 = $1.500/$3.000/
-      // $6.000/$9.000 e Goal 2+ recorrente) não são campo de preset (a
-      // engine não modela goal de ciclo) — valores preservados no excerpt de
-      // E_PAYOUTS e no operationalAlert, nunca defaultados aqui.
+      // $6.000/$9.000 e Goal 2+ recorrente) não são metas de avaliação: ficam
+      // em `funded.cycleProfitGoalUsd`, nunca aqui.
       phase1TargetUsd: sv(0, 'verified', [E_FUNDED.id, E_PAYOUTS.id]),
       // Não existe segunda fase de avaliação (fonte: funded "does not have
       // an evaluation phase").
@@ -408,6 +408,13 @@ function buildRecord(size: number): AccountSizeContractRecord {
       profitSplitPct: sv(90, 'verified', [E_PAYOUTS.id, E_FUNDED.id]),
       // Política firm-wide: não reembolsável uma vez negociada a conta.
       refundOnFirstPayout: sv(false, 'verified', [E_REFUNDS.id]),
+      // Reconferido em 2026-12-22: consistência de 20% e metas são do ciclo e
+      // reiniciam a cada saque.
+      requireCycleNetProfit: sv(true, 'verified', [E_PAYOUTS.id]),
+      cycleProfitGoalUsd: {
+        first: sv(t.target1, 'verified', [E_PAYOUTS.id]),
+        subsequent: sv(t.target2, 'verified', [E_PAYOUTS.id]),
+      },
     },
     // Evidenced: FAQ Q01 + artigo 11404729 nomeiam LucidDirect
     // ("positions must be closed by4:45 PM … resumes at6:00 PM EST").

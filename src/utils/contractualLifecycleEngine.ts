@@ -171,9 +171,15 @@ function finite(value: number): boolean { return Number.isFinite(value); }
 
 function requiredRuleValue(
   value: { value: number | null; status: string },
-  label: string
+  label: string,
+  { allowZero = false }: { allowZero?: boolean } = {}
 ): number {
-  if (value.value === null || !finite(value.value) || value.value <= 0 || value.status === 'missing') {
+  if (
+    value.value === null ||
+    !finite(value.value) ||
+    (allowZero ? value.value < 0 : value.value <= 0) ||
+    value.status === 'missing'
+  ) {
     throw new Error(`Cannot simulate contractual lifecycle: ${label} is missing or invalid.`);
   }
   return value.value;
@@ -199,7 +205,12 @@ function getRules(account: LifecycleAccountConfig) {
   if (dailyLoss.methodology !== 'none') {
     dailyLossUsd = requiredRuleValue(dailyLoss.amountUsd, `${account.accountId} dailyLossLimit.amountUsd`);
   }
-  if (funded) requiredRuleValue(account.firm.fundedRules.payoutCycleDays, `${account.accountId} payoutCycleDays`);
+  if (funded) {
+    // 0 é valor contratual: "There is no fixed payout window" (Lucid).
+    requiredRuleValue(account.firm.fundedRules.payoutCycleDays, `${account.accountId} payoutCycleDays`, {
+      allowZero: true,
+    });
+  }
   return { drawdown, drawdownUsd, dailyLoss, dailyLossUsd };
 }
 
@@ -353,6 +364,10 @@ export function runContractualLifecycleSimulation(
         0,
         dailyRules.dailyLoss.methodology === 'equity_based'
           ? Math.max(0, state.sessionStartEquityUsd - (openingEquity + adversePnl))
+          : dailyRules.dailyLoss.methodology === 'max_balance_equity'
+          // Referência = maior entre saldo e equity na abertura (paridade com daily.ts).
+          ? Math.max(state.sessionStartBalanceUsd, state.sessionStartEquityUsd) -
+            (openingEquity + adversePnl)
           : Math.max(0, state.sessionStartBalanceUsd - (openingBalance + Math.min(0, adversePnl)))
       );
       const dailyLossRemaining = dailyRules.dailyLossUsd === null
@@ -407,6 +422,7 @@ export function runContractualLifecycleSimulation(
           cumulativeProfitUsd: state.cumulativeProfitUsd,
           priorDailyPnlUsd: state.priorDailyPnlUsd,
           priorTradingDays: state.priorTradingDays,
+          payoutsReceivedUsd: state.realizedPayoutTotalUsd,
         } satisfies ContractualAccountState,
         scenarioOutcome: { ...outcome, grossPnlUsd: dailyPnl, accountStatus: violation ? 'breached' : outcome.accountStatus },
       });
@@ -447,6 +463,10 @@ export function runContractualLifecycleSimulation(
           realizedPayout = requested;
           state.balanceUsd -= requested;
           state.equityUsd -= requested;
+          // Saque não é perda: a referência da sessão desce junto, senão um passo
+          // seguinte na mesma sessão acusaria daily loss pelo valor sacado.
+          state.sessionStartBalanceUsd -= requested;
+          state.sessionStartEquityUsd -= requested;
           state.cumulativeProfitUsd -= requested;
           state.realizedPayoutTotalUsd += requested;
           totalRealizedPayoutUsd += requested;

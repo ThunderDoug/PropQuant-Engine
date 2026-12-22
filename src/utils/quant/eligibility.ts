@@ -211,6 +211,21 @@ export function evaluatePayoutEligibility(
   if (rules.requireCycleNetProfit && cycleNetProfitUsd <= 0) {
     blockedReasons.push('Ciclo de saque sem lucro líquido positivo desde o último saque.');
   }
+  if (rules.cycleProfitGoalUsd) {
+    const goal =
+      (hedgeContext?.payoutsReceivedCumulativeUsd ?? 0) > 0
+        ? rules.cycleProfitGoalUsd.subsequent
+        : rules.cycleProfitGoalUsd.first;
+    if (goal.status === 'missing' || goal.value === null) {
+      blockedReasons.push('Meta de lucro do ciclo de saque ausente no contrato.');
+    } else if (cycleNetProfitUsd < goal.value) {
+      blockedReasons.push(
+        `Lucro do ciclo (${formatUsd(cycleNetProfitUsd)}) abaixo da meta contratual do ciclo de saque (${formatUsd(
+          goal.value
+        )}).`
+      );
+    }
+  }
 
   const consistencyEval = evaluateConsistency(
     positiveDays,
