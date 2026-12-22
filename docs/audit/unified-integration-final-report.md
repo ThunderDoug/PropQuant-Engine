@@ -74,4 +74,4 @@ Uma pergunta não resolvida não impede a simulação econômica nem é converti
 
 Catálogo `2026-nov-contractual-v4` preservado; nenhuma versão foi silenciosamente promovida. Histórico preserva a versão que alimentou cada evento. Handoffs e resultados econômicos: documentos `finalization-deep-research-handoffs.md` e `unified-economic-validation.md`.
 
-Branch `arena/d67498fd-propquant-engine`. SHA final e CI devem ser inscritos aqui após commit/push e consulta ao GitHub. PR #21 não foi mesclado nem fechado; `main` e deploy permanecem intocados.
+Branch `arena/d67498fd-propquant-engine`. Implementação e testes: commit `c58a7d89776a66516ac97f1425ac17120d30dc24`; GitHub CI run `51073220963` (push em `c58a7d8`), conclusão `success`. Este relatório é atualizado num commit documental subsequente da mesma branch. PR #21 não foi mesclado nem fechado; `main` e deploy permanecem intocados.
