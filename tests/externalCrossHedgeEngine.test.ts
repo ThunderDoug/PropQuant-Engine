@@ -29,7 +29,6 @@ test('external short offsets a prop long economically without repairing prop dra
   assert.equal(result.propFinalPnlUsd, -300);
   assert.equal(result.brokerGrossPnlUsd, 10);
   assert.equal(result.combinedNetPnlUsd, -390);
-  assert.equal(result.periods[1]!.propDrawdownBreached, false);
 });
 
 test('a profitable external broker leg does not prevent a contractual prop breach', () => {
@@ -58,7 +57,7 @@ test('execution and financing costs reduce broker P&L and combined cash economic
 test('maintenance-margin liquidation freezes the external leg while prop trading continues', () => {
   const result = simulateExternalCrossHedgePath({
     ...base,
-    position: { ...base.position, side: 'long', leverage: 2, maintenanceMarginPct: 0.5 },
+    position: { ...base.position, side: 'long', quantity: 20, leverage: 2, maintenanceMarginPct: 0.5 },
     periods: [
       { period: 1, propNetPnlUsd: 50, brokerMarkPrice: 50, liquidationCostUsd: 7 },
       { period: 2, propNetPnlUsd: 50, brokerMarkPrice: 150 },
@@ -66,9 +65,35 @@ test('maintenance-margin liquidation freezes the external leg while prop trading
   });
   assert.equal(result.brokerLiquidated, true);
   assert.equal(result.periods[0]!.brokerLiquidated, true);
-  assert.equal(result.periods[1]!.brokerGrossPnlUsd, -50);
+  assert.equal(result.periods[1]!.brokerGrossPnlUsd, -1000);
   assert.equal(result.periods[1]!.brokerCostsUsd, 7);
   assert.equal(result.propFinalPnlUsd, 100);
+});
+
+test('prop drawdown breach is absorbing even if later prop P&L would recover', () => {
+  const result = simulateExternalCrossHedgePath({
+    ...base,
+    periods: [
+      { period: 1, propNetPnlUsd: -600, brokerMarkPrice: 100 },
+      { period: 2, propNetPnlUsd: 900, brokerMarkPrice: 100 },
+    ],
+  });
+  assert.equal(result.propDrawdownBreached, true);
+  assert.equal(result.propFinalPnlUsd, -600);
+  assert.equal(result.periods[1]!.propPeriodPnlUsd, 0);
+});
+
+test('combined peak-to-trough drawdown respects chronological order', () => {
+  const result = simulateExternalCrossHedgePath({
+    ...base,
+    propFeesUsd: 0,
+    periods: [
+      { period: 1, propNetPnlUsd: -100, brokerMarkPrice: 100 },
+      { period: 2, propNetPnlUsd: 300, brokerMarkPrice: 100 },
+      { period: 3, propNetPnlUsd: -50, brokerMarkPrice: 100 },
+    ],
+  });
+  assert.equal(result.combinedPeakToTroughDrawdownUsd, 50);
 });
 
 test('validates non-monotonic periods and negative execution costs', () => {

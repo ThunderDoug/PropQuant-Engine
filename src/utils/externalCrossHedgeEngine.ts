@@ -12,39 +12,27 @@ export type ExternalBrokerPositionSide = 'long' | 'short';
 
 export interface ExternalCrossHedgePosition {
   side: ExternalBrokerPositionSide;
-  /** Position size in lots/contracts, strictly positive. */
   quantity: number;
-  /** Contract multiplier: quote-currency units per 1.0 price move per quantity. */
   contractMultiplier: number;
   entryPrice: number;
-  /** Quote currency converted to USD. Must be positive. */
   quoteToUsd: number;
-  /** Account leverage, e.g. 20 means 20:1. */
   leverage: number;
-  /** Maintenance margin as a fraction of current notional, e.g. 0.5 = 50%. */
   maintenanceMarginPct: number;
   brokerStartingCapitalUsd: number;
 }
 
 export interface ExternalCrossHedgePeriod {
   period: number;
-  /** Net prop-account P&L for this period, after prop-side trading costs. */
   propNetPnlUsd: number;
-  /** Broker instrument mark price at the end of this period. */
   brokerMarkPrice: number;
-  /** Explicit broker commissions, spread and slippage for this period. */
   brokerExecutionCostsUsd?: number;
-  /** Explicit financing/swap/borrow costs for this period. */
   brokerFinancingCostsUsd?: number;
-  /** Extra cost charged if maintenance-margin liquidation occurs in this period. */
   liquidationCostUsd?: number;
 }
 
 export interface ExternalCrossHedgeInput {
   position: ExternalCrossHedgePosition;
-  /** Positive loss threshold of the prop account; independent of broker equity. */
   propMaxLossUsd: number;
-  /** Challenge, activation and other prop-side cash fees already paid. */
   propFeesUsd: number;
   periods: ExternalCrossHedgePeriod[];
 }
@@ -120,11 +108,6 @@ function validate(input: ExternalCrossHedgeInput): void {
   if (errors.length) throw new Error(`Invalid external cross-hedge input: ${errors.join(' ')}`);
 }
 
-/**
- * Calculates both legs without netting away contractual or broker-specific
- * failure. Prop breach is tested only against prop P&L; broker liquidation is
- * tested only against broker equity and maintenance margin.
- */
 export function simulateExternalCrossHedgePath(
   input: ExternalCrossHedgeInput
 ): ExternalCrossHedgeResult {
@@ -133,18 +116,21 @@ export function simulateExternalCrossHedgePath(
   const direction = p.side === 'long' ? 1 : -1;
   const notional = (price: number) => Math.abs(price * p.quantity * p.contractMultiplier * p.quoteToUsd);
   let propCumulative = 0;
+  let propBreached = false;
   let brokerCosts = 0;
   let brokerGross = 0;
   let liquidated = false;
   let peakMargin = 0;
   let minimumBrokerEquity = p.brokerStartingCapitalUsd;
   let combinedPeak = -input.propFeesUsd;
-  let combinedTrough = combinedPeak;
   let maxCombinedDrawdown = 0;
   const results: ExternalCrossHedgePeriodResult[] = [];
 
   for (const item of input.periods) {
-    propCumulative = roundUsd(propCumulative + item.propNetPnlUsd);
+    const appliedPropPnl = propBreached ? 0 : item.propNetPnlUsd;
+    propCumulative = roundUsd(propCumulative + appliedPropPnl);
+    if (propCumulative <= -input.propMaxLossUsd + EPSILON) propBreached = true;
+
     if (!liquidated) {
       brokerGross = roundUsd((item.brokerMarkPrice - p.entryPrice) * direction * p.quantity * p.contractMultiplier * p.quoteToUsd);
       brokerCosts = roundUsd(brokerCosts + (item.brokerExecutionCostsUsd ?? 0) + (item.brokerFinancingCostsUsd ?? 0));
@@ -158,25 +144,22 @@ export function simulateExternalCrossHedgePath(
       brokerEquity = roundUsd(p.brokerStartingCapitalUsd + brokerGross - brokerCosts);
       liquidated = true;
     }
-    if (liquidated && results.length > 0 && results[results.length - 1].brokerLiquidated) {
-      // Position is closed: freeze the last realized broker result and equity.
-      brokerGross = results[results.length - 1].brokerGrossPnlUsd;
-      brokerCosts = results[results.length - 1].brokerCumulativeCostsUsd;
-      brokerEquity = results[results.length - 1].brokerEquityUsd;
+    if (liquidated && results.length > 0 && results[results.length - 1]!.brokerLiquidated) {
+      brokerGross = results[results.length - 1]!.brokerGrossPnlUsd;
+      brokerCosts = results[results.length - 1]!.brokerCumulativeCostsUsd;
+      brokerEquity = results[results.length - 1]!.brokerEquityUsd;
     }
     const brokerNet = roundUsd(brokerGross - brokerCosts);
     const finalMargin = liquidated ? 0 : marginRequired;
     const utilization = brokerEquity > 0 && finalMargin > 0 ? roundUsd((finalMargin / brokerEquity) * 100) : null;
     const combined = roundUsd(propCumulative + brokerNet - input.propFeesUsd);
-    const propBreached = propCumulative <= -input.propMaxLossUsd + EPSILON;
     peakMargin = Math.max(peakMargin, finalMargin);
     minimumBrokerEquity = Math.min(minimumBrokerEquity, brokerEquity);
     combinedPeak = Math.max(combinedPeak, combined);
-    combinedTrough = Math.min(combinedTrough, combined);
-    maxCombinedDrawdown = Math.max(maxCombinedDrawdown, combinedPeak - combinedTrough);
+    maxCombinedDrawdown = Math.max(maxCombinedDrawdown, combinedPeak - combined);
     results.push({
       period: item.period,
-      propPeriodPnlUsd: roundUsd(item.propNetPnlUsd),
+      propPeriodPnlUsd: roundUsd(appliedPropPnl),
       propCumulativePnlUsd: propCumulative,
       propDrawdownBreached: propBreached,
       brokerMarkPrice: item.brokerMarkPrice,
@@ -192,12 +175,12 @@ export function simulateExternalCrossHedgePath(
     });
   }
 
-  const last = results[results.length - 1];
+  const last = results[results.length - 1]!;
   return {
     periods: results,
     propFeesUsd: roundUsd(input.propFeesUsd),
     propFinalPnlUsd: propCumulative,
-    propDrawdownBreached: last.propDrawdownBreached,
+    propDrawdownBreached: propBreached,
     brokerGrossPnlUsd: brokerGross,
     brokerCostsUsd: brokerCosts,
     brokerNetPnlUsd: roundUsd(brokerGross - brokerCosts),
@@ -208,8 +191,9 @@ export function simulateExternalCrossHedgePath(
     combinedNetPnlUsd: roundUsd(propCumulative + brokerGross - brokerCosts - input.propFeesUsd),
     combinedPeakToTroughDrawdownUsd: roundUsd(maxCombinedDrawdown),
     modelingNotes: [
+      'Prop drawdown breach is absorbing: later prop P&L is not applied after account termination.',
       'The prop-account drawdown is evaluated independently; external broker profits never restore prop-account equity or eligibility.',
-      'Broker P&L is mark-to-market from the supplied entry price and broker mark prices; direction, quantity, multiplier and FX conversion are explicit.',
+      'Broker P&L is mark-to-market from supplied entry and broker mark prices; direction, quantity, multiplier and FX conversion are explicit.',
       'Broker commissions, spread/slippage and financing are explicit scenario costs; omitted costs are zero, not estimated.',
       'Broker margin and maintenance margin are modeled independently from the prop firm.',
       'Liquidation closes the broker leg at the supplied mark and freezes its P&L; subsequent prop P&L continues.',
