@@ -583,6 +583,507 @@
       "lastVerifiedAt": "2026-12-10",
       "nextAction": "Monitorar publicação de valores do aditivo DLL ON.",
       "ownerStatus": "preserved"
+    },
+    {
+      "firm": "funding-pips",
+      "accountSize": null,
+      "conflictingEvidenceRefs": [],
+      "affectedPresetIds": [
+        "funding-pips-std-100k",
+        "funding-pips-pro-100k",
+        "funding-pips-std-10k",
+        "funding-pips-std-25k",
+        "funding-pips-pro-10k"
+      ],
+      "lastVerifiedAt": "2026-12-21",
+      "ownerStatus": "preserved",
+      "id": "unc-fp-daily-loss-basis",
+      "program": "funding-pips-std",
+      "facet": "dailyLoss",
+      "field": "evaluationRules.dailyLossLimit.methodology",
+      "currentStatus": "resolved",
+      "question": "Qual é a base de referência do daily loss: equity fixo ou maior(saldo, equity) na abertura da sessão (00:00 CEST)? (FP-05)",
+      "evidenceRefs": [
+        "fp-ev-std-terms-2026-12"
+      ],
+      "financialImpact": "Com floating negativo na abertura, a perda medida cresce em |floating| vs equity fixo — exemplos hand-checked em tests/dailyLossMaxBalanceEquity.test.ts: realizada −$3.000 + floating −$2.000 toca o limite de $5.000 (equity_based sobreviveria). Fronteiras ±$0,01 deslocam com o floating.",
+      "operationalImpact": "Modelado como nova metodologia explícita max_balance_equity no motor compartilhado (3A): daily.ts + monteCarlo.ts via computeWorstDailyLossUsd; 10 regras DLL dos 5 presets FP migrados; sem floating informado o comportamento é idêntico a equity_based (bit-idêntico testado). Demais firmantes inalterados (matriz antes/depois testada).",
+      "resolutionOptions": [
+        {
+          "option": "A — manter equity_based com nota de limitação",
+          "description": "Motor subestima a perda quando saldo > equity (floating negativo na abertura).",
+          "status": "rejected — divergente da fórmula oficial (T&C §8b)"
+        },
+        {
+          "option": "B — nova metodologia explícita max_balance_equity (3A)",
+          "description": "Referência max(saldo, equity) na abertura; preserva balance_based/equity_based; default técnico rotulado.",
+          "status": "ADOPTED — reconciliação 3A (commit 230feea)"
+        }
+      ],
+      "resolutionDecision": "Adotada a opção B: metodologia max_balance_equity implementada e testada (matriz saldo>equity, equity>saldo, igualdade, ±floating, fronteiras ±$0,01, reset/DST, paridade MC CRN).",
+      "decisionRationale": "A fórmula maior(saldo, equity) é textual no T&C §8b (fonte oficial). O RÓTULO da metodologia no motor é default técnico, não contrato verificado (decisão 3A): os valores 3%/5% seguem não verificados (unc-fp-daily-loss-limits). Implementação e testes NÃO promovem verificação.",
+      "nextAction": "Ratificação do usuário sobre o default técnico 3A; re-verificação dos limites 3%/5% junto à fonte oficial."
+    },
+    {
+      "firm": "funding-pips",
+      "accountSize": null,
+      "conflictingEvidenceRefs": [],
+      "affectedPresetIds": [
+        "funding-pips-std-100k",
+        "funding-pips-pro-100k",
+        "funding-pips-std-10k",
+        "funding-pips-std-25k",
+        "funding-pips-pro-10k"
+      ],
+      "lastVerifiedAt": "2026-12-21",
+      "ownerStatus": "preserved",
+      "id": "unc-fp-daily-loss-limits",
+      "program": "funding-pips-std",
+      "facet": "dailyLoss",
+      "field": "evaluationRules.dailyLossLimit.amountUsd",
+      "currentStatus": "unresolved",
+      "question": "Quais limites diários valem por programa/configuração: Std 3% OU 5% (selecionável no checkout), Pro 3%, Flex 4%? (FP-02)",
+      "evidenceRefs": [
+        "fp-ev-std-terms-2026-12",
+        "fp-ev-std-page-2026-12"
+      ],
+      "financialImpact": "O limite diário dimensiona o buffer de sobrevivência: 3% vs 5% do Std muda o nº de dias de perda suportados em ~67% (10%/3%≈3,3 dias vs 10%/5%=2 dias de perda máxima). Não quantificável sem a configuração escolhida por conta.",
+      "operationalImpact": "Presets FP modelam Std com 3% ($1.500/5K … $3.000/100K) e Pro com 3% ($300/10K, $3.000/100K) — configuração NÃO confirmada por conta; unverified+nota. Janela reset 00:00 Europe/Berlin modelada (verificado).",
+      "resolutionOptions": [
+        {
+          "option": "A — modelar Std 3% (conservador para daily maior; menos conservador para breach)",
+          "description": "3% é o default rotulado do preset.",
+          "status": "ADOPTED — rótulo unverified, configuração por conta não verificada"
+        },
+        {
+          "option": "B — modelar Std 5%",
+          "description": "Alternativa do checkout; exige seleção por conta.",
+          "status": "not_adopted — sem dado da conta"
+        }
+      ],
+      "resolutionDecision": "Configuração mantida como NÃO resolvida: presets rotulados unverified com a ambiguidade 3%/5% registrada (decisão 1: não promover).",
+      "decisionRationale": "Duas configurações oficiais coexistem; escolher sem saber a do checkout fabricaria valor. O weakest-material-field rule mantém o preset inteiro unverified.",
+      "nextAction": "Obter a configuração por conta (checkout/help center) e re-verificar."
+    },
+    {
+      "firm": "funding-pips",
+      "accountSize": null,
+      "conflictingEvidenceRefs": [
+        "fp-ev-pro-lead-rules-2026-12",
+        "fp-ev-pro-blog-2026-12"
+      ],
+      "affectedPresetIds": [
+        "funding-pips-std-100k",
+        "funding-pips-pro-100k",
+        "funding-pips-std-10k",
+        "funding-pips-std-25k",
+        "funding-pips-pro-10k"
+      ],
+      "lastVerifiedAt": "2026-12-21",
+      "ownerStatus": "preserved",
+      "id": "unc-fp-pro-mindays-date",
+      "program": "funding-pips-pro",
+      "facet": "targets",
+      "field": "evaluationRules.minTradingDays.effectiveDate",
+      "currentStatus": "conflict",
+      "question": "A partir de quando o minDays 0 do Pro vale: 26/Ago/2026 (bestprops) ou 28/Set/2026 (proptradingvibes/prop-memo)? (FP-07)",
+      "evidenceRefs": [
+        "fp-ev-pro-lead-rules-2026-12",
+        "fp-ev-pro-blog-2026-12",
+        "fp-ev-pro-page-2026-12"
+      ],
+      "financialImpact": "Min 0 vs 3 dias altera o tempo até elegibilidade de payout (3 dias de atraso de caixa) e a janela de simulação; sem probabilidade publicada o efeito é qualitativo.",
+      "operationalImpact": "Presets Pro modelam minDays 0 (valor ATUAL verificado na página do produto); a DATA de vigência fica em conflito registrado. Nenhuma regra usa a data para gates.",
+      "resolutionOptions": [
+        {
+          "option": "A — 26/Ago/2026",
+          "description": "Data segundo bestprops (terceiro).",
+          "status": "conflicting_with_B"
+        },
+        {
+          "option": "B — 28/Set/2026",
+          "description": "Data segundo proptradingvibes/prop-memo (terceiros).",
+          "status": "conflicting_with_A"
+        },
+        {
+          "option": "C — fonte oficial",
+          "description": "Blog oficial menciona a janela Ago/Set sem data exata.",
+          "status": "insufficient_evidence — conflito preservado (nunca por cronologia/votação)"
+        }
+      ],
+      "resolutionDecision": "Conflito PRESERVADO sem resolução (regra central Stage E: nunca cronologia/votação).",
+      "decisionRationale": "Nenhuma fonte oficial data a mudança com precisão; terceiros divergem em ~1 mês. O valor atual (0) é o verificado nas páginas atuais.",
+      "nextAction": "Pedir data oficial de vigência ao suporte; re-buscar help center."
+    },
+    {
+      "firm": "funding-pips",
+      "accountSize": null,
+      "conflictingEvidenceRefs": [
+        "fp-ev-std-terms-2026-12",
+        "fp-ev-std-objectives-2026-12"
+      ],
+      "affectedPresetIds": [],
+      "lastVerifiedAt": "2026-12-21",
+      "ownerStatus": "preserved",
+      "id": "unc-fp-flex-p2-target",
+      "program": "funding-pips-std",
+      "facet": "targets",
+      "field": "2-Step Flex phase2Target.amountUsd",
+      "currentStatus": "conflict",
+      "question": "O alvo da Fase 2 do 2-Step Flex é 6% (T&C §8c) ou 8% (Trading Objectives)? (FP-11)",
+      "evidenceRefs": [
+        "fp-ev-std-terms-2026-12",
+        "fp-ev-std-objectives-2026-12",
+        "fp-ev-std-home-2026-12"
+      ],
+      "financialImpact": "Flex não está no catálogo (0 presets) — impacto em simulação é zero hoje; se materializado, 6% vs 8% muda o nº de dias de avaliação em ~33%.",
+      "operationalImpact": "Sem preset Flex no catálogo (inventário protegido); conflito registrado para eventual materialização.",
+      "resolutionOptions": [
+        {
+          "option": "A — 6% (T&C §8c)",
+          "description": "Texto legal.",
+          "status": "conflicting_with_B"
+        },
+        {
+          "option": "B — 8% (Trading Objectives)",
+          "description": "Página de objetivos.",
+          "status": "conflicting_with_A"
+        }
+      ],
+      "resolutionDecision": "Conflito PRESERVADO; nenhum preset Flex materializado (sem inventar dados).",
+      "decisionRationale": "T&C e página oficial divergem; regra Stage E proíbe resolução por hierarquia implícita/cronologia.",
+      "nextAction": "Escalar conflito ao suporte oficial antes de qualquer preset Flex."
+    },
+    {
+      "firm": "funding-pips",
+      "accountSize": null,
+      "conflictingEvidenceRefs": [],
+      "affectedPresetIds": [
+        "funding-pips-std-100k",
+        "funding-pips-pro-100k",
+        "funding-pips-std-10k",
+        "funding-pips-std-25k",
+        "funding-pips-pro-10k"
+      ],
+      "lastVerifiedAt": "2026-12-21",
+      "ownerStatus": "preserved",
+      "id": "unc-fp-std-pricing-by-config",
+      "program": "funding-pips-std",
+      "facet": "pricing",
+      "field": "evaluationFeeUsd (list price por configuração diária)",
+      "currentStatus": "unresolved",
+      "question": "Qual a tabela de preços do Std por configuração diária: $36–$544 (3%) vs $44–$652 (5%) — e qual configuração o preço do preset representa? (FP-12)",
+      "evidenceRefs": [
+        "fp-ev-std-page-2026-12",
+        "fp-ev-std-lead-prices-2026-12"
+      ],
+      "financialImpact": "O evaluation fee entra no fôlego de caixa (breakeven de payouts): 50K $349 (página) vs faixas dos terceiros; deltas de até ~20% por tamanho alteram o break-even reportado.",
+      "operationalImpact": "Presets usam os preços da página do produto ($349/50K etc., unverified ⚠); variação por configuração não modelada.",
+      "resolutionOptions": [
+        {
+          "option": "A — preço da página do produto",
+          "description": "Fonte oficial direta do plano.",
+          "status": "ADOPTED — modelo atual (unverified)"
+        },
+        {
+          "option": "B — tabela por configuração (terceiros)",
+          "description": "Levam a preços diferentes por config.",
+          "status": "not_adopted — terceiros não estabelecem preço oficial"
+        }
+      ],
+      "resolutionDecision": "Preço do preset = página do produto, rotulado unverified; divergência de terceiro registrada aqui.",
+      "decisionRationale": "Decisão 1: terceiros (third_party_lead) nunca estabelecem valor; a página oficial do programa é a melhor fonte, mas a variação por configuração permanece não resolvida.",
+      "nextAction": "Confirmar tabela oficial de preços por configuração (checkout)."
+    },
+    {
+      "firm": "funding-pips",
+      "accountSize": null,
+      "conflictingEvidenceRefs": [],
+      "affectedPresetIds": [
+        "funding-pips-std-100k",
+        "funding-pips-pro-100k",
+        "funding-pips-std-10k",
+        "funding-pips-std-25k",
+        "funding-pips-pro-10k"
+      ],
+      "lastVerifiedAt": "2026-12-21",
+      "ownerStatus": "preserved",
+      "id": "unc-fp-on-demand-35",
+      "program": "funding-pips-pro",
+      "facet": "consistency",
+      "field": "payoutCycle.onDemand.requestPctOfNetProfit / consistencyLimitPct",
+      "currentStatus": "technical_default",
+      "question": "Como modelar a regra 35% do On Demand (consistência sobre lucro líquido + incrementos 0.5% por pedido até 100%) sem promovê-la a verificada? (FP-10/C-11)",
+      "evidenceRefs": [
+        "fp-ev-pro-objectives-2026-12",
+        "fp-ev-pro-lead-cycles-2026-12"
+      ],
+      "financialImpact": "O teto por pedido limita o saque por ciclo: 35% do lucro líquido no 1º pedido (ex.: $1.225 de $3.500) subindo 0.5%pp por pedido; sem o modelo, simulações de On Demand não podiam ser executadas de forma explícita.",
+      "operationalImpact": "Modelado em src/utils/quant/payoutCycle.ts + fundingPipsPayoutCycles.ts (3B): perfil FP_ON_DEMAND com elegibilidade (consistência 35% best_day_over_net_profit + 7 dias qualificados ≥0.5%) e valor (35%+0.5%/pedido, split 100% por O-5). RÓTULO technical_default — nunca verificado; Striking 1% fora do modelo.",
+      "resolutionOptions": [
+        {
+          "option": "A — não modelar (fail closed absoluto)",
+          "description": "On Demand segue sem modelo explícito.",
+          "status": "rejected — missão 3B exige modelo explícito configurável"
+        },
+        {
+          "option": "B — modelo explícito rotulado (3B)",
+          "description": "Condições separadas, fail-closed em entradas ausentes, rótulos não promovidos.",
+          "status": "ADOPTED — reconciliação 3B (commit 8134559)"
+        }
+      ],
+      "resolutionDecision": "Adotada a opção B com rótulo técnico_default: modelado dentro do escopo verificado/modelado, nunca promovido.",
+      "decisionRationale": "A página oficial (O-5) descreve 35% + 0.5% + 7 dias ≥0.5% + Striking 1%; a modelagem cobre as partes descritas e REGISTRA o que não modela (Striking, tier 60%). Nenhuma entrada ausente vira 0.",
+      "nextAction": "Re-verificação oficial do texto On Demand (help center); ratificação do usuário."
+    },
+    {
+      "firm": "funding-pips",
+      "accountSize": null,
+      "conflictingEvidenceRefs": [
+        "fp-ev-pro-objectives-2026-12",
+        "fp-ev-pro-lead-rules-2026-12"
+      ],
+      "affectedPresetIds": [
+        "funding-pips-std-100k",
+        "funding-pips-pro-100k",
+        "funding-pips-std-10k",
+        "funding-pips-std-25k",
+        "funding-pips-pro-10k"
+      ],
+      "lastVerifiedAt": "2026-12-21",
+      "ownerStatus": "preserved",
+      "id": "unc-fp-on-demand-striking",
+      "program": "funding-pips-pro",
+      "facet": "payouts",
+      "field": "payoutCycle.onDemand.strikingPct",
+      "currentStatus": "unresolved",
+      "question": "O Striking 1% do lucro por trade-idea ainda vale após as mudanças de Set/2026 (remoção de Risk Per Trade Idea/Striking segundo terceiros)? (FP-09/C-7)",
+      "evidenceRefs": [
+        "fp-ev-pro-objectives-2026-12",
+        "fp-ev-pro-blog-2026-12",
+        "fp-ev-pro-lead-rules-2026-12"
+      ],
+      "financialImpact": "Se aplicável, pedidos On Demand com trade-idea >1% do lucro seriam rejeitados/reduzidos — efeito de caixa por ciclo não quantificável sem estatística de trade-ideas.",
+      "operationalImpact": "NÃO modelado como gate (unmodeledConditions do perfil FP_ON_DEMAND); registrado para nunca ser esquecido. Nunca inferido.",
+      "resolutionOptions": [
+        {
+          "option": "A — modelar como gate 1%",
+          "description": "Imporia condição não verificada — proibido pela decisão 1.",
+          "status": "not_adopted — condição não verificada"
+        },
+        {
+          "option": "B — registrar como não modelada",
+          "description": "Visível em warnings, nunca gate.",
+          "status": "ADOPTED"
+        }
+      ],
+      "resolutionDecision": "Condição registrada como NÃO modelada; status do campo permanece unresolved.",
+      "decisionRationale": "Página oficial lista o Striking; terceiros dizem que foi removido em Set/2026. Conflito sem resolução oficial ⇒ nem gate nem descarte.",
+      "nextAction": "Confirmar vigência do Striking com fonte oficial."
+    },
+    {
+      "firm": "funding-pips",
+      "accountSize": null,
+      "conflictingEvidenceRefs": [],
+      "affectedPresetIds": [
+        "funding-pips-std-100k",
+        "funding-pips-pro-100k",
+        "funding-pips-std-10k",
+        "funding-pips-std-25k",
+        "funding-pips-pro-10k"
+      ],
+      "lastVerifiedAt": "2026-12-21",
+      "ownerStatus": "preserved",
+      "id": "unc-fp-weekly-60-tier",
+      "program": "funding-pips-pro",
+      "facet": "payouts",
+      "field": "payoutCycle.weekly60.splitPct",
+      "currentStatus": "missing",
+      "question": "Quais condições governam o tier \"Weekly with 60% split\" (T&C §5.2)? Valor/eligibilidade nunca publicados. (FP-08/C-11)",
+      "evidenceRefs": [
+        "fp-ev-pro-terms-2026-12",
+        "fp-ev-pro-lead-cycles-2026-12"
+      ],
+      "financialImpact": "Um tier de 60% reduziria o saque por ciclo em 20pp vs 80% — sem condições publicadas, nenhuma simulação pode assumi-lo.",
+      "operationalImpact": "Perfil FP_WEEKLY_60_BLOCKED: qualquer avaliação retorna blocked_contractual_input (fail closed). Nenhum valor/condição inventado.",
+      "resolutionOptions": [
+        {
+          "option": "A — inventar elegibilidade (ex.: igual à 80%)",
+          "description": "Fabricaria condições contratuais.",
+          "status": "prohibited — decisão 1"
+        },
+        {
+          "option": "B — tier bloqueado com razão explícita",
+          "description": "Fail closed; registrado.",
+          "status": "ADOPTED"
+        }
+      ],
+      "resolutionDecision": "Tier BLOQUEADO (sem modelo); status missing preservado.",
+      "decisionRationale": "Ausência de informação material nunca vira default permissivo.",
+      "nextAction": "Solicitar folha de condições do tier 60% ao suporte."
+    },
+    {
+      "firm": "funding-pips",
+      "accountSize": null,
+      "conflictingEvidenceRefs": [],
+      "affectedPresetIds": [
+        "funding-pips-std-100k",
+        "funding-pips-pro-100k",
+        "funding-pips-std-10k",
+        "funding-pips-std-25k",
+        "funding-pips-pro-10k"
+      ],
+      "lastVerifiedAt": "2026-12-21",
+      "ownerStatus": "preserved",
+      "id": "unc-fp-caps-and-minimums",
+      "program": "funding-pips-std",
+      "facet": "maxPayoutUsd",
+      "field": "fundedRules.maxPayoutUsd / maxWithdrawalPct / minWithdrawalUsd",
+      "currentStatus": "unresolved",
+      "question": "Quais são o teto de payout, o percentual máximo de saque e o mínimo de saque (1% do balanço modelado como unverified)? (FP-06/E5)",
+      "evidenceRefs": [
+        "fp-ev-std-terms-2026-12",
+        "fp-ev-std-page-2026-12"
+      ],
+      "financialImpact": "Caps determinam o valor capturável por ciclo; mínimo de saque filtra pedidos pequenos. Modelados como unverified-null (ausência preservada: NUNCA teto implícito) — o motor trata campo missing como payout não certificável (E5 provado).",
+      "operationalImpact": "maxPayoutUsd/maxWithdrawalPct = makeUnverified(null) com nota \"silêncio contratual ≠ garantia\"; minWithdrawalUsd 1% modelado unverified (O-11). A presença de status unverified (≠ missing) flui como sem-teto COM aviso — semântica pré-existente do motor, não alterada.",
+      "resolutionOptions": [
+        {
+          "option": "A — inferir caps de terceiros",
+          "description": "Terceiros não estabelecem caps.",
+          "status": "prohibited"
+        },
+        {
+          "option": "B — ausência preservada + rotulada",
+          "description": "unverified-null documentado; E5 prova o fail-closed em missing.",
+          "status": "ADOPTED"
+        }
+      ],
+      "resolutionDecision": "Ausências preservadas como unverified-null; nenhum cap inferido.",
+      "decisionRationale": "Decisão 1: silêncio contratual ≠ garantia; a modelagem não ganha verificação por passar em testes.",
+      "nextAction": "Buscar política oficial de payouts/withdrawals (help center)."
+    },
+    {
+      "firm": "funding-pips",
+      "accountSize": null,
+      "conflictingEvidenceRefs": [],
+      "affectedPresetIds": [
+        "funding-pips-std-100k",
+        "funding-pips-pro-100k",
+        "funding-pips-std-10k",
+        "funding-pips-std-25k",
+        "funding-pips-pro-10k"
+      ],
+      "lastVerifiedAt": "2026-12-21",
+      "ownerStatus": "preserved",
+      "id": "unc-fp-refund-policy",
+      "program": "funding-pips-std",
+      "facet": "refundPolicy",
+      "field": "arbitrageInputs.refundOnPayoutNumber",
+      "currentStatus": "resolved",
+      "question": "Há reembolso da taxa de avaliação? Qual programa e em qual recompensa? (FP-03)",
+      "evidenceRefs": [
+        "fp-ev-std-blog-2026-12",
+        "fp-ev-std-terms-2026-12"
+      ],
+      "financialImpact": "Reembolso de $349 (50K Std) na 4ª recompensa entra como aporte pontual no caixa — fee-once + reembolso na 4ª preservados nos testes de identidade de caixa.",
+      "operationalImpact": "Std: refundOnFirstPayout=false + refundOnPayoutNumber=4 (verificado via fonte oficial); Pro: sem reembolso (verificado). Testado em fundingPipsContract.test.ts (split x reembolso, fee-once).",
+      "resolutionOptions": [
+        {
+          "option": "A — reembolso na 1ª recompensa",
+          "description": "Modelo antigo (10:1).",
+          "status": "rejected — texto oficial diz 4ª"
+        },
+        {
+          "option": "B — Std na 4ª recompensa; Pro sem refund",
+          "description": "Fonte oficial (blog) + T&C.",
+          "status": "ADOPTED — Outcome D"
+        }
+      ],
+      "resolutionDecision": "Adotada a opção B (já aplicada nos presets e preservada na reconciliação).",
+      "decisionRationale": "Fonte oficial explícita; testes de contrato cobrem exclusividade Std vs Pro.",
+      "nextAction": "Sem ação pendente — decisão documentada (Outcome D); reembolso Std na 4ª recompensa coberto por testes de contrato."
+    },
+    {
+      "firm": "funding-pips",
+      "accountSize": null,
+      "conflictingEvidenceRefs": [],
+      "affectedPresetIds": [
+        "funding-pips-std-100k",
+        "funding-pips-pro-100k",
+        "funding-pips-std-10k",
+        "funding-pips-std-25k",
+        "funding-pips-pro-10k"
+      ],
+      "lastVerifiedAt": "2026-12-21",
+      "ownerStatus": "preserved",
+      "id": "unc-fp-prohibited-strategies",
+      "program": "funding-pips-std",
+      "facet": "strategies",
+      "field": "permittedStrategies / viability (F-index)",
+      "currentStatus": "resolved",
+      "question": "Estratégias proibidas do App. B (hedge, arbitrage hedge/latency, HFT, tick scalping, copy trading, news/gap, contas opostas) tornam os presets Incompatíveis? (FP-04)",
+      "evidenceRefs": [
+        "fp-ev-std-terms-2026-12"
+      ],
+      "financialImpact": "Nenhum — a incompatibilidade é qualitativa (alertas + badges de viabilidade), sem valor $ atribuído.",
+      "operationalImpact": "5 presets FP marcados incompatíveis com alerta de estratégias proibidas; F-index 1.04–1.08 (Incompatível) preservado; sharedRules.permittedStrategies documenta o que É permitido (T&C App. A/B).",
+      "resolutionOptions": [
+        {
+          "option": "A — tratar como compatível com alerta",
+          "description": "Não reflete o veto contratual.",
+          "status": "rejected"
+        },
+        {
+          "option": "B — incompatível + alerta (conservador)",
+          "description": "Reproduz o veto do App. B.",
+          "status": "ADOPTED"
+        }
+      ],
+      "resolutionDecision": "Incompatibilidade mantida (decisão 1: estratégias proibidas incompatíveis com alertas).",
+      "decisionRationale": "T&C App. B é explícito; viabilidade conservadora preservada da auditoria FP.",
+      "nextAction": "Sem ação pendente — incompatibilidade documentada; badges de viabilidade preservados."
+    },
+    {
+      "firm": "funding-pips",
+      "accountSize": null,
+      "conflictingEvidenceRefs": [],
+      "affectedPresetIds": [
+        "funding-pips-std-100k",
+        "funding-pips-pro-100k",
+        "funding-pips-std-10k",
+        "funding-pips-std-25k",
+        "funding-pips-pro-10k"
+      ],
+      "lastVerifiedAt": "2026-12-21",
+      "ownerStatus": "preserved_pending_source",
+      "id": "unc-fp-evidence-reproducibility",
+      "program": "funding-pips-std",
+      "facet": "evidence",
+      "field": "fontes oficiais (help center inacessível)",
+      "currentStatus": "missing",
+      "question": "O Help Center oficial (fundingpips.com/help-center, /trading-rules) não pôde ser recuperado na coleta (2026-12-21) — várias lacunas dependem dele. (R-3)",
+      "evidenceRefs": [
+        "fp-ev-std-lead-rules-2026-12",
+        "fp-ev-std-lead-prices-2026-12"
+      ],
+      "financialImpact": "Sem o help center, caps/fees/reset/mínimos permanecem não verificados — sensibilidades de caixa (F-index) seguem como estimativas documentadas, nunca calibradas.",
+      "operationalImpact": "Rastreabilidade incompleta: parte das notas dos presets cita o help center não recuperado; terceiros ajudam a direcionar mas nunca verificam (R-1/R-2 preservados).",
+      "resolutionOptions": [
+        {
+          "option": "A — substituir por terceiros",
+          "description": "Viola a decisão 1 (nunca substituir fonte oficial ausente por suposição).",
+          "status": "prohibited"
+        },
+        {
+          "option": "B — registrar a lacuna e re-buscar",
+          "description": "Fail closed no que depende do help center.",
+          "status": "ADOPTED"
+        }
+      ],
+      "resolutionDecision": "Lacuna REGISTRADA (missing); nada substituído por suposição.",
+      "decisionRationale": "R-3 da auditoria FP; regra: informação material ausente nunca vira default permissivo.",
+      "nextAction": "Re-buscar help center/trading-rules e re-executar a auditoria de fontes oficiais."
     }
   ],
   "sensitivityScenarios": [
@@ -664,6 +1165,7 @@
     "Este registro é um ARTEFATO DE AUDITORIA — não é lido pelo código de simulação e não altera presets.",
     "Entradas \"resolved\" preservam a decisão histórica e as evidências (ex.: Direct25K $1.000).",
     "Entradas \"needs_user_authorization\" aguardam autorização para alterar registros Pro/Flex (Stage E não altera).",
-    "O Daily permanece arbitragem pendente (checkpoint3) — Outcome D não fecha a arbitragem, apenas registra a investigação Stage E."
+    "O Daily permanece arbitragem pendente (checkpoint3) — Outcome D não fecha a arbitragem, apenas registra a investigação Stage E.",
+    "Reconciliação FP×Stage H (2026-12-21): +12 entradas Funding Pips (unc-fp-*, unc-fp-evidence-reproducibility) integradas ao MESMO registro (sem duplicação); registro original Lucid (13 entradas) preservado byte-a-byte; fontes FP em src/data/fundingPipsContract.ts (evidência por programa, ids únicos)."
   ]
 }

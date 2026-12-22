@@ -75,7 +75,7 @@ test('catálogo intacto: BASE = 49+3+4+4 (Stage C Direto incluído) e nenhum pre
   assert.equal(LUCID_PRO_PRESETS.length, 3);
   assert.equal(LUCID_FLEX_PRESETS.length, 4);
   // Programas registrados: agora3.
-  assert.deepEqual(PROP_FIRM_PROGRAMS.map((p) => p.programId), ['lucidpro', 'lucidflex', 'luciddaily', 'luciddirect']);
+  assert.deepEqual(PROP_FIRM_PROGRAMS.map((p) => p.programId), ['lucidpro', 'lucidflex', 'luciddaily', 'luciddirect', 'funding-pips-std', 'funding-pips-pro']); // +2 FP (reconciliação)
   assert.ok(ACCOUNT_SIZE_CONTRACT_RECORDS.filter((r) => r.key.programId === 'luciddaily').length === 4);
   assert.ok(CONTRACTUAL_COVERAGE.filter((c) => c.programId === 'luciddaily').length === 5);
 });

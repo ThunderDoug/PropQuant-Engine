@@ -62,7 +62,7 @@ const production: PropFirmPreset[] = (() => {
 if (BASE_CATALOG.length !== 60) note(`BASE_CATALOG = ${BASE_CATALOG.length} (esperado60)`);
 if (DEFAULT_PROP_FIRMS_2026.length !== 49) note(`DEFAULT_PROP_FIRMS_2026 = ${DEFAULT_PROP_FIRMS_2026.length} (esperado49)`);
 if (CURRENT_CATALOG_VERSION !== '2026-nov-contractual-v4') note(`versão catálogo = ${CURRENT_CATALOG_VERSION}`);
-if (UNCERTAINTY_REGISTER.entries.length !== 13) note(`registro Stage E = ${UNCERTAINTY_REGISTER.entries.length} (esperado13)`);
+if (UNCERTAINTY_REGISTER.entries.length !== 25) note(`registro Stage E+FP = ${UNCERTAINTY_REGISTER.entries.length} (esperado25: 13 Lucid + 12 FP — reconciliação 2026-12-21)`);
 if (production.length !== 60) note(`consolidado = ${production.length} ids únicos (esperado60)`);
 
 const registerRaw = readFileSync(

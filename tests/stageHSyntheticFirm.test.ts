@@ -142,7 +142,7 @@ test('G10-4 · incerteza unificada: lacunas do preset + registro Stage E intacto
   assert.ok(evalPropagation.materialGaps.length > 0, 'lacuna material (payout tag) divulgada');
   assert.ok(evalPropagation.notices.length >= 0);
   assert.deepEqual(evalPropagation.registerEntryIds, [], 'nenhuma entrada do registro é fabricada p/ sintético');
-  assert.equal(UNCERTAINTY_REGISTER.entries.length, 13, 'registro de produção intacto');
+  assert.equal(UNCERTAINTY_REGISTER.entries.length, 25, 'registro de produção intacto: 13 Lucid + 12 FP (reconciliação)');
   // O preset sintético NÃO altera o registro nem é inferido a partir dele.
   const registryBlob = JSON.stringify(UNCERTAINTY_REGISTER);
   assert.equal(registryBlob.includes(SYNTHETIC_FIRM_ID), false);

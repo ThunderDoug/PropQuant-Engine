@@ -40,6 +40,10 @@ import {
   LUCID_DIRECT_PROGRAM,
   LUCID_DIRECT_SIZE_RECORDS,
 } from './stageC/lucidDirect';
+import {
+  FUNDING_PIPS_COVERAGE,
+  FUNDING_PIPS_PROGRAMS,
+} from './fundingPipsContract';
 
 /** Programas registrados (Stage C, 1 unidade por commit). */
 export const PROP_FIRM_PROGRAMS: readonly PropFirmProgram[] = [
@@ -47,12 +51,19 @@ export const PROP_FIRM_PROGRAMS: readonly PropFirmProgram[] = [
   LUCID_FLEX_PROGRAM,
   LUCID_DAILY_PROGRAM,
   LUCID_DIRECT_PROGRAM,
+  // Reconciliação FP×Stage H (2026-12-21): programas Funding Pips em nível de
+  // programa+evidência (sem account-size records; presets seguem canônicos em
+  // propFirms2026.ts). Ver fundingPipsContract.ts.
+  ...FUNDING_PIPS_PROGRAMS,
 ];
 
 /**
  * Escopos FIRM universais (regras `verified` aplicáveis a todos os programas/
  * tamanhos). Lucid Trading permanece VAZIO aqui: a FAQ cobre Pro/Flex/Direct
  * (não Daily) — universality exige evidência explícita por firma.
+ * Funding Pips NÃO tem entrada firm nesta fase: as regras FP são declaradas
+ * por PROGRAMA (T&C §9b vale para ambos os programas e é citada em cada um;
+ * sem duplicação de objetos de evidência entre escopos).
  */
 export const FIRM_SCOPE_RULES: readonly FirmScopeRules[] = [LUCID_TRADING_FIRM];
 
@@ -62,6 +73,8 @@ export const ACCOUNT_SIZE_CONTRACT_RECORDS: readonly AccountSizeContractRecord[]
   ...LUCID_FLEX_SIZE_RECORDS,
   ...LUCID_DAILY_SIZE_RECORDS,
   ...LUCID_DIRECT_SIZE_RECORDS,
+  // FP: SEM account-size records por decisão da reconciliação (presets
+  // canônicos em propFirms2026.ts; nenhum preset gerado).
 ];
 
 /** Cobertura por nível firm/program/size (append-only; §3.10). */
@@ -70,6 +83,8 @@ export const CONTRACTUAL_COVERAGE: readonly CoverageEntry[] = [
   ...LUCID_FLEX_COVERAGE,
   ...LUCID_DAILY_COVERAGE,
   ...LUCID_DIRECT_COVERAGE,
+  // FP: coverage APENAS em nível de programa (sem sizes, sem entrada firm).
+  ...FUNDING_PIPS_COVERAGE,
 ];
 
 /** Busca helper pura — program versionado por firmId+programId+contractVersion. */

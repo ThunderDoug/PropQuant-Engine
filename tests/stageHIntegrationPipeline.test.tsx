@@ -336,7 +336,7 @@ test('G4 · propagação consistente sobre TODOS os60 presets', () => {
 });
 
 test('G4 · acesso por preset usa o registro Stage E (fonte única,13 entradas)', () => {
-  assert.equal(UNCERTAINTY_REGISTER.entries.length, 13, 'registro intacto');
+  assert.equal(UNCERTAINTY_REGISTER.entries.length, 25, 'registro intacto: 13 Lucid + 12 FP (reconciliação)');
   const direct = uncertaintiesForPreset('lucid-trading-luciddirect-50k');
   assert.ok(direct.length > 0, 'Direct com incertezas');
   for (const entry of direct) {
@@ -451,7 +451,7 @@ test('regressão · catálogo60 + golden49 + versão v4 + registro13 intactos', 
   assert.equal(BASE_CATALOG.length, 60);
   assert.equal(DEFAULT_PROP_FIRMS_2026.length, 49);
   assert.equal(CURRENT_CATALOG_VERSION, '2026-nov-contractual-v4');
-  assert.equal(UNCERTAINTY_REGISTER.entries.length, 13);
+  assert.equal(UNCERTAINTY_REGISTER.entries.length, 25); // 13 Lucid + 12 FP (reconciliação)
   const ids = allPresets.map((p) => p.id);
   assert.equal(new Set(ids).size, 60, 'ids únicos');
   // Guarda D8: registro de dados de produção não contém marcas sintéticas.

@@ -369,7 +369,10 @@ function directTierCards(): DirectTierCard[] {
 export function buildLucidProgramCards(): LucidProgramCard[] {
   const summaryByProgram = new Map(LUCID_COVERAGE.programs.map((p) => [p.programId, p]));
   const cards: LucidProgramCard[] = [];
-  for (const program of PROP_FIRM_PROGRAMS) {
+  // Faceta EXCLUSIVAMENTE Lucid (coverage JSON): programas sem coverage (Funding
+  // Pips) não geram card — suas incertezas aparecem nos painéis de REGISTRO e
+  // nos contadores do resumo (ex.: unresolvedPayoutPrograms).
+  for (const program of PROP_FIRM_PROGRAMS.filter((p) => summaryByProgram.has(p.programId))) {
     const coverage = summaryByProgram.get(program.programId);
     const entries = registerEntriesFor(program.programId);
     // Contagem autoritativa vem do coverage (sizes[].preset) — identidade não é

@@ -61,7 +61,7 @@ test('materialização estrita:4 presets,0 falhas, BASE = 60 únicos', () => {
   assert.equal(DEFAULT_PROP_FIRMS_2026.length, 49);
   for (const p of DEFAULT_PROP_FIRMS_2026) assert.ok(ids.includes(p.id));
   // Programas registrados:4.
-  assert.deepEqual(PROP_FIRM_PROGRAMS.map((p) => p.programId), ['lucidpro', 'lucidflex', 'luciddaily', 'luciddirect']);
+  assert.deepEqual(PROP_FIRM_PROGRAMS.map((p) => p.programId), ['lucidpro', 'lucidflex', 'luciddaily', 'luciddirect', 'funding-pips-std', 'funding-pips-pro']); // +2 FP (reconciliação)
   // Daily continua com0 presets (conflito preservado — não resolvido aqui).
   assert.equal(LUCID_DAILY_PRESETS.length, 0);
   assert.ok(CONTRACTUAL_COVERAGE.filter((c) => c.programId === 'luciddirect').length === 5);

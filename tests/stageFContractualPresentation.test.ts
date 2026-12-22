@@ -137,7 +137,8 @@ test('F3a · resumo: contagens distintas (presets/programas/cenários) e invaria
   // Programas Lucid:3 partial +1 conflict (Daily).
   assert.equal(s.partiallyVerifiedPrograms, 3);
   assert.equal(s.conflictPrograms, 1);
-  assert.equal(s.unresolvedPayoutPrograms, 1);
+  // luciddirect (Stage E) + funding-pips-std/pro (reconciliação: caps/tier não resolvidos).
+  assert.equal(s.unresolvedPayoutPrograms, 3);
   // Cenários:5 hipotéticos (Daily40/50 + Direct A/B/C) +1 documentado.
   assert.equal(s.hypotheticalScenarios, 5);
   assert.equal(s.documentedScenarios, 1);
@@ -281,7 +282,7 @@ test('F4b · exports: classificação explícita; nenhum dado hipotético em cam
   assert.equal(payload.catalogVersion, CURRENT_CATALOG_VERSION);
   assert.equal(payload.catalogVersion, '2026-nov-contractual-v4');
   assert.equal(payload.catalog.totalCatalogPresets, 60);
-  assert.equal(payload.register.entries.length, 13);
+  assert.equal(payload.register.entries.length, 25); // 13 Lucid (Stage E) + 12 Funding Pips (reconciliação 2026-12-21)
   assert.equal(payload.scenarios.length, 6);
   const hyp = payload.scenarios.filter((s) => s.classification === 'hypothetical_non_contractual');
   const doc = payload.scenarios.filter((s) => s.classification === 'documented_arithmetic');
@@ -408,7 +409,7 @@ test('regressão Stage F: catálogo60, v4 intacta, evidências43, cobertura inal
   assert.equal(BASE_CATALOG.length, 60);
   assert.equal(CURRENT_CATALOG_VERSION, '2026-nov-contractual-v4');
   const allEvidence = new Set(PROP_FIRM_PROGRAMS.flatMap((p) => p.evidence.map((e) => e.id)));
-  assert.equal(allEvidence.size, 43);
+  assert.equal(allEvidence.size, 57); // 43 Lucid + 14 FP (reconciliação)
   // Cobertura Stage E preservada.
   assert.deepEqual(LUCID_COVERAGE.byStatus.conflict, ['luciddaily']);
   assert.equal(LUCID_COVERAGE.baseCatalogSize, 60);
@@ -416,7 +417,7 @@ test('regressão Stage F: catálogo60, v4 intacta, evidências43, cobertura inal
   assert.equal(daily.status, 'conflict');
   assert.ok(daily.sizes.every((s) => s.preset === null));
   // Registro:13 entradas, vocabulário de5, nenhuma entrada promove status do código.
-  assert.equal(UNCERTAINTY_REGISTER.entries.length, 13);
+  assert.equal(UNCERTAINTY_REGISTER.entries.length, 25); // 13 Lucid + 12 FP (reconciliação)
   assert.equal(UNCERTAINTY_REGISTER.statusVocabulary.length, 5);
   // IDs de preset do catálogo inalterados (conjunto esperado intacto — soma60 únicos).
   assert.equal(new Set(BASE_CATALOG.map((p) => p.id)).size, 60);

@@ -159,7 +159,7 @@ test('UI F2 · EvidenceExplorer: propriedade de programa, escopo, conflitos e au
 
 test('UI F1c · UncertaintyRegisterPanel: entradas reais, status, owners e decisão Daily', () => {
   const html = renderToStaticMarkup(<UncertaintyRegisterPanel />);
-  assert.ok(html.includes('13 entradas'));
+  assert.ok(html.includes('25 entradas')); // 13 Lucid + 12 FP (reconciliação)
   assert.ok(html.includes('conflict, missing, technical_default, unresolved, resolved'));
   // Entradas-chave presentes com status.
   assert.ok(html.includes('data-entry-id="unc-luciddaily-eval-consistency"'));
@@ -325,7 +325,7 @@ test('UI F5b · integração PropFirmsModule: seção de transparência, filtros
   assert.ok(html.includes('data-testid="export-transparency"'));
   assert.ok(html.includes('Exportar transparência (.json)'));
   assert.ok(html.includes('Explorador de Evidência Contratual'));
-  assert.ok(html.includes('Registro de Incerteza Contratual (13 entradas)'));
+  assert.ok(html.includes('Registro de Incerteza Contratual (25 entradas)')); // 13 Lucid + 12 FP
   assert.ok(html.includes('Classificação de Cenários — Hipotético vs Documentado'));
   // Daily declarado visível na seção (não removido silenciosamente).
   assert.ok(html.includes('LucidDaily permanece visível com conflito de consistência não resolvido (0 presets)'));

@@ -86,7 +86,14 @@ test('D2 · shared vs program-specific: firma sem regras, precedência por facet
 
   // Os8 facets shared existem e cada programa declara seus sharedRules.
   assert.equal(SHARED_RULE_FACETS.length, 8);
-  for (const program of PROP_FIRM_PROGRAMS) {
+  // Lucid: strict original — verified | missing honesto (sem 'unverified').
+  const lucidPrograms = PROP_FIRM_PROGRAMS.filter((p) => p.firmId === 'lucid-trading');
+  // FP (reconciliação 2026-12-21): verified | missing | unverified (nunca
+  // promover default técnico a verified — decisão 3A).
+  const fpPrograms = PROP_FIRM_PROGRAMS.filter((p) => p.firmId === 'funding-pips');
+  assert.equal(lucidPrograms.length, 4);
+  assert.equal(fpPrograms.length, 2, 'reconciliação FP: 2 programas (std/pro)');
+  for (const program of lucidPrograms) {
     for (const facet of ['drawdownMethodology', 'drawdownBasis', 'dailyLossMethodology', 'breachMode', 'newsTradingRestricted', 'weekendHoldingRestricted', 'permittedStrategies'] as const) {
       const rule = program.sharedRules[facet];
       assert.ok(rule, `${program.programId} sem sharedRule ${facet}`);
@@ -105,7 +112,34 @@ test('D2 · shared vs program-specific: firma sem regras, precedência por facet
         );
       }
     }
-    // sharedRulesByPhase: só consistência (fases) — refs também próprias.
+  }
+  for (const program of fpPrograms) {
+    for (const facet of ['drawdownMethodology', 'drawdownBasis', 'dailyLossMethodology', 'breachMode', 'newsTradingRestricted', 'weekendHoldingRestricted', 'permittedStrategies'] as const) {
+      const rule = program.sharedRules[facet];
+      assert.ok(rule, `${program.programId} sem sharedRule ${facet}`);
+      assert.ok(
+        ['verified', 'missing', 'unverified'].includes(rule.status),
+        `${program.programId}.${facet} status inesperado: ${rule.status}`,
+      );
+      if (rule.status === 'missing') {
+        assert.deepEqual(rule.evidenceRefs, [], `${program.programId}.${facet} missing com refs`);
+        assert.equal(rule.value, null);
+      }
+      for (const ref of rule.evidenceRefs) {
+        assert.ok(
+          program.evidence.some((e) => e.id === ref),
+          `${program.programId}.${facet} referencia evidência de outro escopo: ${ref}`,
+        );
+      }
+    }
+    // Decisão 3A: max_balance_equity é default TÉCNICO — nunca 'verified'.
+    const dll = program.sharedRules.dailyLossMethodology!;
+    assert.equal(dll.value, 'max_balance_equity', `${program.programId}: base diária`);
+    assert.notEqual(dll.status, 'verified', `${program.programId}: default técnico promovido!`);
+  }
+  // sharedRulesByPhase: só consistência (fases) — refs também próprias.
+  // (aplica-se a TODOS os programas; FP funded = missing honesto sem refs.)
+  for (const program of PROP_FIRM_PROGRAMS) {
     for (const phase of ['evaluation', 'funded'] as const) {
       const rule = program.sharedRulesByPhase![phase]!.consistencyMethodology!;
       for (const ref of rule.evidenceRefs) {
@@ -131,12 +165,12 @@ test('D2 · shared vs program-specific: firma sem regras, precedência por facet
 test('D3 · evidência: ids globais únicos, metadados completos, refs de records/programs resolvem', () => {
   // Ids únicos globalmente (nenhum id em dois programas).
   const seen = new Map<string, string>();
-  for (const program of PROP_FIRM_PROGRAMS) {
+  for (const program of PROP_FIRM_PROGRAMS.filter((p) => p.firmId === 'lucid-trading')) {
     for (const ev of program.evidence) {
       const prev = seen.get(ev.id);
       assert.equal(prev, undefined, `evidence id duplicado: ${ev.id} em ${prev} e ${program.programId}`);
       seen.set(ev.id, program.programId);
-      // Metadados obrigatórios.
+      // Metadados obrigatórios (Lucid).
       assert.match(ev.sourceUrl, /^https:\/\/(support\.)?lucidtrading\.com\//);
       assert.ok(ev.contentHash!.length > 0, `${ev.id} sem contentHash`);
       assert.equal(ev.collectedAt, '2026-12-10');
@@ -145,9 +179,42 @@ test('D3 · evidência: ids globais únicos, metadados completos, refs de record
       assert.ok(ev.sourceExcerpt && ev.sourceExcerpt.length > 100);
     }
   }
-  // Contagens por programa: Pro11 + Flex9 + Daily11 + Direct12 (Stage E +live-new/+live-legacy) =43.
-  assert.deepEqual(PROP_FIRM_PROGRAMS.map((p) => p.evidence.length), [11, 9, 11, 12]);
-  assert.equal(seen.size, 43, 'total de evidências Stage C+E');
+  // FP (reconciliação 2026-12-21): domínio oficial fundingpips.com; terceiros
+  // são third_party_lead (nunca estabelecem regra sozinhos).
+  for (const program of PROP_FIRM_PROGRAMS.filter((p) => p.firmId === 'funding-pips')) {
+    for (const ev of program.evidence) {
+      const prev = seen.get(ev.id);
+      assert.equal(prev, undefined, `evidence id duplicado: ${ev.id} em ${prev} e ${program.programId}`);
+      seen.set(ev.id, program.programId);
+      assert.ok(
+        ev.sourceUrl.startsWith('https://fundingpips.com') ||
+          (ev.sourceType === 'third_party_lead' && ev.sourceUrl.startsWith('https://')),
+        `${ev.id}: URL fora do domínio oficial sem ser third_party_lead`,
+      );
+      assert.ok(ev.contentHash!.length > 0, `${ev.id} sem contentHash`);
+      assert.equal(ev.collectedAt, '2026-12-21');
+      assert.equal(ev.scope, 'program');
+      assert.ok(ev.appliesToAccountSizes && ev.appliesToAccountSizes.length === 6);
+      assert.ok(ev.sourceExcerpt && ev.sourceExcerpt.length > 100);
+      if (ev.sourceType === 'third_party_lead') {
+        assert.ok(
+          ev.verificationNotes && /nunca estabelece|não estabelece/i.test(ev.verificationNotes),
+          `${ev.id}: third_party_lead sem nota de não-verificação`,
+        );
+      }
+    }
+  }
+  // Contagens por programa: Lucid Pro11 + Flex9 + Daily11 + Direct12 = 43;
+  // FP std 7 + pro 7 = 14 (reconciliação) ⇒ 57 no total.
+  assert.deepEqual(
+    PROP_FIRM_PROGRAMS.filter((p) => p.firmId === 'lucid-trading').map((p) => p.evidence.length),
+    [11, 9, 11, 12],
+  );
+  assert.deepEqual(
+    PROP_FIRM_PROGRAMS.filter((p) => p.firmId === 'funding-pips').map((p) => p.evidence.length),
+    [7, 7],
+  );
+  assert.equal(seen.size, 57, 'total de evidências Stage C+E+FP');
 
   // Refs de TODOS os campos dos records resolvem no programa de origem.
   for (const rec of ACCOUNT_SIZE_CONTRACT_RECORDS) {
@@ -169,16 +236,18 @@ test('D3 · evidência: ids globais únicos, metadados completos, refs de record
     collect(program.sharedRulesByPhase);
   }
 
-  // Coverage do registry:1 entrada firm (Stage B) +4 programas ×5 =21.
-  assert.equal(CONTRACTUAL_COVERAGE.length, 21);
+  // Coverage do registry:1 entrada firm (Stage B) +4 programas Lucid ×5 =21;
+  // +2 programas FP ×1 (apenas nível programa — sem sizes) = 23.
+  assert.equal(CONTRACTUAL_COVERAGE.length, 23);
   assert.equal(CONTRACTUAL_COVERAGE.filter((c) => c.scope === 'firm').length, 1);
   for (const program of PROP_FIRM_PROGRAMS) {
     const entries = CONTRACTUAL_COVERAGE.filter((c) => c.programId === program.programId);
-    assert.equal(entries.length, 5, `${program.programId} coverage incompleto`);
+    const expected = program.firmId === 'funding-pips' ? 1 : 5;
+    assert.equal(entries.length, expected, `${program.programId} coverage incompleto`);
     for (const entry of entries) {
       assert.ok(entry.notes && entry.notes.length > 50, `${program.programId} coverage sem notes`);
       assert.equal(entry.contractVersion, '2026.11');
-      assert.equal(entry.checkedAt, '2026-12-10');
+      assert.equal(entry.checkedAt, program.firmId === 'funding-pips' ? '2026-12-21' : '2026-12-10');
     }
   }
 });

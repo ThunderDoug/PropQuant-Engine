@@ -92,9 +92,9 @@ test('E3a · registro: identidade, ≥5 entradas, schema completo, vocabulário,
     }
     assert.ok(!seen.has(e.id), `id duplicado: ${e.id}`);
     seen.add(e.id);
-    assert.equal(e.firm, 'lucid-trading');
+    assert.ok(['lucid-trading', 'funding-pips'].includes(e.firm), `${e.id}: firm desconhecido — ${e.firm}`);
     assert.ok(register.statusVocabulary.includes(e.currentStatus), `${e.id}: status inválido ${e.currentStatus}`);
-    assert.equal(e.lastVerifiedAt, '2026-12-10');
+    assert.equal(e.lastVerifiedAt, e.firm === 'funding-pips' ? '2026-12-21' : '2026-12-10');
     assert.ok(e.question.length > 20, `${e.id}: question curta demais`);
     assert.ok(e.decisionRationale.length > 30, `${e.id}: rationale curto demais`);
     assert.ok(e.financialImpact.length > 30, `${e.id}: financialImpact ausente`);
@@ -120,7 +120,7 @@ test('E3b · registro: refs de evidência resolvem nos programas; presets ⊆ ca
     }
     // Presets afetados devem existir no catálogo (programa coberto pelo id do preset).
     for (const pid of e.affectedPresetIds) {
-      assert.ok(pid.startsWith('lucid-trading-'), `${e.id}: preset fora do firm — ${pid}`);
+      assert.ok(pid.startsWith(`${e.firm}-`), `${e.id}: preset fora do firm — ${pid}`);
     }
   }
 });
@@ -297,10 +297,11 @@ test('E5a · modelo de status: enum de código intacto (sem extensão silenciosa
   assert.ok(register.rules.some((r) => /ilimitado/.test(r)));
 });
 
-test('E5b · regressão cross-program:4 programas,43 evidências,60 presets, Daily0, v4 sem release', () => {
-  assert.deepEqual(PROP_FIRM_PROGRAMS.map((p) => p.evidence.length), [11, 9, 11, 12]);
+test('E5b · regressão cross-program:6 programas (4 Lucid + 2 FP),57 evidências,60 presets, Daily0, v4 sem release', () => {
+  // 11/9/11/12 = Lucid (Stage C+E); 7/7 = Funding Pips (reconciliação 2026-12-21).
+  assert.deepEqual(PROP_FIRM_PROGRAMS.map((p) => p.evidence.length), [11, 9, 11, 12, 7, 7]);
   const allIds = new Set(PROP_FIRM_PROGRAMS.flatMap((p) => p.evidence.map((e) => e.id)));
-  assert.equal(allIds.size, 43, 'ids globais únicos');
+  assert.equal(allIds.size, 57, 'ids globais únicos');
   assert.equal(BASE_CATALOG.length, 60);
   assert.equal(LUCID_DAILY_PRESETS.length, 0);
   assert.equal(LUCID_PRO_PRESETS.length + LUCID_FLEX_PRESETS.length + LUCID_DIRECT_PRESETS.length, 11);
