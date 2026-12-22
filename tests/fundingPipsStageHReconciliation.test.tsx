@@ -44,8 +44,8 @@ function fp(id: string): PropFirmPreset {
 
 test('registro: 12 entradas FP integradas ao MESMO arquivo; ids únicos; vocabulário válido', () => {
   const fpEntries = UNCERTAINTY_REGISTER.entries.filter((e) => e.firm === 'funding-pips');
-  assert.equal(fpEntries.length, 12, '11 U-entries + R-3');
-  assert.equal(UNCERTAINTY_REGISTER.entries.length, 25, '13 Lucid + 12 FP — sem registro duplicado');
+  assert.equal(fpEntries.length, 13, '11 U-entries + R-3 + R-4');
+  assert.equal(UNCERTAINTY_REGISTER.entries.length, 26, '13 Lucid + 13 FP — sem registro duplicado');
   const ids = UNCERTAINTY_REGISTER.entries.map((e) => e.id);
   assert.equal(new Set(ids).size, ids.length, 'ids duplicados no registro');
   for (const e of fpEntries) {
@@ -164,7 +164,7 @@ test('golden fixture: entradas FP do snapshot conferem com o validador AO VIVO (
 
 test('UI: painel de registro exibe as entradas FP (títulos, conflitos e não modelados)', () => {
   const html = renderToStaticMarkup(<UncertaintyRegisterPanel />);
-  assert.ok(html.includes('25 entradas'), 'total do registro visível');
+  assert.ok(html.includes('26 entradas'), 'total do registro visível');
   assert.ok(html.includes('funding-pips') || html.includes('Funding Pips'), 'firm FP visível');
   // Achados materiais visíveis:
   assert.ok(html.includes('unc-fp-daily-loss-basis'), '3A visível');
@@ -173,4 +173,70 @@ test('UI: painel de registro exibe as entradas FP (títulos, conflitos e não mo
   assert.ok(html.includes('unc-fp-pro-mindays-date'), 'conflito de data visível');
   // Nunca promovido: default técnico aparece com o rótulo técnico.
   assert.ok(html.includes('technical_default') || html.includes('Padrão Técnico'), 'rótulo técnico visível');
+});
+
+// ---------------------------------------------------------------------------
+// Revalidação econômica — âncoras reproduzidas (detecta deriva futura)
+// ---------------------------------------------------------------------------
+
+test('revalidação MC: convergência e CRN reproduzem os números documentados; discrepância pro em R-4', async () => {
+  const { runMonteCarloSimulation } = await import('../src/utils/quant/monteCarlo.ts');
+  const { calculateArbitrage } = await import('../src/utils/quant/arbitrage.ts');
+  const arb = {
+    hedgeFactorMode: 'include_dd' as const,
+    drawdownUsd: 10000,
+    evaluationFeeUsd: 399,
+    activationFeeUsd: 0,
+    additionalProfitUsd: 150,
+    totalTargetUsd: 13000,
+    payoutGrossProfitUsd: 2000,
+    profitSplitPct: 80,
+    refundOnFirstPayout: false,
+    refundOnPayoutNumber: 4,
+  };
+  const F = calculateArbitrage(arb).hedgeFactor;
+
+  // 8.2 convergência — exata vs docs/audit/funding-pips-economic-compatibility.md
+  const conv = runMonteCarloSimulation(fp('funding-pips-std-100k'), arb, F, {
+    numRuns: 10000,
+    seed: 20261221,
+    journeyMode: 'lifecycle',
+  });
+  assert.equal(conv.expectedNetUsd, -6839.99);
+  assert.equal(conv.standardErrorUsd, 90.2);
+
+  // 8.4 CRN — std 5/5 exato; pro 3/5 exato (média/p95 divergem ⇒ R-4)
+  const crn = (preset: PropFirmPreset) =>
+    runMonteCarloSimulation(preset, arb, F, {
+      numRuns: 1000,
+      maxDays: 60,
+      seed: 99,
+      journeyMode: 'lifecycle',
+      runSeedStrategy: 'per_run',
+    }) as ReturnType<typeof runMonteCarloSimulation> & {
+      evalPassRatePct: number;
+      payoutSuccessRatePct: number;
+      stopOutRatePct: number;
+      p95MaxBrokerOutlayUsd: number;
+    };
+  const std = crn(fp('funding-pips-std-100k'));
+  assert.equal(std.evalPassRatePct, 4);
+  assert.equal(std.payoutSuccessRatePct, 2.8);
+  assert.equal(std.stopOutRatePct, 96);
+  assert.equal(std.expectedNetUsd, -7341.01);
+  assert.equal(std.p95MaxBrokerOutlayUsd, 24313.6);
+
+  const pro = crn(fp('funding-pips-pro-100k'));
+  assert.equal(pro.evalPassRatePct, 35.7);
+  assert.equal(pro.payoutSuccessRatePct, 30.7);
+  assert.equal(pro.stopOutRatePct, 67.9);
+  assert.equal(pro.expectedNetUsd, -21390.04, 'valor REPRODUZÍVEL hoje (doc registra −13.526 ⇒ R-4)');
+  assert.equal(pro.p95MaxBrokerOutlayUsd, 59871.4, 'doc registra 43.441 ⇒ R-4');
+
+  // A discrepância está registrada com AMBOS os valores (nunca escondida).
+  const r4 = UNCERTAINTY_REGISTER.entries.find((e) => e.id === 'unc-fp-economic-crn-pro-mean')!;
+  assert.ok(r4);
+  assert.equal(r4.currentStatus, 'unresolved');
+  const blob = JSON.stringify(r4);
+  assert.ok(blob.includes('13.526') && blob.includes('21.390'), 'ambos os valores presentes em R-4');
 });

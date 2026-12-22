@@ -1084,6 +1084,44 @@
       "resolutionDecision": "Lacuna REGISTRADA (missing); nada substituído por suposição.",
       "decisionRationale": "R-3 da auditoria FP; regra: informação material ausente nunca vira default permissivo.",
       "nextAction": "Re-buscar help center/trading-rules e re-executar a auditoria de fontes oficiais."
+    },
+    {
+      "id": "unc-fp-economic-crn-pro-mean",
+      "firm": "funding-pips",
+      "program": "funding-pips-pro",
+      "accountSize": null,
+      "facet": "evidence",
+      "field": "docs/audit/funding-pips-economic-compatibility.md §8.4 (média consolidada / p95 outlay pro)",
+      "currentStatus": "unresolved",
+      "question": "A média consolidada e o p95 de outlay do CRN pro-100k (seed 99, 1.000 runs, 60d, per_run) do relatório econômico FP (−13.526 e 43.441) não se reproduzem no motor atual (−21.390,04 e 59.871), embora evalPass/payout/stopOut (35,7/30,7/67,9%) e TODAS as estatísticas do std (5/5) reproduzam exatamente. Discrepância de reprodutibilidade preservada.",
+      "evidenceRefs": [
+        "fp-ev-pro-terms-2026-12",
+        "fp-ev-pro-page-2026-12"
+      ],
+      "conflictingEvidenceRefs": [],
+      "affectedPresetIds": [
+        "funding-pips-pro-100k",
+        "funding-pips-pro-10k"
+      ],
+      "financialImpact": "A diferença (−21.390 vs −13.526 no consolidado) muda a leitura de severidade do pro em ~37%; qualquer decisão de caixa baseada no número do relatório original deve usar o intervalo {−13.526 (registrado), −21.390 (reproduzido)} até a resolução.",
+      "operationalImpact": "Reprodutibilidade do relatório econômico parcialmente confirmada (convergência 8.2 = exata; std CRN 5/5 exato; pro 3/5 exato) com 2 estatísticas divergentes NÃO resolvidas; teste de regressão ancora os valores reproduzidos (fundingPipsStageHReconciliation.test.tsx) para detectar qualquer deriva futura.",
+      "resolutionOptions": [
+        {
+          "option": "A — assumir erro de transcrição no relatório original",
+          "description": "Sem evidência de como o número foi gerado — fabricaria uma causa.",
+          "status": "prohibited — sem evidência"
+        },
+        {
+          "option": "B — preservar ambos e escalar",
+          "description": "Intervalo honesto; re-execução com script versionado como próximo passo.",
+          "status": "ADOPTED"
+        }
+      ],
+      "resolutionDecision": "Discrepância PRESERVADA e escalada (opção B); nenhum dos números é descartado ou ajustado.",
+      "decisionRationale": "Regra: nunca afirmar que um check passou sem output; divergências entre artefatos auditados são registradas, não reconciliadas por inferência. O motor é determinístico (seed idêntica ⇒ JSON idêntico, testado) — logo os números atuais são os reproduzíveis; a origem do número do relatório não pôde ser reconstruída (diagnóstico /tmp não versionado).",
+      "nextAction": "Re-executar o diagnóstico §8.4 com script versionado e reconciliar; manter o relatório original intacto como registro histórico.",
+      "lastVerifiedAt": "2026-12-21",
+      "ownerStatus": "preserved_pending_source"
     }
   ],
   "sensitivityScenarios": [
@@ -1166,6 +1204,7 @@
     "Entradas \"resolved\" preservam a decisão histórica e as evidências (ex.: Direct25K $1.000).",
     "Entradas \"needs_user_authorization\" aguardam autorização para alterar registros Pro/Flex (Stage E não altera).",
     "O Daily permanece arbitragem pendente (checkpoint3) — Outcome D não fecha a arbitragem, apenas registra a investigação Stage E.",
-    "Reconciliação FP×Stage H (2026-12-21): +12 entradas Funding Pips (unc-fp-*, unc-fp-evidence-reproducibility) integradas ao MESMO registro (sem duplicação); registro original Lucid (13 entradas) preservado byte-a-byte; fontes FP em src/data/fundingPipsContract.ts (evidência por programa, ids únicos)."
+    "Reconciliação FP×Stage H (2026-12-21): +12 entradas Funding Pips (unc-fp-*, unc-fp-evidence-reproducibility) integradas ao MESMO registro (sem duplicação); registro original Lucid (13 entradas) preservado byte-a-byte; fontes FP em src/data/fundingPipsContract.ts (evidência por programa, ids únicos).",
+    "Revalidação econômica (2026-12-21): convergência §8.2 reproduzida EXATA (−7169,39/289,36 · −6816,17/127,59 · −6839,99/90,20); CRN §8.4 std 5/5 exato (4,0/2,8/96,0 · −7341,01 · 24.313,6); pro 3/5 exato mas média consolidada e p95 divergem (−21.390,04 vs −13.526; 59.871 vs 43.441) — ver unc-fp-economic-crn-pro-mean."
   ]
 }

@@ -282,7 +282,7 @@ test('F4b · exports: classificação explícita; nenhum dado hipotético em cam
   assert.equal(payload.catalogVersion, CURRENT_CATALOG_VERSION);
   assert.equal(payload.catalogVersion, '2026-nov-contractual-v4');
   assert.equal(payload.catalog.totalCatalogPresets, 60);
-  assert.equal(payload.register.entries.length, 25); // 13 Lucid (Stage E) + 12 Funding Pips (reconciliação 2026-12-21)
+  assert.equal(payload.register.entries.length, 26); // 13 Lucid (Stage E) + 13 Funding Pips (reconciliação 2026-12-21, inclui R-4)
   assert.equal(payload.scenarios.length, 6);
   const hyp = payload.scenarios.filter((s) => s.classification === 'hypothetical_non_contractual');
   const doc = payload.scenarios.filter((s) => s.classification === 'documented_arithmetic');
@@ -417,7 +417,7 @@ test('regressão Stage F: catálogo60, v4 intacta, evidências43, cobertura inal
   assert.equal(daily.status, 'conflict');
   assert.ok(daily.sizes.every((s) => s.preset === null));
   // Registro:13 entradas, vocabulário de5, nenhuma entrada promove status do código.
-  assert.equal(UNCERTAINTY_REGISTER.entries.length, 25); // 13 Lucid + 12 FP (reconciliação)
+  assert.equal(UNCERTAINTY_REGISTER.entries.length, 26); // 13 Lucid + 13 FP (reconciliação, inclui R-4)
   assert.equal(UNCERTAINTY_REGISTER.statusVocabulary.length, 5);
   // IDs de preset do catálogo inalterados (conjunto esperado intacto — soma60 únicos).
   assert.equal(new Set(BASE_CATALOG.map((p) => p.id)).size, 60);
