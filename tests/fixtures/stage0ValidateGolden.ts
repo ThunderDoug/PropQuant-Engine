@@ -48,10 +48,16 @@ export const STAGE0_VALIDATE_GOLDEN: readonly Stage0ValidateGoldenEntry[] = [
     "model": "Standard 2-Step ($100K)",
     "isCompleteForSimulation": true,
     "missingCriticalFields": [],
-    "unverifiedWarnings": [],
+    "unverifiedWarnings": [
+      "Taxa de Avaliação (T) pendente de verificação oficial",
+      "Profit Split (%) pendente de verificação oficial",
+      "Consistência (Funded) pendente de verificação oficial",
+      "Mín. Dias Lucrativos (Payout) pendente de verificação oficial",
+      "Teto de Payout pendente de verificação oficial"
+    ],
     "userAssumedFields": [],
-    "verificationStatus": "verified",
-    "viability": "Ideal",
+    "verificationStatus": "unverified",
+    "viability": "Incompatível",
     "contractVersion": "2026.11"
   },
   {
@@ -63,10 +69,16 @@ export const STAGE0_VALIDATE_GOLDEN: readonly Stage0ValidateGoldenEntry[] = [
     "model": "Pro Model ($100K)",
     "isCompleteForSimulation": true,
     "missingCriticalFields": [],
-    "unverifiedWarnings": [],
+    "unverifiedWarnings": [
+      "Taxa de Avaliação (T) pendente de verificação oficial",
+      "Profit Split (%) pendente de verificação oficial",
+      "Consistência (Funded) pendente de verificação oficial",
+      "Mín. Dias Lucrativos (Payout) pendente de verificação oficial",
+      "Teto de Payout pendente de verificação oficial"
+    ],
     "userAssumedFields": [],
-    "verificationStatus": "verified",
-    "viability": "Ideal",
+    "verificationStatus": "unverified",
+    "viability": "Incompatível",
     "contractVersion": "2026.11"
   },
   {
@@ -604,10 +616,16 @@ export const STAGE0_VALIDATE_GOLDEN: readonly Stage0ValidateGoldenEntry[] = [
     "model": "Standard 2-Step ($10K)",
     "isCompleteForSimulation": true,
     "missingCriticalFields": [],
-    "unverifiedWarnings": [],
+    "unverifiedWarnings": [
+      "Taxa de Avaliação (T) pendente de verificação oficial",
+      "Profit Split (%) pendente de verificação oficial",
+      "Consistência (Funded) pendente de verificação oficial",
+      "Mín. Dias Lucrativos (Payout) pendente de verificação oficial",
+      "Teto de Payout pendente de verificação oficial"
+    ],
     "userAssumedFields": [],
-    "verificationStatus": "verified",
-    "viability": "Ideal",
+    "verificationStatus": "unverified",
+    "viability": "Incompatível",
     "contractVersion": "2026.11"
   },
   {
@@ -619,10 +637,16 @@ export const STAGE0_VALIDATE_GOLDEN: readonly Stage0ValidateGoldenEntry[] = [
     "model": "Standard 2-Step ($25K)",
     "isCompleteForSimulation": true,
     "missingCriticalFields": [],
-    "unverifiedWarnings": [],
+    "unverifiedWarnings": [
+      "Taxa de Avaliação (T) pendente de verificação oficial",
+      "Profit Split (%) pendente de verificação oficial",
+      "Consistência (Funded) pendente de verificação oficial",
+      "Mín. Dias Lucrativos (Payout) pendente de verificação oficial",
+      "Teto de Payout pendente de verificação oficial"
+    ],
     "userAssumedFields": [],
-    "verificationStatus": "verified",
-    "viability": "Ideal",
+    "verificationStatus": "unverified",
+    "viability": "Incompatível",
     "contractVersion": "2026.11"
   },
   {
@@ -634,10 +658,16 @@ export const STAGE0_VALIDATE_GOLDEN: readonly Stage0ValidateGoldenEntry[] = [
     "model": "Pro Model ($10K)",
     "isCompleteForSimulation": true,
     "missingCriticalFields": [],
-    "unverifiedWarnings": [],
+    "unverifiedWarnings": [
+      "Taxa de Avaliação (T) pendente de verificação oficial",
+      "Profit Split (%) pendente de verificação oficial",
+      "Consistência (Funded) pendente de verificação oficial",
+      "Mín. Dias Lucrativos (Payout) pendente de verificação oficial",
+      "Teto de Payout pendente de verificação oficial"
+    ],
     "userAssumedFields": [],
-    "verificationStatus": "verified",
-    "viability": "Ideal",
+    "verificationStatus": "unverified",
+    "viability": "Incompatível",
     "contractVersion": "2026.11"
   },
   {

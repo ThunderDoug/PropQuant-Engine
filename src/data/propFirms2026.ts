@@ -93,7 +93,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
     evaluationRules: {
       phase1TargetUsd: makeVerified(8000, '2026-12-21', '8% Fase 1 (T&C §8c)'),
       phase2TargetUsd: makeVerified(5000, '2026-12-21', '5% Fase 2 (T&C §8c)'),
-      dailyLossLimit: makeDailyLossRule(5000, 'equity_based', 'unverified', '00:00', 'Europe/Berlin', '2026-12-21', 'Base contratual = maior entre saldo/equity de abertura (T&C §8b); motor usa equity fixo — ver incerteza'),
+      dailyLossLimit: makeDailyLossRule(5000, 'max_balance_equity', 'unverified', '00:00', 'Europe/Berlin', '2026-12-21', 'Base contratual = maior entre saldo/equity de abertura (T&C §8b) — modelada como max_balance_equity (reconciliação 3A); sem floating de abertura informado o motor se comporta como equity_based (U-01 parcial)'),
       maxDrawdown: makeDrawdownRule(10000, 'static', 'equity', null, 'verified', '2026-12-21'),
       minTradingDays: makeVerified(3, '2026-12-21', 'T&C §8d: 3 dias por fase na config 5% (0 dias na config 3%)'),
       maxTradingDays: makeVerified(null, EFF_2026),
@@ -103,7 +103,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       weekendHoldingRestricted: false,
     },
     fundedRules: {
-      dailyLossLimit: makeDailyLossRule(5000, 'equity_based', 'unverified', '00:00', 'Europe/Berlin', '2026-12-21', 'Base contratual = maior entre saldo/equity de abertura (T&C §8b); motor usa equity fixo — ver incerteza'),
+      dailyLossLimit: makeDailyLossRule(5000, 'max_balance_equity', 'unverified', '00:00', 'Europe/Berlin', '2026-12-21', 'Base contratual = maior entre saldo/equity de abertura (T&C §8b) — modelada como max_balance_equity (reconciliação 3A); sem floating de abertura informado o motor se comporta como equity_based (U-01 parcial)'),
       maxDrawdown: makeDrawdownRule(10000, 'static', 'equity', null, 'verified', '2026-12-21'),
       consistency: makeConsistencyRule(null, 'none', 'unverified', '2026-12-21', 'Sem score nos ciclos Weekly/Bi-Weekly; On Demand 100% exige 35% — preset modela Bi-Weekly'),
       profitBufferUsd: makeVerified(0, EFF_2026),
@@ -154,7 +154,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
     evaluationRules: {
       phase1TargetUsd: makeVerified(6000, '2026-12-21', '6% Fase 1 (T&C §8c — corrigido de 8%)'),
       phase2TargetUsd: makeVerified(6000, '2026-12-21', '6% Fase 2 (T&C §8c — corrigido de 5%)'),
-      dailyLossLimit: makeDailyLossRule(3000, 'equity_based', 'unverified', '00:00', 'Europe/Berlin', '2026-12-21', 'Base contratual = maior entre saldo/equity de abertura (T&C §8b); motor usa equity fixo — ver incerteza'),
+      dailyLossLimit: makeDailyLossRule(3000, 'max_balance_equity', 'unverified', '00:00', 'Europe/Berlin', '2026-12-21', 'Base contratual = maior entre saldo/equity de abertura (T&C §8b) — modelada como max_balance_equity (reconciliação 3A); sem floating de abertura informado o motor se comporta como equity_based (U-01 parcial)'),
       maxDrawdown: makeDrawdownRule(6000, 'static', 'equity', null, 'verified', '2026-12-21'),
       minTradingDays: makeVerified(0, '2026-12-21', 'T&C §8d: sem mínimo no Pro vigente (corrigido de 2; contas antigas tinham 2/1)'),
       maxTradingDays: makeVerified(null, EFF_2026),
@@ -164,7 +164,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       weekendHoldingRestricted: false,
     },
     fundedRules: {
-      dailyLossLimit: makeDailyLossRule(3000, 'equity_based', 'unverified', '00:00', 'Europe/Berlin', '2026-12-21', 'Base contratual = maior entre saldo/equity de abertura (T&C §8b); motor usa equity fixo — ver incerteza'),
+      dailyLossLimit: makeDailyLossRule(3000, 'max_balance_equity', 'unverified', '00:00', 'Europe/Berlin', '2026-12-21', 'Base contratual = maior entre saldo/equity de abertura (T&C §8b) — modelada como max_balance_equity (reconciliação 3A); sem floating de abertura informado o motor se comporta como equity_based (U-01 parcial)'),
       maxDrawdown: makeDrawdownRule(6000, 'static', 'equity', null, 'verified', '2026-12-21'),
       consistency: makeConsistencyRule(null, 'none', 'unverified', '2026-12-21', 'Sem score no ciclo Weekly; On Demand 100% exige 35% — preset modela Weekly'),
       profitBufferUsd: makeVerified(0, EFF_2026),
@@ -1808,7 +1808,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
     evaluationRules: {
       phase1TargetUsd: makeVerified(800, '2026-12-21', '8% Fase 1 (T&C §8c)'),
       phase2TargetUsd: makeVerified(500, '2026-12-21', '5% Fase 2 (T&C §8c)'),
-      dailyLossLimit: makeDailyLossRule(500, 'equity_based', 'unverified', '00:00', 'Europe/Berlin', '2026-12-21', 'Base contratual = maior entre saldo/equity de abertura (T&C §8b); motor usa equity fixo — ver incerteza'),
+      dailyLossLimit: makeDailyLossRule(500, 'max_balance_equity', 'unverified', '00:00', 'Europe/Berlin', '2026-12-21', 'Base contratual = maior entre saldo/equity de abertura (T&C §8b) — modelada como max_balance_equity (reconciliação 3A); sem floating de abertura informado o motor se comporta como equity_based (U-01 parcial)'),
       maxDrawdown: makeDrawdownRule(1000, 'static', 'equity', null, 'verified', '2026-12-21'),
       minTradingDays: makeVerified(3, '2026-12-21', 'T&C §8d: 3 dias por fase na config 5% (0 dias na config 3%)'),
       maxTradingDays: makeVerified(null, EFF_2026),
@@ -1818,7 +1818,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       weekendHoldingRestricted: false,
     },
     fundedRules: {
-      dailyLossLimit: makeDailyLossRule(500, 'equity_based', 'unverified', '00:00', 'Europe/Berlin', '2026-12-21', 'Base contratual = maior entre saldo/equity de abertura (T&C §8b); motor usa equity fixo — ver incerteza'),
+      dailyLossLimit: makeDailyLossRule(500, 'max_balance_equity', 'unverified', '00:00', 'Europe/Berlin', '2026-12-21', 'Base contratual = maior entre saldo/equity de abertura (T&C §8b) — modelada como max_balance_equity (reconciliação 3A); sem floating de abertura informado o motor se comporta como equity_based (U-01 parcial)'),
       maxDrawdown: makeDrawdownRule(1000, 'static', 'equity', null, 'verified', '2026-12-21'),
       consistency: makeConsistencyRule(null, 'none', 'unverified', '2026-12-21', 'Sem score nos ciclos Weekly/Bi-Weekly; On Demand 100% exige 35% — preset modela Bi-Weekly'),
       profitBufferUsd: makeVerified(0, EFF_2026),
@@ -1868,7 +1868,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
     evaluationRules: {
       phase1TargetUsd: makeVerified(2000, '2026-12-21', '8% Fase 1 (T&C §8c)'),
       phase2TargetUsd: makeVerified(1250, '2026-12-21', '5% Fase 2 (T&C §8c)'),
-      dailyLossLimit: makeDailyLossRule(1250, 'equity_based', 'unverified', '00:00', 'Europe/Berlin', '2026-12-21', 'Base contratual = maior entre saldo/equity de abertura (T&C §8b); motor usa equity fixo — ver incerteza'),
+      dailyLossLimit: makeDailyLossRule(1250, 'max_balance_equity', 'unverified', '00:00', 'Europe/Berlin', '2026-12-21', 'Base contratual = maior entre saldo/equity de abertura (T&C §8b) — modelada como max_balance_equity (reconciliação 3A); sem floating de abertura informado o motor se comporta como equity_based (U-01 parcial)'),
       maxDrawdown: makeDrawdownRule(2500, 'static', 'equity', null, 'verified', '2026-12-21'),
       minTradingDays: makeVerified(3, '2026-12-21', 'T&C §8d: 3 dias por fase na config 5% (0 dias na config 3%)'),
       maxTradingDays: makeVerified(null, EFF_2026),
@@ -1878,7 +1878,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       weekendHoldingRestricted: false,
     },
     fundedRules: {
-      dailyLossLimit: makeDailyLossRule(1250, 'equity_based', 'unverified', '00:00', 'Europe/Berlin', '2026-12-21', 'Base contratual = maior entre saldo/equity de abertura (T&C §8b); motor usa equity fixo — ver incerteza'),
+      dailyLossLimit: makeDailyLossRule(1250, 'max_balance_equity', 'unverified', '00:00', 'Europe/Berlin', '2026-12-21', 'Base contratual = maior entre saldo/equity de abertura (T&C §8b) — modelada como max_balance_equity (reconciliação 3A); sem floating de abertura informado o motor se comporta como equity_based (U-01 parcial)'),
       maxDrawdown: makeDrawdownRule(2500, 'static', 'equity', null, 'verified', '2026-12-21'),
       consistency: makeConsistencyRule(null, 'none', 'unverified', '2026-12-21', 'Sem score nos ciclos Weekly/Bi-Weekly; On Demand 100% exige 35% — preset modela Bi-Weekly'),
       profitBufferUsd: makeVerified(0, EFF_2026),
@@ -1929,7 +1929,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
     evaluationRules: {
       phase1TargetUsd: makeVerified(600, '2026-12-21', '6% Fase 1 (T&C §8c — corrigido de 8%)'),
       phase2TargetUsd: makeVerified(600, '2026-12-21', '6% Fase 2 (T&C §8c — corrigido de 5%)'),
-      dailyLossLimit: makeDailyLossRule(300, 'equity_based', 'unverified', '00:00', 'Europe/Berlin', '2026-12-21', 'Base contratual = maior entre saldo/equity de abertura (T&C §8b); motor usa equity fixo — ver incerteza'),
+      dailyLossLimit: makeDailyLossRule(300, 'max_balance_equity', 'unverified', '00:00', 'Europe/Berlin', '2026-12-21', 'Base contratual = maior entre saldo/equity de abertura (T&C §8b) — modelada como max_balance_equity (reconciliação 3A); sem floating de abertura informado o motor se comporta como equity_based (U-01 parcial)'),
       maxDrawdown: makeDrawdownRule(600, 'static', 'equity', null, 'verified', '2026-12-21'),
       minTradingDays: makeVerified(0, '2026-12-21', 'T&C §8d: sem mínimo no Pro vigente (corrigido de 2)'),
       maxTradingDays: makeVerified(null, EFF_2026),
@@ -1939,7 +1939,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       weekendHoldingRestricted: false,
     },
     fundedRules: {
-      dailyLossLimit: makeDailyLossRule(300, 'equity_based', 'unverified', '00:00', 'Europe/Berlin', '2026-12-21', 'Base contratual = maior entre saldo/equity de abertura (T&C §8b); motor usa equity fixo — ver incerteza'),
+      dailyLossLimit: makeDailyLossRule(300, 'max_balance_equity', 'unverified', '00:00', 'Europe/Berlin', '2026-12-21', 'Base contratual = maior entre saldo/equity de abertura (T&C §8b) — modelada como max_balance_equity (reconciliação 3A); sem floating de abertura informado o motor se comporta como equity_based (U-01 parcial)'),
       maxDrawdown: makeDrawdownRule(600, 'static', 'equity', null, 'verified', '2026-12-21'),
       consistency: makeConsistencyRule(null, 'none', 'unverified', '2026-12-21', 'Sem score no ciclo Weekly; On Demand 100% exige 35% — preset modela Weekly'),
       profitBufferUsd: makeVerified(0, EFF_2026),

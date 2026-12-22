@@ -4,7 +4,12 @@ import { createSeededPrng } from './prng';
 import { quantile as getQuantile, studentTCi95 } from './statistics';
 import { formatUsd, isFiniteNonNegative, roundCurrency, roundTo } from './format';
 import { computePhaseDrawdownFloor } from './drawdown';
-import { computeIntradayWorstEquity, evaluateDailyBreach, evaluateFloorBreach } from './daily';
+import {
+  computeIntradayWorstEquity,
+  computeWorstDailyLossUsd,
+  evaluateDailyBreach,
+  evaluateFloorBreach,
+} from './daily';
 import { ContractIncompleteError } from './errors';
 import {
   evaluateConsistency,
@@ -617,13 +622,18 @@ export function runMonteCarloSimulation(
       const activeDailyRule = isFunded
         ? firm.fundedRules.dailyLossLimit
         : firm.evaluationRules.dailyLossLimit;
-      // Stage G (G3) · paridade com daily.ts: `balance_based` conta apenas a
-      // perda realizada do dia; `equity_based` inclui a excursão adversa.
-      const dllCountsFloatingExcursion =
-        activeDailyRule.methodology !== 'balance_based';
-      const worstDailyLossUsd = dllCountsFloatingExcursion
-        ? Math.min(mesaPnlUsd, -intradayAdverseOffsetUsd)
-        : mesaPnlUsd;
+      // Stage G (G3) + reconciliação FP×Stage H (3A) · paridade com daily.ts
+      // via fórmula única `computeWorstDailyLossUsd`. O MC sintetiza os dias
+      // SEM floating de abertura (0/ausente) ⇒ `max_balance_equity` se comporta
+      // exatamente como `equity_based` aqui; a divergência (referência
+      // maior(saldo, equity)) só surge quando o caller informa floating na
+      // simulação diária determinística.
+      const worstDailyLossUsd = computeWorstDailyLossUsd({
+        methodology: activeDailyRule.methodology,
+        netMesaPnlUsd: mesaPnlUsd,
+        intradayAdverseOffsetUsd,
+        openingFloatingPnlUsd: 0,
+      });
       const dailyBreach = evaluateDailyBreach({
         dayIndex: day,
         worstDailyLossUsd,

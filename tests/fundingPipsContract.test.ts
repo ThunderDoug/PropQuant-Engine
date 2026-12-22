@@ -266,11 +266,13 @@ test('fail-closed: resetFee missing não derruba simulação mas fica registrado
 // Metadados imutáveis
 // ---------------------------------------------------------------------------
 
-test('versão do catálogo permanece intocada (2026-nov-contractual-v3 no código)', () => {
-  // O prompt do projeto cita v4, mas o código de produção declara v3. A auditoria
-  // NÃO altera a versão em nenhuma direção (imutabilidade) — ver
-  // docs/audit/funding-pips-uncertainty-audit.md §registro.
-  assert.equal(CURRENT_CATALOG_VERSION, '2026-nov-contractual-v3');
+test('versão do catálogo permanece intocada pela reconciliação FP (v4 via Stage H)', () => {
+  // Proveniência (auditada em funding-pips-stage-h-reconciliation.md §N):
+  // v3 era o valor em main/branch FP; v4 foi introduzido por 6ba835f (Stage C
+  // LucidPro, transição intencional com BASE_CATALOG) na linhagem Stage H e
+  // chegou aqui pelo merge documentado de 1ade564. A RECONCILIAÇÃO FP nunca
+  // edita a constante; qualquer mudança futura exige autorização explícita.
+  assert.equal(CURRENT_CATALOG_VERSION, '2026-nov-contractual-v4');
 });
 
 test('catálogo global: 49 presets, outros firmantes sem efeito colateral', () => {

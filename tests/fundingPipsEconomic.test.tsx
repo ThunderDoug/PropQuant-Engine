@@ -142,14 +142,16 @@ test('DLL Pro é independente do Standard: 3.000 vs 5.000 no 100K', () => {
   assert.equal(stdOk.isTerminalDailyBreach, false, '−4.000 não pode derrubar o Standard');
 });
 
-test('DLL: resetTime/timezone oficiais (00:00 Europe/Berlin) + base registrada como equity_based', () => {
+test('DLL: resetTime/timezone oficiais (00:00 Europe/Berlin) + base max_balance_equity (3A)', () => {
   for (const id of ['funding-pips-std-100k', 'funding-pips-pro-100k', 'funding-pips-std-10k', 'funding-pips-std-25k', 'funding-pips-pro-10k'] as const) {
     const f = fp(id);
     const rule = f.evaluationRules.dailyLossLimit as DailyLossRule;
     assert.equal(rule.resetTime, '00:00', id);
     assert.equal(rule.timezone, 'Europe/Berlin', id); // CEST = Europe/Berlin
-    // limitação registrada: motor usa equity fixo; contrato = maior(saldo, equity)
-    assert.equal(rule.methodology, 'equity_based', id);
+    // base contratual = maior(saldo, equity) — modelada explicitamente (3A);
+    // sem floating de abertura informado o comportamento é idêntico ao
+    // equity_based (ver fundingPipsStageHReconciliation.test.tsx §3A)
+    assert.equal(rule.methodology, 'max_balance_equity', id);
     assert.ok(
       rule.amountUsd.missingReason && /maior entre saldo\/equity/i.test(rule.amountUsd.missingReason),
       `${id}: limitação deve estar na nota`
@@ -491,7 +493,7 @@ test('UI: PropFirmsModule expõe badge Pendente + alerta de hedge proibido + Inc
       onConsultIntent={stub}
     />
   );
-  assert.ok(html.includes('Pendente'), 'badge de unverified deve renderizar');
+  assert.ok(html.includes('Não Resolvido') || html.includes('N&atilde;o Resolvido'), 'badge de unverified deve renderizar (Stage F: label "Não Resolvido")');
   assert.ok(html.includes('Hedging/arbitragem proibidos'), 'alerta contratual visível');
   assert.ok(html.includes('hipotéticas') || html.includes('hipot&eacute;ticas'), 'hedge marcado como hipotético');
   assert.ok(html.includes('Incompatível') || html.includes('Incompat&iacute;vel'), 'viabilidade visível');

@@ -179,7 +179,7 @@ function cap(preset: PropFirmPreset): DomainCapability[] {
       domain: 'daily_loss',
       capability: key,
       level: 'supported',
-      reason: `base ${rule.methodology} (Stage G: balance = realizado; equity inclui excursão)`,
+      reason: `base ${rule.methodology} (G3/3A: balance = realizado; equity inclui excursão; max_balance_equity = referência max(saldo, equity) na abertura)`,
       material: false,
     });
     if (rule.breachMode === 'soft' && (rule.softBreach?.maxOccurrences ?? null) == null) {

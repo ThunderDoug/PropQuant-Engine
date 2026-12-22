@@ -24,7 +24,21 @@ export type DrawdownMethodology =
   | 'trailing_eod_locked'
   | 'trailing_intraday_locked';
 
-export type DailyLossMethodology = 'none' | 'balance_based' | 'equity_based' | 'unknown';
+export type DailyLossMethodology =
+  | 'none'
+  | 'balance_based'
+  | 'equity_based'
+  /**
+   * Reconciliação FP × Stage H (3A) · base do daily loss = MAIOR entre saldo e
+   * equity na abertura da sessão (ex.: Funding Pips T&C §8b). Distinto de
+   * `equity_based`: quando há floating negativo na abertura
+   * (`DailyTradeEntry.openingFloatingPnlUsd < 0`), o saldo excede a equity e a
+   * referência sobe para o saldo — a perda do dia é medida a partir de
+   * max(saldo, equity). Sem floating informado (0/ausente) o comportamento é
+   * idêntico a `equity_based`. Nunca reinterpreta os valores existentes.
+   */
+  | 'max_balance_equity'
+  | 'unknown';
 
 export type ConsistencyMethodology =
   | 'none'
@@ -524,6 +538,14 @@ export interface DailyTradeEntry {
   mesaPnlUsd: number;
   intradayPeakOffsetUsd: number;
   intradayAdverseOffsetUsd?: number;
+  /**
+   * Reconciliação FP × Stage H (3A) · P&L flutuante das posições ABERTAS na
+   * virada da sessão (reset). `saldo de abertura = equity de abertura − este
+   * valor`. Usado apenas por `max_balance_equity` para achar a referência
+   * max(saldo, equity); ausente/0 ⇒ idêntico a `equity_based`. Não altera
+   * `balance_based`/`equity_based`.
+   */
+  openingFloatingPnlUsd?: number;
   commissionAndFeesUsd?: number;
   note?: string;
 }

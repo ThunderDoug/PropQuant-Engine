@@ -12,6 +12,7 @@ import { formatUsd, isFiniteNonNegative, roundCurrency, roundTo } from './format
 import type {
   AccountLifecycleState,
   ArbitrageInputs,
+  DailyLossMethodology,
   DailySimulationStep,
   DailySimulationSummary,
   DailyTradeEntry,
@@ -75,6 +76,40 @@ export function evaluateDailyBreach(args: {
     }
   }
   return { softBreachToday: true, isTerminalDailyBreach: false, violationReason: undefined };
+}
+
+
+/**
+ * Reconciliação FP × Stage H (3A) · pior perda do dia com sinal NEGATIVO,
+ * conforme a METODOLOGIA contratual do daily loss (base de referência):
+ *
+ * - `balance_based`    → apenas a perda REALIZADA do dia (G3 Stage G);
+ * - `equity_based`     → inclui a pior excursão intradiária (G3 Stage G);
+ * - `max_balance_equity` → `equity_based` medida a partir da referência
+ *   MAIOR(saldo, equity) da abertura: com floating negativo na abertura
+ *   (`openingFloatingPnlUsd < 0`), o saldo excede a equity e a perda medida
+ *   cresce exatamente em |floating| (referência = equity + max(0, −floating)).
+ *   Sem floating informado ⇒ IDÊNTICO a `equity_based` (retrocompatível);
+ * - `none`/`unknown`   → idêntico a `equity_based` (não chegam com limite > 0).
+ *
+ * Fronteira (tocar = breach) e reset/timezone NÃO mudam — continuam em
+ * `evaluateDailyBreach`/`sessionCalendar`.
+ */
+export function computeWorstDailyLossUsd(args: {
+  methodology: DailyLossMethodology;
+  netMesaPnlUsd: number;
+  intradayAdverseOffsetUsd?: number;
+  openingFloatingPnlUsd?: number;
+}): number {
+  const { methodology, netMesaPnlUsd, intradayAdverseOffsetUsd, openingFloatingPnlUsd } = args;
+  if (methodology === 'balance_based') return netMesaPnlUsd;
+  const equityBasedWorst = Math.min(netMesaPnlUsd, -(intradayAdverseOffsetUsd ?? 0));
+  if (methodology === 'max_balance_equity') {
+    // referência = max(saldo, equity) = equity + max(0, −floating)
+    const referenceShift = Math.max(0, -(openingFloatingPnlUsd ?? 0));
+    return equityBasedWorst - referenceShift;
+  }
+  return equityBasedWorst;
 }
 
 
@@ -368,16 +403,17 @@ export function runDailySimulation(
     let violationReason: string | undefined;
     let softBreachToday = false;
     const dailyRule = activeRules.dailyLossRule;
-    // Stage G (G3) · a METODOLOGIA define a base do DLL: `balance_based` conta
-    // apenas a perda REALIZADA do dia (excursão flutuante não reduz o balance);
-    // `equity_based` inclui a pior excursão intradiária (realizado, ou abertura
-    // − pior equity). `none`/`unknown` não chegam aqui com limite > 0
-    // (validateFirmContract bloqueia 'unknown'; 'none' tem limite 0).
-    const dllCountsFloatingExcursion =
-      dailyRule.methodology !== 'balance_based';
-    const worstDailyLoss = dllCountsFloatingExcursion
-      ? Math.min(netMesaPnlUsd, -(entry.intradayAdverseOffsetUsd ?? 0))
-      : netMesaPnlUsd;
+    // Stage G (G3) + reconciliação FP×Stage H (3A) · a METODOLOGIA define a
+    // base do DLL — fórmula única em `computeWorstDailyLossUsd` (compartilhada
+    // com o Monte Carlo): `balance_based` só perda realizada; `equity_based`
+    // inclui a excursão adversa; `max_balance_equity` mede a partir de
+    // max(saldo, equity) da abertura (floating informado na entry).
+    const worstDailyLoss = computeWorstDailyLossUsd({
+      methodology: dailyRule.methodology,
+      netMesaPnlUsd,
+      intradayAdverseOffsetUsd: entry.intradayAdverseOffsetUsd,
+      openingFloatingPnlUsd: entry.openingFloatingPnlUsd,
+    });
     const dailyBreach = evaluateDailyBreach({
       dayIndex: i + 1,
       worstDailyLossUsd: worstDailyLoss,
