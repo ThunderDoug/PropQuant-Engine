@@ -617,9 +617,16 @@ export function runMonteCarloSimulation(
       const activeDailyRule = isFunded
         ? firm.fundedRules.dailyLossLimit
         : firm.evaluationRules.dailyLossLimit;
+      // Stage G (G3) · paridade com daily.ts: `balance_based` conta apenas a
+      // perda realizada do dia; `equity_based` inclui a excursão adversa.
+      const dllCountsFloatingExcursion =
+        activeDailyRule.methodology !== 'balance_based';
+      const worstDailyLossUsd = dllCountsFloatingExcursion
+        ? Math.min(mesaPnlUsd, -intradayAdverseOffsetUsd)
+        : mesaPnlUsd;
       const dailyBreach = evaluateDailyBreach({
         dayIndex: day,
-        worstDailyLossUsd: Math.min(mesaPnlUsd, -intradayAdverseOffsetUsd),
+        worstDailyLossUsd,
         rule: {
           dailyLossLimitUsd: activeDailyLoss,
           breachMode: activeDailyRule.breachMode,
@@ -688,6 +695,7 @@ export function runMonteCarloSimulation(
               hedgeDuringFunded,
               effectiveFundedHedgeFactor: appliedHedgeFactor,
               minActiveDaysOverride: hasExplicitFundedActiveDays ? fundedActiveDaysTarget : undefined,
+              highWaterMarkUsd: phaseHighWaterMark,
             }
           );
           if (eligibility.isEligible) {

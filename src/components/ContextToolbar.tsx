@@ -1,7 +1,18 @@
 import { BookmarkPlus, Check, Moon, Sun, AlertTriangle } from 'lucide-react';
 import { useState } from 'react';
-import { PropFirmPreset, ThemeMode } from '../types/quant';
+import { FacetEvidenceStatus, PropFirmPreset, ThemeMode } from '../types/quant';
 import { formatFactor, formatLot, formatUsd } from '../utils/quantEngine';
+
+/**
+ * Stage B · decisão obrigatória 1: o relógio de reset exibido nunca pode
+ * parecer informação contratual verificada quando é fallback técnico.
+ * Ausência de status = registro pré-Stage-B → tratado como não verificado.
+ */
+function clockProvenanceNote(status: FacetEvidenceStatus | undefined): string {
+  if (status === 'evidenced') return '';
+  if (status === 'technical_default') return ' · padrão técnico (não verificado)';
+  return ' · não verificado';
+}
 
 interface ContextToolbarProps {
   firms: PropFirmPreset[];
@@ -109,6 +120,8 @@ export function ContextToolbar({
                     ? 'font-medium text-emerald-600 dark:text-emerald-400'
                     : activeFirm.viability === 'Moderada'
                     ? 'font-medium text-amber-600 dark:text-amber-400'
+                    : activeFirm.viability === 'Não avaliada'
+                    ? 'font-medium text-slate-500 dark:text-slate-400'
                     : 'font-medium text-red-600 dark:text-red-400'
                 }
               >
@@ -224,12 +237,14 @@ export function ContextToolbar({
               <span>
                 <strong className="font-semibold text-slate-700 dark:text-slate-300">Janela daily loss (eval):</strong>{' '}
                 {activeFirm.evaluationRules.dailyLossLimit.resetTime} ({activeFirm.evaluationRules.dailyLossLimit.timezone})
+                {clockProvenanceNote(activeFirm.evaluationRules.dailyLossLimit.resetClockStatus)}
               </span>
             )}
             {activeFirm.fundedRules.dailyLossLimit.methodology !== 'none' && (
               <span>
                 <strong className="font-semibold text-slate-700 dark:text-slate-300">Janela daily loss (funded):</strong>{' '}
                 {activeFirm.fundedRules.dailyLossLimit.resetTime} ({activeFirm.fundedRules.dailyLossLimit.timezone})
+                {clockProvenanceNote(activeFirm.fundedRules.dailyLossLimit.resetClockStatus)}
               </span>
             )}
             {activeFirm.evaluationRules.dailyLossLimit.breachMode === 'soft' && (

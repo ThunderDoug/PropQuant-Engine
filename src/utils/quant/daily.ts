@@ -367,8 +367,17 @@ export function runDailySimulation(
 
     let violationReason: string | undefined;
     let softBreachToday = false;
-    const worstDailyLoss = Math.min(netMesaPnlUsd, -(entry.intradayAdverseOffsetUsd ?? 0));
     const dailyRule = activeRules.dailyLossRule;
+    // Stage G (G3) · a METODOLOGIA define a base do DLL: `balance_based` conta
+    // apenas a perda REALIZADA do dia (excursão flutuante não reduz o balance);
+    // `equity_based` inclui a pior excursão intradiária (realizado, ou abertura
+    // − pior equity). `none`/`unknown` não chegam aqui com limite > 0
+    // (validateFirmContract bloqueia 'unknown'; 'none' tem limite 0).
+    const dllCountsFloatingExcursion =
+      dailyRule.methodology !== 'balance_based';
+    const worstDailyLoss = dllCountsFloatingExcursion
+      ? Math.min(netMesaPnlUsd, -(entry.intradayAdverseOffsetUsd ?? 0))
+      : netMesaPnlUsd;
     const dailyBreach = evaluateDailyBreach({
       dayIndex: i + 1,
       worstDailyLossUsd: worstDailyLoss,
@@ -504,6 +513,7 @@ export function runDailySimulation(
             hedgeDuringFunded,
             effectiveFundedHedgeFactor: appliedHedgeFactor,
             minActiveDaysOverride: funded101?.enabled ? fundedMinDaysTarget : undefined,
+            highWaterMarkUsd: phaseHighWaterMark,
           }
         );
         payoutEligibility = eligibility;
@@ -527,6 +537,12 @@ export function runDailySimulation(
           });
           lifecycleState = 'payout_eligible';
           stepLifecycleState = 'payout_eligible';
+          // Stage G (G5) · SUSPEITA INVESTIGADA E DESCARTADA: o ciclo NÃO
+          // precisa de reset aqui — 'Aprovado para Saque' é terminal neste
+          // motor determinístico (o loop quebra na linha 250) e a jornada
+          // multi-payout vive no MC (monteCarlo.ts lifecycle), que já rearma
+          // dias/consistência/janela em cada payout (704-710). Paridade
+          // verificada nos testes stageG.
         } else if (
           requireHedgeCoverageForPayout &&
           eligibility.isContractuallyEligible &&
@@ -633,6 +649,7 @@ export function runDailySimulation(
           effectiveFundedHedgeFactor:
             lastFundedAppliedHedgeFactor ?? (hedgeDuringFunded ? hedgeFactor : 0),
           minActiveDaysOverride: funded101?.enabled ? fundedMinDaysTarget : undefined,
+          highWaterMarkUsd: phaseHighWaterMark,
         }
       );
     }

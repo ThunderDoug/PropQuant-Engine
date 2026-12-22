@@ -137,9 +137,9 @@ export function uiLabelToDrawdownMethodology(label: DrawdownType): DrawdownMetho
 export function makeDailyLossRule(
   amountUsd: number | null,
   methodology: DailyLossMethodology,
-  status: VerificationStatus = 'verified',
-  resetTime = '17:00',
-  timezone = 'America/New_York',
+  status?: VerificationStatus,
+  resetTime?: string,
+  timezone?: string,
   effectiveDate = '2026-11-01',
   missingReason?: string,
   breach?: {
@@ -149,18 +149,26 @@ export function makeDailyLossRule(
   }
 ): DailyLossRule {
   const breachMode = breach?.mode ?? 'hard';
+  // Decisão obrigatória 1: relógio SEM argumento explícito = fallback técnico,
+  // nunca informação contratual verificada. Explícito sem evidência = 'unevidenced'.
+  const clockExplicit = resetTime !== undefined && timezone !== undefined;
+  // Decisão obrigatória 2: methodology 'none' com status omitido NÃO nasce
+  // 'verified' — exige evidência explícita de que a restrição não existe.
+  const effectiveStatus =
+    status ?? (methodology === 'none' ? 'unverified' : 'verified');
   return {
     amountUsd: {
       value: methodology === 'none' ? null : amountUsd,
-      status,
+      status: effectiveStatus,
       methodology,
       effectiveDate,
-      lastVerifiedDate: status === 'verified' ? effectiveDate : undefined,
+      lastVerifiedDate: effectiveStatus === 'verified' ? effectiveDate : undefined,
       missingReason,
     },
     methodology,
-    resetTime,
-    timezone,
+    resetTime: resetTime ?? '17:00',
+    timezone: timezone ?? 'America/New_York',
+    resetClockStatus: clockExplicit ? 'unevidenced' : 'technical_default',
     breachMode,
     ...(breachMode === 'soft'
       ? {
@@ -176,7 +184,7 @@ export function makeDailyLossRule(
 export function makeDrawdownRule(
   amountUsd: number | null,
   methodology: DrawdownMethodology,
-  basis: 'balance' | 'equity' = 'equity',
+  basis?: 'balance' | 'equity',
   lockOffsetUsd: number | null = null,
   status: VerificationStatus = 'verified',
   effectiveDate = '2026-11-01',
@@ -192,7 +200,9 @@ export function makeDrawdownRule(
       missingReason,
     },
     methodology,
-    basis,
+    // Decisão obrigatória 1 (mesma semântica do relógio de reset).
+    basis: basis ?? 'equity',
+    basisStatus: basis === undefined ? 'technical_default' : 'unevidenced',
     lockOffsetUsd,
   };
 }
@@ -200,17 +210,21 @@ export function makeDrawdownRule(
 export function makeConsistencyRule(
   pct: number | null,
   methodology: ConsistencyMethodology,
-  status: VerificationStatus = 'verified',
+  status?: VerificationStatus,
   effectiveDate = '2026-11-01',
   missingReason?: string
 ): ConsistencyRule {
+  // Decisão obrigatória 2: methodology 'none' com status omitido NÃO nasce
+  // 'verified' — exige evidência explícita de que a regra não existe.
+  const effectiveStatus =
+    status ?? (methodology === 'none' ? 'unverified' : 'verified');
   return {
     pct: {
       value: methodology === 'none' ? null : pct,
-      status,
+      status: effectiveStatus,
       methodology,
       effectiveDate,
-      lastVerifiedDate: status === 'verified' ? effectiveDate : undefined,
+      lastVerifiedDate: effectiveStatus === 'verified' ? effectiveDate : undefined,
       missingReason,
     },
     methodology,
@@ -307,6 +321,61 @@ export function buildFirmPreset(spec: FirmSeedSpec): PropFirmPreset {
     operationalAlert: spec.operationalAlert,
     isCustom: spec.isCustom,
   };
+}
+
+/**
+ * Resultado do builder ESTRICT para registros novos (decisão obrigatória 3):
+ * valores críticos ausentes NUNCA viram `0`/`80` silenciosos — o registro
+ * permanece visivelmente incompleto (`issues`) e NÃO é materializado.
+ * O builder legado `buildFirmPreset` permanece inalterado para os 49
+ * presets existentes e para a migração v1 (comportamento preservado).
+ */
+export type StrictPresetBuildResult =
+  | { ok: true; preset: PropFirmPreset }
+  | { ok: false; issues: string[] };
+
+/** Checagem de valores críticos DIRETO no spec (antes de qualquer default). */
+function strictSpecIssues(spec: FirmSeedSpec): string[] {
+  const issues: string[] = [];
+  const crit = (label: string, field: ContractualValue<unknown> | undefined): void => {
+    if (!field || field.status === 'missing' || field.value === null || field.value === undefined) {
+      issues.push(`${label}: valor crítico ausente (permanece incompleto — nunca zerado)`);
+    }
+  };
+  crit('Taxa de Avaliação (T)', spec.pricing.evaluationFee);
+  crit('Meta Fase 1', spec.evaluationRules.phase1TargetUsd);
+  crit('Drawdown Máximo (Avaliação)', spec.evaluationRules.maxDrawdown.amountUsd);
+  crit('Drawdown Máximo (Funded)', spec.fundedRules.maxDrawdown.amountUsd);
+  crit('Profit Split (%)', spec.fundedRules.profitSplitPct);
+
+  for (const [phase, rule] of [
+    ['Avaliação', spec.evaluationRules.dailyLossLimit],
+    ['Funded', spec.fundedRules.dailyLossLimit],
+  ] as const) {
+    if (rule.methodology === 'unknown') {
+      issues.push(`Metodologia de Daily Loss na ${phase} desconhecida`);
+    } else if (rule.methodology !== 'none' && rule.amountUsd.value == null) {
+      issues.push(`Valor do Daily Loss na ${phase} ausente (metodologia ${rule.methodology})`);
+    }
+  }
+  return issues;
+}
+
+/**
+ * Builder estrito para NOVOS registros contratuais (Stage B):
+ * 1. valida os valores críticos no spec ANTES de construir (sem `?? 0`);
+ * 2. roda `validateFirmContract` (sem enfraquecer a validação existente);
+ * 3. só materializa `PropFirmPreset` quando completo.
+ */
+export function buildStrictFirmPreset(spec: FirmSeedSpec): StrictPresetBuildResult {
+  const issues = strictSpecIssues(spec);
+  if (issues.length > 0) return { ok: false, issues };
+  const preset = buildFirmPreset(spec);
+  const validation = validateFirmContract(preset);
+  if (!validation.isCompleteForSimulation) {
+    return { ok: false, issues: validation.missingCriticalFields };
+  }
+  return { ok: true, preset };
 }
 
 /**

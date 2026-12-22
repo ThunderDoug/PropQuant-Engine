@@ -1,8 +1,10 @@
 // Data catalog consistency audit — run with: npx tsx scripts/audit-data.ts
-import { DEFAULT_PROP_FIRMS_2026 } from '../src/data/propFirms2026.ts';
+import { BASE_CATALOG } from '../src/data/catalogBase.ts';
 import { validateFirmContract } from '../src/utils/contractual.ts';
 
-const firms = DEFAULT_PROP_FIRMS_2026;
+// Stage C: audita o catálogo base completo (49 Stage 0 + presets
+// materializados via gate estrito `buildStrictFirmPreset`).
+const firms = BASE_CATALOG;
 const issues: string[] = [];
 
 // 1. Duplicate IDs

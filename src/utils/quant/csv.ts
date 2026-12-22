@@ -1,5 +1,6 @@
 // Extraído de utils/quantEngine.ts pela B-12 — movimento puro (sem mudança de lógica).
 import type { SavedSimulation } from '../../types/quant.ts';
+import { SIMULATION_DATA_CLASSIFICATION } from '../contractualExports.ts';
 import { sanitizeCsvCell } from '../security.ts';
 
 export function exportSimulationsToCsv(simulations: SavedSimulation[]): string {
@@ -24,6 +25,14 @@ export function exportSimulationsToCsv(simulations: SavedSimulation[]): string {
     'Deposito_Real_USD',
     'Bonus_Pct',
     'Insumos_Nao_Verificados',
+    // Stage F · transparência contratual (aditivas — colunas existentes intactas):
+    // classificação do dado (simulação de usuário NUNCA é preset contratual),
+    // veredito/label/gaps de evidência e data da última verificação.
+    'Classificacao_Dados',
+    'Evidencia_Verdico',
+    'Evidencia_Label',
+    'Evidencia_Gaps',
+    'Ultima_Verificacao_Evidencia',
   ];
 
   const rows = simulations.map((sim) => [
@@ -47,6 +56,13 @@ export function exportSimulationsToCsv(simulations: SavedSimulation[]): string {
     sanitizeCsvCell(sim.realDepositUsd.toFixed(2)),
     sanitizeCsvCell(sim.bonusPct.toFixed(0)),
     sanitizeCsvCell(String(sim.unverifiedWarningCount ?? 0)),
+    sanitizeCsvCell(SIMULATION_DATA_CLASSIFICATION),
+    sanitizeCsvCell(
+      sim.evidenceSnapshot?.verdict ?? sim.evidenceStatus ?? 'nao_capturada',
+    ),
+    sanitizeCsvCell(sim.evidenceSnapshot?.label ?? ''),
+    sanitizeCsvCell((sim.evidenceSnapshot?.gapIds ?? []).join('|')),
+    sanitizeCsvCell(sim.evidenceSnapshot?.lastVerifiedDate ?? ''),
   ]);
 
   return [headers.map((h) => sanitizeCsvCell(h)).join(','), ...rows.map((r) => r.join(','))].join('\n');
