@@ -203,7 +203,20 @@ const E_HEDGING: ContractualEvidence = makeEvidence({
   appliesToAccountSizes: SIZES,
 });
 
+const E_LIVE: ContractualEvidence = makeEvidence({
+  id: 'ev-lucidpro-live-16558826',
+  scope: 'program',
+  sourceType: 'official_help_center',
+  sourceUrl: 'https://support.lucidtrading.com/en/articles/16558826-new-live-structure',
+  sourceTitle: 'New Live Structure | Lucid Trading Help Center',
+  sourceExcerpt:
+    'After receiving the final payout (Payout 5) on their Flex, Pro, or Direct plan · Payout 5 represents the maximum payout level, not a guaranteed minimum for live eligibility. This maximum payout level applies to Flex, Pro, and Direct plans. · All live transitions occur at the discretion of the Lucid risk team.',
+  collectedAt: '2026-12-22',
+  appliesToAccountSizes: SIZES,
+});
+
 const PRO_EVIDENCE: ContractualEvidence[] = [
+  E_LIVE,
   E_HOME,
   E_FEES,
   E_EVAL,
@@ -304,13 +317,15 @@ interface SizeTerms {
   nano: number;
   /** Meta mínima de lucro de cada ciclo de saque. */
   payoutGoal: number;
+  /** Teto do 2º saque em diante. */
+  laterPayoutCap: number;
 }
 
 const TERMS: Record<number, SizeTerms> = {
-  25000: { fee: 117.43, reset: 82, target: 1250, mll: 1000, dllEval: null, dllFunded: 'conflict', micro: 2, nano: 20, payoutGoal: 250 },
-  50000: { fee: 181.43, reset: 127, target: 3000, mll: 2000, dllEval: 1200, dllFunded: 1200, micro: 4, nano: 40, payoutGoal: 500 },
-  100000: { fee: 280.16, reset: 196.11, target: 6000, mll: 3000, dllEval: 1800, dllFunded: 1800, micro: 6, nano: 60, payoutGoal: 750 },
-  150000: { fee: 375.96, reset: 263.17, target: 9000, mll: 4500, dllEval: 2700, dllFunded: 2700, micro: 10, nano: 100, payoutGoal: 1000 },
+  25000: { fee: 117.43, reset: 82, target: 1250, mll: 1000, dllEval: null, dllFunded: 'conflict', micro: 2, nano: 20, payoutGoal: 250, laterPayoutCap: 1500 },
+  50000: { fee: 181.43, reset: 127, target: 3000, mll: 2000, dllEval: 1200, dllFunded: 1200, micro: 4, nano: 40, payoutGoal: 500, laterPayoutCap: 2500 },
+  100000: { fee: 280.16, reset: 196.11, target: 6000, mll: 3000, dllEval: 1800, dllFunded: 1800, micro: 6, nano: 60, payoutGoal: 750, laterPayoutCap: 3000 },
+  150000: { fee: 375.96, reset: 263.17, target: 9000, mll: 4500, dllEval: 2700, dllFunded: 2700, micro: 10, nano: 100, payoutGoal: 1000, laterPayoutCap: 3500 },
 };
 
 function buildRecord(size: number): AccountSizeContractRecord {
@@ -385,6 +400,18 @@ function buildRecord(size: number): AccountSizeContractRecord {
       // Reconferido em 2026-12-22: consistência de 40% e meta são do ciclo e
       // reiniciam a cada saque ("These conditions reset after every approved payout").
       requireCycleNetProfit: sv(true, 'verified', [E_PAYOUTS.id]),
+      payoutCapSchedule: [{ fromPayout: 2, capUsd: sv(t.laterPayoutCap, 'verified', [E_PAYOUTS.id]) }],
+      maxPayoutCount: sv(5, 'verified', [E_LIVE.id]),
+      // LucidScale: 60% do maior lucro de fechamento, acima do Initial Trail Balance.
+      ...(typeof t.dllFunded === 'number'
+        ? {
+            dailyLossScaling: sv(
+              { pctOfPeakProfit: 60, activationProfitUsd: t.mll + 100 },
+              'verified',
+              [E_DLL.id],
+            ),
+          }
+        : {}),
       cycleProfitGoalUsd: {
         first: sv(t.payoutGoal, 'verified', [E_PAYOUTS.id]),
         subsequent: sv(t.payoutGoal, 'verified', [E_PAYOUTS.id]),

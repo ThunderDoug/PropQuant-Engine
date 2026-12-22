@@ -1,64 +1,55 @@
-# Integração unificada · validação econômica
+# Lucid × Funding Pips × Topstep · impacto económico reproduzível
 
-Níveis usados aqui: **verificado** = fonte oficial; **implementado** = o motor aplica; **simulado** = resultado do motor com premissas; **calibrado** e **validado externamente** = nenhum preset está nesses níveis.
+**Sem calibração, sem validação externa e sem previsão.** Resultados abaixo são outputs reproduzidos do motor com parâmetros de teste fixos; documentam alterações de modelo, não resultados financeiros prováveis. Em particular, hedge economicamente modelado nunca quer dizer permitido nem executável.
 
-## Onde cada regra é consumida
+## Comparação Monte Carlo: baseline → finalização
 
-| Regra | Monte Carlo | Diário | Lifecycle / portfólio |
-|---|---|---|---|
-| Drawdown (estático, EOD, intradiário, trava) | sim | sim | sim |
-| MLL em tempo real (Topstep) | sim, mas só atua se houver excursão adversa informada (padrão 0) | sim | sim |
-| Piso após 1º saque | sim | sim | sim |
-| Daily loss: saldo, equity, maior dos dois | sim (sem posição flutuante na abertura) | sim | sim, **corrigido** |
-| Lucro líquido e meta do ciclo | sim, **novo** | sim, **novo** | sim, **novo** |
-| Consistência por ciclo | sim | sim | sim |
-| Janela de saque 0 | sim | sim | sim, **corrigido** (antes dava erro) |
-| Conta nova a cada fase | sim | sim | sim no app, **corrigido** (opção `freshAccountPerPhase`) |
+- Baseline = código em `68e934061134ac27ad71aaf05c2d7e12ae6342a9`.
+- 60 presets × duas configurações (`def`, `x3`) = **120 saídas pareadas**, 2.000 runs, seed 7, horizonte 60 sessões, mesmos inputs e modo de journey.
+- **39/120 saídas mudaram**; todas as que mudaram pertencem a Lucid, Funding Pips ou Topstep. As outras 81 saídas ficaram idênticas.
+- “Saques” = contagem de runs com oportunidade de saque, não dinheiro recebido. `gross` é a média bruta de payout opportunities; `net` é o líquido consolidado do cenário. Não é ganho observado.
 
-Não simulados, e declarados na tela por programa: Scaling Plan (Flex), LucidScale (Pro, Direct), tetos por número do saque (Pro, Direct), limite de saques até a conta Live, limite de contratos, taxa de $30 e dobra de teto da Topstep, On Demand e semanal 60% da Funding Pips.
+| Programa/configuração | Runs com payout: antes → depois | Saques/run: antes → depois | Net esperado USD: antes → depois |
+|---|---:|---:|---:|
+| LucidFlex 50K, `def` | 294 → 277 | 0,475 → 0,383 | −1.774,19 → −1.716,51 |
+| LucidFlex 50K, `x3` | 267 → 255 | 0,780 → 0,461 | −827,05 → −1.196,75 |
+| LucidPro 50K, `def` | 519 → 818 | 1,018 → 1,389 | −5.868,76 → −5.283,19 |
+| LucidPro 50K, `x3` | 734 → 1.471 | 2,542 → 3,043 | −4.569,78 → −4.655,49 |
+| LucidDirect 50K, `def` | 835 → 991 | 0,555 → 0,644 | −4.501,86 → −3.596,01 |
+| LucidDirect 50K, `x3` | 1.248 → 1.862 | 2,685 → 3,263 | −2.702,48 → −2.358,26 |
+| Topstep Standard 50K, `def` | 543 → 543 | 1,120 → 1,120 | −3.480,77 → −3.710,12 |
+| Topstep Standard 50K, `x3` | 438 → 438 | 1,350 → 1,350 | −1.108,01 → −1.166,53 |
+| Funding Pips Standard 100K, `def` | 70 → 76 | 0,072 → 0,085 | −7.507,52 → −7.508,11 |
+| Funding Pips Standard 100K, `x3` | 27 → 36 | 0,019 → 0,033 | −7.660,57 → −7.595,58 |
 
-## Mudança de resultado: Monte Carlo
+`def` and `x3` are the labels in `/tmp/base.mts` run; `x3` raises the funded short target to 0.9% of account size. A daily P&L cap, the new payout schedule/cap, and $30 fees are all applied; the effect is not monotonic across firms. The full 120-result before/after dataset used for the comparison was generated from baseline `68e9340` and final source and held in `/tmp/before.json` and `/tmp/after3.json` (outside Git).
 
-Mesmos parâmetros antes (`3c94bb6`) e depois: 2.000 execuções, semente 20261222, meta por saque de 4% do tamanho. **50 dos 60 presets são idênticos**, inclusive todos os que não são da Lucid.
+The LucidDirect difference does not assert that the account is more profitable. The per-number cap and fifth-payout stop are now applied, but a larger number of paths can meet payout eligibility in a 60-session, synthetic horizon.
 
-| Preset | Contas com saque | Saques por conta | Resultado esperado (US$) |
-|---|---|---|---|
-| `lucid-lucidflex-50k` | 503 → 510 | 0,989 → 0,752 | −2.931 → −2.470 |
-| `lucid-lucidflex-25k` | 392 → 392 | 0,694 → 0,694 | −810 → −820 |
-| LucidFlex 25K | 231 → 231 | 0,395 → 0,395 | −586 → −592 |
-| LucidFlex 50K | 297 → 303 | 0,567 → 0,443 | −1.935 → −1.800 |
-| LucidPro 100K | 404 → 402 | 0,545 → 0,457 | −9.317 → −9.339 |
-| LucidPro 150K | 150 → 150 | 0,164 → 0,103 | −12.705 → −12.727 |
-| LucidDirect 25K | 1.324 → 969 | 2,011 → 1,096 | −920 → −1.307 |
-| LucidDirect 50K | 1.625 → 803 | 2,723 → 0,507 | −2.695 → −4.449 |
-| LucidDirect 100K | 1.748 → 73 | 3,250 → 0,037 | −1.524 → −3.787 |
-| LucidDirect 150K | 1.748 → 0 | 3,239 → 0 | −1.121 → −3.575 |
+## Portfolio replay
 
-**Por que o Direct cai tanto.** O perfil padrão da funded ganha US$ 150 por dia num horizonte de 50 dias; a meta do 1º saque é de US$ 6.000 no 100K e 9.000 no 150K. Antes o motor pagava sem exigir a meta. Com outros ganhos diários (mesma semente):
+- 1,000 paths, 60 sessions, seed 7.
+- Joint outcomes: +1.2% of account size with probability 60%, −1.0% with probability 40%, two accounts? No: one account per reported row, hedge ratio 1, session IDs supplied for each of 60 sessions.
+- Lifecycle uses fresh account per evaluation phase. Payout-opportunity metric is cumulative opportunity only; it is neither realized cash nor adjusted for transfer fees.
 
-| Ganho diário | 25K | 50K | 100K | 150K |
-|---:|---:|---:|---:|---:|
-| US$ 150 (padrão) | 969 | 803 | 73 | 0 |
-| US$ 300 | 1.374 | 987 | 785 | 339 |
-| US$ 600 | 1.667 | 1.383 | 1.026 | 750 |
+| Preset | Baseline cumulative opportunity | Final | Opportunity probability baseline → final |
+|---|---:|---:|---:|
+| LucidPro 50K | $43.840 | $29.446 | 74,6% → 59,8% |
+| LucidFlex 50K | $45.540 | $34.970 | 74,9% → 66,1% |
+| Topstep Standard 50K | $47.352 | $34.789 | 75,9% → 67,1% |
+| Funding Pips Standard 10K | $6.894 | $7.812 | 64,0% → 70,7% |
 
-(contas com ao menos um saque, em 2.000). O zero do 150K é, portanto, efeito da premissa de ganho, não prova de que o programa não paga. O padrão não foi alterado.
+Topstep’s payout opportunity falls because the gross debit from account equity preserves the 10% split; a $30 transfer fee also reduces cash received, not the published gross opportunity. Funding Pips’ opportunity increases because the official 14-calendar-day cycle is represented as 10 trading sessions, rather than 14 trading sessions in the prior baseline. Calendar-to-session conversion is a model approximation around holidays; the contract’s clock is not replaced by “days operated”.
 
-## Mudança de resultado: portfólio
+The method and seed are reproducible in `tests/unifiedCrossFirm.test.ts` and the current engine. The previously published table from the integration task is retained in `docs/audit/unified-integration-baseline.md` for historical comparison.
 
-O lifecycle levava o lucro da avaliação para a fase seguinte. A LucidPro 50K podia "sacar" US$ 1.530 de lucro de avaliação, e a Fase 2 da Funding Pips era aprovada com o lucro da Fase 1. O app agora começa cada fase em conta nova.
+## Funding Pips rerun anchors
 
-Contas que partem da avaliação, 1.000 caminhos, 60 dias, semente 7, dias de +1,2% (60%) e −1,0% (40%) do tamanho:
+On 2026-12-22 pages were found that were inaccessible to the preceding run. Standard 100K lifecycle MC with 10,000 runs, seed 20261221: expected net −$6,834.40; SE $89.81. Paired CRN (1,000 runs, 60 sessions, seed 99):
 
-| Preset | Oportunidade de saque acumulada (US$) | Chance de ter oportunidade |
-|---|---|---|
-| LucidPro 50K | 43.840 → 29.446 | 74,6% → 59,8% |
-| LucidFlex 50K | 45.540 → 34.970 | 74,9% → 66,1% |
-| Topstep 50K | 47.352 → 35.497 | 75,9% → 67,1% |
-| Funding Pips Standard 10K | 29.225 → 6.894 | 87,2% → 64,0% |
+| Preset | Eval pass % | Payout % | Stop % | Expected net | P95 broker outlay |
+|---|---:|---:|---:|---:|---:|
+| Standard 100K | 4,0 | 2,9 | 96,0 | −$7.339,90 | $24.313,60 |
+| Pro 100K | 35,7 | 30,7 | 67,9 | −$21.390,04 | $59.871,40 |
 
-São cenários de teste, não previsão. A oportunidade acumulada soma o valor sacável de cada dia sem descontar saques; não é receita. As contas iniciais da tela já começam na funded e não mudam.
-
-## Determinismo
-
-Mesma semente, mesmo resultado: coberto por `tests/unifiedCrossFirm.test.ts` e pelas suítes Golden49 e D8, sem alteração.
+Pro remains reproducible but differs from the earlier report’s −$13.526 / $43.441; `unc-fp-economic-crn-pro-mean` is still unresolved. The new official text corrects the cycle schedule and rewards, not the assumed daily-return distribution. This is an engine/scenario result, not external calibration.

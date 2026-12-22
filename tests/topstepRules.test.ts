@@ -117,7 +117,7 @@ test('daily sim: após o 1º saque, perder o saldo retido encerra a conta', () =
 
   const result = run(standard);
   const payoutStep = result.steps[6]!;
-  assert.equal(payoutStep.payoutExecutedUsd, 450); // 50% de 1000, split 90%
+  assert.equal(payoutStep.payoutExecutedUsd, 420); // 50% de 1000, split 90%, menos $30 de transferência
   assert.equal(result.steps[7]!.drawdownFloorUsd, 50_000);
   assert.equal(result.status, 'Reprovado (Stop)');
 
@@ -217,7 +217,7 @@ test('lifecycle: MLL em tempo real', () => {
 
 test('lifecycle: após o saque o MLL vai a $0 e o ciclo recomeça', () => {
   const firstCycle = [1, 2, 3, 4].map((i) => step(i, 200));
-  firstCycle.push(step(5, 200, { realizedPayoutUsd: 450 }, 'approved'));
+  firstCycle.push(step(5, 200, { realizedPayoutUsd: 420 }, 'approved'));
 
   const loss = [...firstCycle, step(6, -600)];
   assert.equal(replay(standard, loss).terminalAccounts.A!.status, 'breached');
@@ -231,7 +231,7 @@ test('lifecycle: após o saque o MLL vai a $0 e o ciclo recomeça', () => {
 
 test('lifecycle: o dia do pedido de saque fica no ciclo pago, não no seguinte', () => {
   const paid = [1, 2, 3, 4].map((i) => step(i, 200));
-  paid.push(step(5, 200, { realizedPayoutUsd: 450 }, 'approved'));
+  paid.push(step(5, 200, { realizedPayoutUsd: 420 }, 'approved'));
   const next = [6, 7, 8, 9, 10].map((i) => step(i, 200, {}, 'approved'));
   const opportunities = replay(standard, [...paid, ...next])
     .steps.slice(5)

@@ -9,8 +9,10 @@
  *  - Nenhum valor hipotético é gravado em campo de regra contratual verificada.
  *  - O export NUNCA altera o catálogo nem a versão vigente.
  */
-import { isHedgeUnauthorized } from '../data/firmPolicies';
+import { HEDGING_POLICIES, firmIdFromName, type HedgingPolicy } from '../data/firmPolicies';
+import { rateEconomicViability, rateHedging, rateFirm, type FirmRatings } from '../data/firmRatings';
 import type { SavedSimulation } from '../types/quant';
+import { BASE_CATALOG } from '../data/catalogBase';
 import { CURRENT_CATALOG_VERSION } from './catalogStorage';
 import {
   SIMULATION_DATA_CLASSIFICATION_LABELS,
@@ -25,8 +27,8 @@ export const SIMULATION_DATA_CLASSIFICATION = 'simulacao_usuario_nao_contratual'
 export interface ClassifiedSimulation extends SavedSimulation {
   /** Classificação canônica — uma simulação de usuário nunca é preset contratual. */
   dataClassification: typeof SIMULATION_DATA_CLASSIFICATION;
-  /** Presente quando a firma não autoriza hedge: os números continuam, marcados. */
-  hedgeSemAutorizacao?: true;
+  /** Econômica, contratual e de execução, separadas; o hedge é sempre simulado. */
+  ratings: FirmRatings;
 }
 
 /** Anota cada simulação com sua classificação (aditivo — campos originais intactos). */
@@ -34,7 +36,13 @@ export function classifySimulations(simulations: SavedSimulation[]): ClassifiedS
   return simulations.map((sim) => ({
     ...sim,
     dataClassification: SIMULATION_DATA_CLASSIFICATION,
-    ...(isHedgeUnauthorized(sim.firmName) ? { hedgeSemAutorizacao: true as const } : {}),
+    ratings: {
+      ...rateEconomicViability(
+        sim.arbitrageInputs.evaluationFeeUsd + (sim.arbitrageInputs.activationFeeUsd ?? 0),
+        sim.arbitrageInputs.drawdownUsd,
+      ),
+      ...rateHedging(firmIdFromName(sim.firmName)),
+    },
   }));
 }
 
@@ -57,6 +65,10 @@ export interface TransparencyExportPayload {
   register: UncertaintyRegister;
   /** Classificação explícita de cada cenário de sensibilidade. */
   scenarios: ExportedScenarioClassification[];
+  /** Regras de hedge conferidas; mesa fora da lista = UNVERIFIED. */
+  hedgingPolicies: readonly HedgingPolicy[];
+  /** Avaliações separadas por cada preset vigente (não herdadas pelo histórico). */
+  presetRatings: Array<{ presetId: string; firmId: string; name: string; model: string; ratings: FirmRatings }>;
   disclaimer: string;
 }
 
@@ -82,6 +94,14 @@ export function buildTransparencyExportPayload(
       contractual: s.contractual,
       assumption: s.assumption,
       prohibited: s.prohibited,
+    })),
+    hedgingPolicies: HEDGING_POLICIES,
+    presetRatings: BASE_CATALOG.map((preset) => ({
+      presetId: preset.id,
+      firmId: preset.firmId,
+      name: preset.name,
+      model: preset.model,
+      ratings: rateFirm(preset),
     })),
     disclaimer:
       'Cenários hipotéticos NÃO são presets contratuais e nunca substituem regras verificadas. ' +

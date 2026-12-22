@@ -15,7 +15,7 @@
  *     presets, rankings verificados nem exports contratuais; C proibido.
  *  5. Econômico: avisos ligados a entradas reais; string oficial quando não
  *     quantificável; nenhum número inventado.
- *  6. Regressão: catálogo60, versão v4, evidências43, IDs inalterados.
+ *  6. Regressão: catálogo60, versão v4, evidências61, IDs inalterados.
  */
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
@@ -137,8 +137,8 @@ test('F3a · resumo: contagens distintas (presets/programas/cenários) e invaria
   // Programas Lucid:3 partial +1 conflict (Daily).
   assert.equal(s.partiallyVerifiedPrograms, 3);
   assert.equal(s.conflictPrograms, 1);
-  // luciddirect (Stage E) + funding-pips-std/pro (reconciliação: caps/tier não resolvidos).
-  assert.equal(s.unresolvedPayoutPrograms, 3);
+  // luciddirect (6º saque) + funding-pips-std (teto de saque dos dois programas).
+  assert.equal(s.unresolvedPayoutPrograms, 2);
   // Cenários:5 hipotéticos (Daily40/50 + Direct A/B/C) +1 documentado.
   assert.equal(s.hypotheticalScenarios, 5);
   assert.equal(s.documentedScenarios, 1);
@@ -405,11 +405,11 @@ test('F2 · evidência: refs resolvem, propriedade de programa preservada, sem v
 // regressão · invariantes Stage F
 // ---------------------------------------------------------------------------
 
-test('regressão Stage F: catálogo60, v4 intacta, evidências43, cobertura inalterada', () => {
+test('regressão Stage F: catálogo60, v4 intacta, evidências61, cobertura inalterada', () => {
   assert.equal(BASE_CATALOG.length, 60);
   assert.equal(CURRENT_CATALOG_VERSION, '2026-nov-contractual-v4');
   const allEvidence = new Set(PROP_FIRM_PROGRAMS.flatMap((p) => p.evidence.map((e) => e.id)));
-  assert.equal(allEvidence.size, 57); // 43 Lucid + 14 FP (reconciliação)
+  assert.equal(allEvidence.size, 61); // 45 Lucid + 16 FP
   // Cobertura Stage E preservada.
   assert.deepEqual(LUCID_COVERAGE.byStatus.conflict, ['luciddaily']);
   assert.equal(LUCID_COVERAGE.baseCatalogSize, 60);

@@ -21,6 +21,7 @@ import type {
   FacetEvidenceStatus,
   PropFirmCategory,
   PropFirmPreset,
+  ScalingPlan,
   VerificationStatus,
   WithdrawalPctBase,
 } from './quant';
@@ -231,6 +232,11 @@ export interface AccountFundedScope {
   lockAfterFirstPayout?: CV<boolean>;
   requireCycleNetProfit?: CV<boolean>;
   cycleProfitGoalUsd?: { first: CV<number>; subsequent: CV<number> };
+  payoutCapSchedule?: { fromPayout: number; capUsd: CV<number> }[];
+  maxPayoutCount?: CV<number>;
+  /** Daily loss que cresce com o lucro de pico (LucidScale). */
+  dailyLossScaling?: CV<{ pctOfPeakProfit: number; activationProfitUsd: number }>;
+  scalingPlan?: ScalingPlan;
 }
 
 /**

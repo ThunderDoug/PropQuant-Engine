@@ -11,6 +11,7 @@
  *  - resolução das referências de fonte;
  *  - imutabilidade da versão do catálogo (v3 no código — ver doc de auditoria).
  */
+import { rateFirm } from '../src/data/firmRatings.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DEFAULT_PROP_FIRMS_2026 } from '../src/data/propFirms2026.ts';
@@ -65,7 +66,7 @@ test('referências de fonte: https válidas, sem duplicatas, cobrem T&C + págin
     assert.ok(urls.length >= 3, `${f.id}: sourceUrls deve citar T&C + página oficial`);
     assert.equal(new Set(urls).size, urls.length, `${f.id}: sourceUrls duplicadas`);
     for (const url of urls) {
-      assert.ok(url.startsWith('https://fundingpips.com'), `${f.id}: fonte não oficial ${url}`);
+      assert.ok(/^https:\/\/(help\.)?fundingpips\.com\//.test(url), `${f.id}: fonte não oficial ${url}`);
     }
     assert.ok(
       urls.includes('https://fundingpips.com/terms-and-conditions'),
@@ -158,14 +159,12 @@ test('status de verificação: presets rebaixados a unverified e nada finge veri
     assert.equal(
       f.verificationStatus,
       'unverified',
-      `${f.id}: campos materiais sem fonte campo-a-campo (base do daily loss, ciclos, preços) devem rebaixar o preset`
+      `${f.id}: campos materiais sem fonte campo-a-campo (preço e teto de saque) devem rebaixar o preset`
     );
     // regra do mais fraco: existe ao menos um campo material unverified/missing
     const material = [
       f.pricing.evaluationFee.status,
-      f.evaluationRules.dailyLossLimit.amountUsd.status,
-      f.fundedRules.payoutCycleDays.status,
-      f.fundedRules.profitSplitPct.status,
+      f.fundedRules.maxPayoutUsd.status,
     ];
     assert.ok(
       material.some((s) => s === 'unverified' || s === 'missing'),
@@ -228,15 +227,19 @@ test('conflitos visíveis: operationalAlert presente em todos os 5 com a proibi�
   for (const f of all) {
     assert.ok(f.operationalAlert, `${f.id}: operationalAlert ausente`);
     assert.ok(
-      /hedging\/arbitragem proibidos/i.test(f.operationalAlert),
+      /hedge proibido \(T&C/i.test(f.operationalAlert),
       `${f.id}: alerta deve citar a proibição de hedge (T&C §9b)`
     );
-    assert.ok(/hipot.ticas/i.test(f.operationalAlert), `${f.id}: deve marcar hedge como hipotético`);
+    assert.ok(/só simulação/i.test(f.operationalAlert), `${f.id}: deve marcar hedge como simulação`);
   }
 });
 
-test('viabilidade: Incompatível em todos (hedge proibido contratualmente)', () => {
+test('rótulo curado antigo preservado; a proibição não rebaixa a avaliação econômica', () => {
   for (const f of all) {
+    const ratings = rateFirm(f);
+    assert.equal(ratings.contractual, 'Incompatível', f.id);
+    assert.equal(ratings.execution, 'Somente simulação', f.id);
+    assert.equal(ratings.economic, f.evaluationFeeUsd / f.maxDrawdownUsd <= 0.075 ? 'Favorável' : 'Moderada', f.id);
     assert.equal(f.viability, 'Incompatível', f.id);
   }
 });

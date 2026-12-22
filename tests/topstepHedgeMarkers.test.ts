@@ -27,7 +27,7 @@ import {
   exportSimulationsToCsv,
 } from '../src/utils/quantEngine.ts';
 
-// Hedge sem autorização: os números continuam, mas sempre marcados.
+// O hedge é sempre calculado; cada tela diz a situação contratual dele.
 
 const preset = (id: string) => DEFAULT_PROP_FIRMS_2026.find((f) => f.id === id)!;
 const topstep = preset('topstep-50k');
@@ -148,13 +148,14 @@ function screens(firm: PropFirmPreset): Record<string, string> {
   };
 }
 
-test('cada tela com números de hedge marca a Topstep como sem autorização', () => {
-  const marker = 'data-testid="hedge-unauthorized"';
+test('cada tela com números de hedge diz a situação contratual', () => {
+  const marker = (status: string) => `data-testid="hedge-status" data-status="${status}"`;
   for (const [screen, markup] of Object.entries(screens(topstep))) {
-    assert.ok(markup.includes(marker), `sem marca: ${screen}`);
+    assert.ok(markup.includes(marker('NOT_AUTHORIZED')), `sem marca: ${screen}`);
   }
   for (const [screen, markup] of Object.entries(screens(other))) {
-    assert.ok(!markup.includes(marker), `marca indevida: ${screen}`);
+    assert.ok(markup.includes(marker('UNVERIFIED')), `sem marca: ${screen}`);
+    assert.ok(!markup.includes(marker('NOT_AUTHORIZED')), `marca indevida: ${screen}`);
   }
 });
 
@@ -167,10 +168,10 @@ test('preset personalizado com nome da Topstep mantém avisos e lacunas', () => 
     firmId: 'minha-topstep-xfa',
   };
   assert.ok(getPolicyBadges(custom.firmId).length === 2);
-  assert.match(getFirmPolicyAlert(custom.firmId)!, /não tem autorização/);
+  assert.match(getFirmPolicyAlert(custom.firmId)!, /não está autorizado/);
   assert.match(getModelGapsNotice(custom.firmId)!, /Só em parte: MLL em tempo real/);
   assert.equal(assessEconomicCompatibility(custom).overall, 'compatible_with_limitations');
-  assert.equal(getPolicyBadges('stop-step-capital').length, 0);
+  assert.deepEqual(getPolicyBadges('stop-step-capital'), ['Hedge não verificado']);
 });
 
 test('catálogo salvo legado não mantém hedge como estratégia permitida na Topstep', () => {
@@ -185,12 +186,13 @@ test('catálogo salvo legado não mantém hedge como estratégia permitida na To
   }
 });
 
-test('exportações levam a marca junto, só para a Topstep', () => {
+test('exportações levam a situação do hedge junto', () => {
   const sims = [savedSimulation('Topstep'), savedSimulation('Tradeify')];
   const csv = exportSimulationsToCsv(sims).split('\n');
-  assert.ok(csv[0]!.includes('Hedge_Sem_Autorizacao'));
-  assert.deepEqual(csv.slice(1).map((row) => row.endsWith('sim"')), [true, false]);
-  assert.deepEqual(classifySimulations(sims).map((s) => s.hedgeSemAutorizacao), [true, undefined]);
+  assert.match(csv[0]!, /Hedge_Status.*Viabilidade_Economica.*Compatibilidade_Contratual.*Elegibilidade_Execucao/);
+  assert.match(csv[1]!, /NOT_AUTHORIZED.*Moderada.*Não autorizada.*Somente simulação/);
+  assert.match(csv[2]!, /UNVERIFIED.*Moderada.*Não verificada.*Somente simulação/);
+  assert.deepEqual(classifySimulations(sims).map((s) => s.ratings.hedgingStatus), ['NOT_AUTHORIZED', 'UNVERIFIED']);
 
   const records = sims.map(
     (sim) =>
@@ -204,8 +206,9 @@ test('exportações levam a marca junto, só para a Topstep', () => {
       }) as unknown as HistoryRecord,
   );
   const rows = buildHistoryCsv(records).trim().split('\n');
-  assert.deepEqual(rows.slice(1).map((row) => row.endsWith('sim"')), [true, false]);
+  assert.match(rows[1]!, /NOT_AUTHORIZED.*Somente simulação/);
+  assert.match(rows[2]!, /UNVERIFIED.*Somente simulação/);
   // A redação de segredos não pode engolir a marca.
   const exported = JSON.parse(buildHistoryJson(records)) as { records: Record<string, unknown>[] };
-  assert.deepEqual(exported.records.map((r) => r.hedgeSemAutorizacao), [true, undefined]);
+  assert.deepEqual(exported.records.map((r) => r.hedgingStatus), ['NOT_AUTHORIZED', 'UNVERIFIED']);
 });

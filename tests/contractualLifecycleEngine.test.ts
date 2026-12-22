@@ -92,6 +92,8 @@ test('trailing EOD high-water mark ratchets the drawdown floor', () => {
   const result = runContractualLifecycleSimulation({
     accounts: [{ ...account, firm: trailingFirm }],
     scenarios: [scenario('gain', 200), scenario('giveback', -150)],
+    // O dia de ganho já aprova a fase; aqui interessa só a catraca do piso.
+    freshAccountPerPhase: false,
   });
   assert.equal(result.steps[0].drawdownFloorUsd, 50100);
   assert.equal(result.terminalAccounts['A-1'].status, 'breached');
@@ -111,7 +113,8 @@ test('realized withdrawals require a payout opportunity and reset the payout cyc
   const result = runContractualLifecycleSimulation({ accounts: [fundedAccount], scenarios: [payoutScenario] });
   assert.equal(result.totalRealizedPayoutUsd, 50);
   assert.equal(result.terminalAccounts['A-1'].payoutCycleElapsedDays, 0);
-  assert.equal(result.terminalAccounts['A-1'].balanceUsd, 50150);
+  // 50.100 + 100 − 50/0,9: da conta sai o valor bruto, antes do split de 90%.
+  assert.ok(Math.abs(result.terminalAccounts['A-1'].balanceUsd - (50200 - 50 / 0.9)) < 1e-6);
 });
 
 test('fails closed when drawdown methodology is unknown', () => {

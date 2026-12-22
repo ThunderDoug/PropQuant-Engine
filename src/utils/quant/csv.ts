@@ -1,5 +1,6 @@
 // Extraído de utils/quantEngine.ts pela B-12 — movimento puro (sem mudança de lógica).
-import { isHedgeUnauthorized } from '../../data/firmPolicies.ts';
+import { firmIdFromName } from '../../data/firmPolicies.ts';
+import { rateEconomicViability, rateHedging } from '../../data/firmRatings.ts';
 import type { SavedSimulation } from '../../types/quant.ts';
 import { SIMULATION_DATA_CLASSIFICATION } from '../contractualExports.ts';
 import { sanitizeCsvCell } from '../security.ts';
@@ -34,10 +35,20 @@ export function exportSimulationsToCsv(simulations: SavedSimulation[]): string {
     'Evidencia_Label',
     'Evidencia_Gaps',
     'Ultima_Verificacao_Evidencia',
-    'Hedge_Sem_Autorizacao',
+    // Avaliações separadas: a proibição contratual não muda a econômica.
+    'Hedge_Status',
+    'Viabilidade_Economica',
+    'Compatibilidade_Contratual',
+    'Elegibilidade_Execucao',
   ];
 
-  const rows = simulations.map((sim) => [
+  const rows = simulations.map((sim) => {
+    const hedging = rateHedging(firmIdFromName(sim.firmName));
+    const { economic } = rateEconomicViability(
+      sim.arbitrageInputs.evaluationFeeUsd + (sim.arbitrageInputs.activationFeeUsd ?? 0),
+      sim.arbitrageInputs.drawdownUsd,
+    );
+    return [
     sanitizeCsvCell(sim.id),
     sanitizeCsvCell(sim.createdAt),
     sanitizeCsvCell(sim.firmName),
@@ -65,8 +76,12 @@ export function exportSimulationsToCsv(simulations: SavedSimulation[]): string {
     sanitizeCsvCell(sim.evidenceSnapshot?.label ?? ''),
     sanitizeCsvCell((sim.evidenceSnapshot?.gapIds ?? []).join('|')),
     sanitizeCsvCell(sim.evidenceSnapshot?.lastVerifiedDate ?? ''),
-    sanitizeCsvCell(isHedgeUnauthorized(sim.firmName) ? 'sim' : ''),
-  ]);
+    sanitizeCsvCell(hedging.hedgingStatus),
+    sanitizeCsvCell(economic),
+    sanitizeCsvCell(hedging.contractual),
+    sanitizeCsvCell(hedging.execution),
+    ];
+  });
 
   return [headers.map((h) => sanitizeCsvCell(h)).join(','), ...rows.map((r) => r.join(','))].join('\n');
 }

@@ -68,9 +68,9 @@
         }
       ],
       "resolutionDecision": "Outcome D (Stage E,2026-12-10) — conflito permanece sem arbitragem; nenhuma fonte promovida; nenhum preset criado.",
-      "decisionRationale": "Pesquisa Stage E: buscas adicionais (site:, \"LucidDaily\", store consistency/add-on) não trouxeram fonte nova; add-on fee não publicado → Outcome C insustentável; I1-I3 sustentados por leitura parcial da customization foram classificados e rejeitados por não terem amparo textual; I4 (referência a configurações diferentes sem escopo declarado) permanece não resolvida. Cronologia/votação proibidas.",
-      "lastVerifiedAt": "2026-12-10",
-      "nextAction": "Aguardar fonte que declare escopo (supersededBy/estado de configuração) ou decisão do usuário (arbitragem a/b/c do checkpoint3 permanece pendente).",
+      "decisionRationale": "Reconferido em 2026-12-22: o artigo de customização (16033858) trata 30%, 40% e 50% como opções de compra, com 40% padrão; o de consistência (15998336) diz 50% sem citar opção, e o piso de drawdown também depende da configuração. A leitura de \"opção de compra\" é a mais provável, mas I4 continua não resolvida: nenhuma fonte declara qual texto prevalece, e cronologia ou votação entre artigos continuam proibidas como critério.",
+      "lastVerifiedAt": "2026-12-22",
+      "nextAction": "Perguntar à Lucid se o LucidDaily padrão exige 40% e se 50% só vale com o adicional; até a resposta, nenhum preset.",
       "ownerStatus": "pending_user_decision"
     },
     {
@@ -373,7 +373,7 @@
       "facet": "dailyLoss",
       "field": "phases.evaluation.dailyLossAmountUsd",
       "currentStatus": "conflict",
-      "question": "Artigo de eval: DLL25K = $0 na tabela; artigo funded: DLL25K = $600 na tabela. Unidades conflitantes para o mesmo tamanho (25K).",
+      "question": "A conta funded LucidPro 25K comprada com o DLL ligado tem limite diário de $600 (artigo 12890069) ou nenhum (artigo 12890122)?",
       "evidenceRefs": [
         "ev-lucidpro-dll-12890122",
         "ev-lucidpro-funded-12890069"
@@ -408,9 +408,9 @@
         }
       ],
       "resolutionDecision": "Preservado como conflito;25K excluído do catálogo (preset:null) — nenhuma fonte promovida.",
-      "decisionRationale": "Duas tabelas oficiais discordam sem supersededBy; Stage D verificou que a exclusão mantém os3 presets restantes válidos e a cobertura explícita.",
-      "lastVerifiedAt": "2026-12-10",
-      "nextAction": "Fonte que reconcilie as tabelas (ou corrigir uma delas) → reavaliar inclusão do25K.",
+      "decisionRationale": "Reconferido em 2026-12-22: os dois artigos oficiais continuam discordando. O de customização (16226068) garante que, com o DLL desligado, não há limite em nenhuma fase, mas essa versão custa mais e o preço não é publicado.",
+      "lastVerifiedAt": "2026-12-22",
+      "nextAction": "Obter resposta escrita da Lucid, ou o preço oficial do 25K com DLL desligado; até lá o 25K segue fora do catálogo.",
       "ownerStatus": "preserved"
     },
     {
@@ -635,17 +635,18 @@
         "funding-pips-std-25k",
         "funding-pips-pro-10k"
       ],
-      "lastVerifiedAt": "2026-12-21",
+      "lastVerifiedAt": "2026-12-22",
       "ownerStatus": "preserved",
       "id": "unc-fp-daily-loss-limits",
       "program": "funding-pips-std",
       "facet": "dailyLoss",
       "field": "evaluationRules.dailyLossLimit.amountUsd",
-      "currentStatus": "unresolved",
+      "currentStatus": "resolved",
       "question": "Quais limites diários valem por programa/configuração: Std 3% OU 5% (selecionável no checkout), Pro 3%, Flex 4%? (FP-02)",
       "evidenceRefs": [
         "fp-ev-std-terms-2026-12",
-        "fp-ev-std-page-2026-12"
+        "fp-ev-std-page-2026-12",
+        "fp-ev-std-help-2026-12"
       ],
       "financialImpact": "O limite diário dimensiona o buffer de sobrevivência: 3% vs 5% do Std muda o nº de dias de perda suportados em ~67% (10%/3%≈3,3 dias vs 10%/5%=2 dias de perda máxima). Não quantificável sem a configuração escolhida por conta.",
       "operationalImpact": "Presets FP modelam Std com 3% ($1.500/5K … $3.000/100K) e Pro com 3% ($300/10K, $3.000/100K) — configuração NÃO confirmada por conta; unverified+nota. Janela reset 00:00 Europe/Berlin modelada (verificado).",
@@ -661,9 +662,9 @@
           "status": "not_adopted — sem dado da conta"
         }
       ],
-      "resolutionDecision": "Configuração mantida como NÃO resolvida: presets rotulados unverified com a ambiguidade 3%/5% registrada (decisão 1: não promover).",
-      "decisionRationale": "Duas configurações oficiais coexistem; escolher sem saber a do checkout fabricaria valor. O weakest-material-field rule mantém o preset inteiro unverified.",
-      "nextAction": "Obter a configuração por conta (checkout/help center) e re-verificar."
+      "resolutionDecision": "Limites confirmados: Standard 3% ou 5% (escolha no checkout; presets = 5%), Pro 3%.",
+      "decisionRationale": "Central de ajuda oficial de 2 Step Standard e 2 Step Pro, conferida em 2026-12-22, publica os valores e a base.",
+      "nextAction": "Nenhuma; reconferir numa nova versão do contrato."
     },
     {
       "firm": "funding-pips",
@@ -679,18 +680,19 @@
         "funding-pips-std-25k",
         "funding-pips-pro-10k"
       ],
-      "lastVerifiedAt": "2026-12-21",
+      "lastVerifiedAt": "2026-12-22",
       "ownerStatus": "preserved",
       "id": "unc-fp-pro-mindays-date",
       "program": "funding-pips-pro",
       "facet": "targets",
       "field": "evaluationRules.minTradingDays.effectiveDate",
-      "currentStatus": "conflict",
+      "currentStatus": "resolved",
       "question": "A partir de quando o minDays 0 do Pro vale: 26/Ago/2026 (bestprops) ou 28/Set/2026 (proptradingvibes/prop-memo)? (FP-07)",
       "evidenceRefs": [
         "fp-ev-pro-lead-rules-2026-12",
         "fp-ev-pro-blog-2026-12",
-        "fp-ev-pro-page-2026-12"
+        "fp-ev-pro-page-2026-12",
+        "fp-ev-pro-help-2026-12"
       ],
       "financialImpact": "Min 0 vs 3 dias altera o tempo até elegibilidade de payout (3 dias de atraso de caixa) e a janela de simulação; sem probabilidade publicada o efeito é qualitativo.",
       "operationalImpact": "Presets Pro modelam minDays 0 (valor ATUAL verificado na página do produto); a DATA de vigência fica em conflito registrado. Nenhuma regra usa a data para gates.",
@@ -711,9 +713,9 @@
           "status": "insufficient_evidence — conflito preservado (nunca por cronologia/votação)"
         }
       ],
-      "resolutionDecision": "Conflito PRESERVADO sem resolução (regra central Stage E: nunca cronologia/votação).",
-      "decisionRationale": "Nenhuma fonte oficial data a mudança com precisão; terceiros divergem em ~1 mês. O valor atual (0) é o verificado nas páginas atuais.",
-      "nextAction": "Pedir data oficial de vigência ao suporte; re-buscar help center."
+      "resolutionDecision": "Sem dias mínimos no Pro; a data de entrada em vigor não afeta contas compradas hoje.",
+      "decisionRationale": "A página oficial do 2 Step Pro diz \"None Min Trading Days per phase\". O conflito de datas entre terceiros só interessa a contas antigas.",
+      "nextAction": "Nenhuma para contas novas; contas antigas seguem as Legacy Rules."
     },
     {
       "firm": "funding-pips",
@@ -806,20 +808,21 @@
         "funding-pips-std-25k",
         "funding-pips-pro-10k"
       ],
-      "lastVerifiedAt": "2026-12-21",
+      "lastVerifiedAt": "2026-12-22",
       "ownerStatus": "preserved",
       "id": "unc-fp-on-demand-35",
       "program": "funding-pips-pro",
       "facet": "consistency",
-      "field": "payoutCycle.onDemand.requestPctOfNetProfit / consistencyLimitPct",
-      "currentStatus": "technical_default",
+      "field": "payoutCycle.onDemand.consistencyLimitPct",
+      "currentStatus": "resolved",
       "question": "Como modelar a regra 35% do On Demand (consistência sobre lucro líquido + incrementos 0.5% por pedido até 100%) sem promovê-la a verificada? (FP-10/C-11)",
       "evidenceRefs": [
         "fp-ev-pro-objectives-2026-12",
-        "fp-ev-pro-lead-cycles-2026-12"
+        "fp-ev-pro-lead-cycles-2026-12",
+        "fp-ev-pro-help-2026-12"
       ],
-      "financialImpact": "O teto por pedido limita o saque por ciclo: 35% do lucro líquido no 1º pedido (ex.: $1.225 de $3.500) subindo 0.5%pp por pedido; sem o modelo, simulações de On Demand não podiam ser executadas de forma explícita.",
-      "operationalImpact": "Modelado em src/utils/quant/payoutCycle.ts + fundingPipsPayoutCycles.ts (3B): perfil FP_ON_DEMAND com elegibilidade (consistência 35% best_day_over_net_profit + 7 dias qualificados ≥0.5%) e valor (35%+0.5%/pedido, split 100% por O-5). RÓTULO technical_default — nunca verificado; Striking 1% fora do modelo.",
+      "financialImpact": "O pedido On Demand deixa de ser limitado a 35% do lucro: passa a alcançar 100%, condicionado a consistência, 7 dias de 0,5% e Striking System.",
+      "operationalImpact": "Perfil FP_ON_DEMAND em fundingPipsPayoutCycles.ts reescrito; não é usado pelos presets.",
       "resolutionOptions": [
         {
           "option": "A — não modelar (fail closed absoluto)",
@@ -832,9 +835,9 @@
           "status": "ADOPTED — reconciliação 3B (commit 8134559)"
         }
       ],
-      "resolutionDecision": "Adotada a opção B com rótulo técnico_default: modelado dentro do escopo verificado/modelado, nunca promovido.",
-      "decisionRationale": "A página oficial (O-5) descreve 35% + 0.5% + 7 dias ≥0.5% + Striking 1%; a modelagem cobre as partes descritas e REGISTRA o que não modela (Striking, tier 60%). Nenhuma entrada ausente vira 0.",
-      "nextAction": "Re-verificação oficial do texto On Demand (help center); ratificação do usuário."
+      "resolutionDecision": "35% é só a consistência (melhor dia sobre o lucro total, sem reinício no saque); o pedido alcança o lucro todo, com split de 100%.",
+      "decisionRationale": "A central de ajuda (Reward Cycles e Consistency Score) desfaz a leitura anterior de \"35% do lucro + 0,5% por pedido\", que não existe no texto oficial.",
+      "nextAction": "Nenhuma; os presets continuam nos ciclos Weekly/Bi-Weekly."
     },
     {
       "firm": "funding-pips",
@@ -850,18 +853,19 @@
         "funding-pips-std-25k",
         "funding-pips-pro-10k"
       ],
-      "lastVerifiedAt": "2026-12-21",
+      "lastVerifiedAt": "2026-12-22",
       "ownerStatus": "preserved",
       "id": "unc-fp-on-demand-striking",
       "program": "funding-pips-pro",
       "facet": "payouts",
       "field": "payoutCycle.onDemand.strikingPct",
-      "currentStatus": "unresolved",
+      "currentStatus": "resolved",
       "question": "O Striking 1% do lucro por trade-idea ainda vale após as mudanças de Set/2026 (remoção de Risk Per Trade Idea/Striking segundo terceiros)? (FP-09/C-7)",
       "evidenceRefs": [
         "fp-ev-pro-objectives-2026-12",
         "fp-ev-pro-blog-2026-12",
-        "fp-ev-pro-lead-rules-2026-12"
+        "fp-ev-pro-lead-rules-2026-12",
+        "fp-ev-pro-help-2026-12"
       ],
       "financialImpact": "Se aplicável, pedidos On Demand com trade-idea >1% do lucro seriam rejeitados/reduzidos — efeito de caixa por ciclo não quantificável sem estatística de trade-ideas.",
       "operationalImpact": "NÃO modelado como gate (unmodeledConditions do perfil FP_ON_DEMAND); registrado para nunca ser esquecido. Nunca inferido.",
@@ -877,9 +881,9 @@
           "status": "ADOPTED"
         }
       ],
-      "resolutionDecision": "Condição registrada como NÃO modelada; status do campo permanece unresolved.",
-      "decisionRationale": "Página oficial lista o Striking; terceiros dizem que foi removido em Set/2026. Conflito sem resolução oficial ⇒ nem gate nem descarte.",
-      "nextAction": "Confirmar vigência do Striking com fonte oficial."
+      "resolutionDecision": "Regra modelada por número de avisos informado: 50% do split no 1º, 20% no 2º, conta encerrada no 3º (ciclo escolhido depois de 7/12/2026).",
+      "decisionRationale": "Tabela oficial em Reward Cycles, com data de corte. O motor não observa trades, então o número de avisos é uma entrada.",
+      "nextAction": "Nenhuma; contas anteriores a 7/12/2026 usam a tabela de 4 avisos."
     },
     {
       "firm": "funding-pips",
@@ -892,20 +896,21 @@
         "funding-pips-std-25k",
         "funding-pips-pro-10k"
       ],
-      "lastVerifiedAt": "2026-12-21",
+      "lastVerifiedAt": "2026-12-22",
       "ownerStatus": "preserved",
       "id": "unc-fp-weekly-60-tier",
       "program": "funding-pips-pro",
       "facet": "payouts",
       "field": "payoutCycle.weekly60.splitPct",
-      "currentStatus": "missing",
+      "currentStatus": "resolved",
       "question": "Quais condições governam o tier \"Weekly with 60% split\" (T&C §5.2)? Valor/eligibilidade nunca publicados. (FP-08/C-11)",
       "evidenceRefs": [
         "fp-ev-pro-terms-2026-12",
-        "fp-ev-pro-lead-cycles-2026-12"
+        "fp-ev-pro-lead-cycles-2026-12",
+        "fp-ev-pro-help-2026-12"
       ],
       "financialImpact": "Um tier de 60% reduziria o saque por ciclo em 20pp vs 80% — sem condições publicadas, nenhuma simulação pode assumi-lo.",
-      "operationalImpact": "Perfil FP_WEEKLY_60_BLOCKED: qualquer avaliação retorna blocked_contractual_input (fail closed). Nenhum valor/condição inventado.",
+      "operationalImpact": "Perfil FP_STD_WEEKLY substitui o perfil bloqueado; nenhum preset usa o ciclo.",
       "resolutionOptions": [
         {
           "option": "A — inventar elegibilidade (ex.: igual à 80%)",
@@ -918,9 +923,9 @@
           "status": "ADOPTED"
         }
       ],
-      "resolutionDecision": "Tier BLOQUEADO (sem modelo); status missing preservado.",
-      "decisionRationale": "Ausência de informação material nunca vira default permissivo.",
-      "nextAction": "Solicitar folha de condições do tier 60% ao suporte."
+      "resolutionDecision": "Weekly 60% existe só no 2 Step Standard: 7 dias corridos após o primeiro trade na Master, sem consistência.",
+      "decisionRationale": "A página oficial do 2 Step Pro lista só Weekly 80% e On Demand 100%; o Weekly 60% aparece, com condições publicadas, apenas na do 2 Step Standard.",
+      "nextAction": "Nenhuma; perfil FP_STD_WEEKLY disponível, sem preset novo."
     },
     {
       "firm": "funding-pips",
@@ -933,7 +938,7 @@
         "funding-pips-std-25k",
         "funding-pips-pro-10k"
       ],
-      "lastVerifiedAt": "2026-12-21",
+      "lastVerifiedAt": "2026-12-22",
       "ownerStatus": "preserved",
       "id": "unc-fp-caps-and-minimums",
       "program": "funding-pips-std",
@@ -943,7 +948,8 @@
       "question": "Quais são o teto de payout, o percentual máximo de saque e o mínimo de saque (1% do balanço modelado como unverified)? (FP-06/E5)",
       "evidenceRefs": [
         "fp-ev-std-terms-2026-12",
-        "fp-ev-std-page-2026-12"
+        "fp-ev-std-page-2026-12",
+        "fp-ev-std-help-2026-12"
       ],
       "financialImpact": "Caps determinam o valor capturável por ciclo; mínimo de saque filtra pedidos pequenos. Modelados como unverified-null (ausência preservada: NUNCA teto implícito) — o motor trata campo missing como payout não certificável (E5 provado).",
       "operationalImpact": "maxPayoutUsd/maxWithdrawalPct = makeUnverified(null) com nota \"silêncio contratual ≠ garantia\"; minWithdrawalUsd 1% modelado unverified (O-11). A presença de status unverified (≠ missing) flui como sem-teto COM aviso — semântica pré-existente do motor, não alterada.",
@@ -959,9 +965,9 @@
           "status": "ADOPTED"
         }
       ],
-      "resolutionDecision": "Ausências preservadas como unverified-null; nenhum cap inferido.",
-      "decisionRationale": "Decisão 1: silêncio contratual ≠ garantia; a modelagem não ganha verificação por passar em testes.",
-      "nextAction": "Buscar política oficial de payouts/withdrawals (help center)."
+      "resolutionDecision": "Mínimo resolvido (1% da conta, bruto; $500 em Rise e transferência). Teto em dólar continua não publicado.",
+      "decisionRationale": "A central de ajuda publica o mínimo e permite pedir parte do lucro, mas não diz se há teto. Silêncio não é ausência de limite.",
+      "nextAction": "Perguntar ao suporte se existe teto por saque, por ciclo ou total, por modelo e tamanho."
     },
     {
       "firm": "funding-pips",
@@ -1055,17 +1061,18 @@
         "funding-pips-std-25k",
         "funding-pips-pro-10k"
       ],
-      "lastVerifiedAt": "2026-12-21",
+      "lastVerifiedAt": "2026-12-22",
       "ownerStatus": "preserved_pending_source",
       "id": "unc-fp-evidence-reproducibility",
       "program": "funding-pips-std",
       "facet": "evidence",
       "field": "fontes oficiais (help center inacessível)",
-      "currentStatus": "missing",
+      "currentStatus": "resolved",
       "question": "O Help Center oficial (fundingpips.com/help-center, /trading-rules) não pôde ser recuperado na coleta (2026-12-21) — várias lacunas dependem dele. (R-3)",
       "evidenceRefs": [
         "fp-ev-std-lead-rules-2026-12",
-        "fp-ev-std-lead-prices-2026-12"
+        "fp-ev-std-lead-prices-2026-12",
+        "fp-ev-std-help-2026-12"
       ],
       "financialImpact": "Sem o help center, caps/fees/reset/mínimos permanecem não verificados — sensibilidades de caixa (F-index) seguem como estimativas documentadas, nunca calibradas.",
       "operationalImpact": "Rastreabilidade incompleta: parte das notas dos presets cita o help center não recuperado; terceiros ajudam a direcionar mas nunca verificam (R-1/R-2 preservados).",
@@ -1081,9 +1088,9 @@
           "status": "ADOPTED"
         }
       ],
-      "resolutionDecision": "Lacuna REGISTRADA (missing); nada substituído por suposição.",
-      "decisionRationale": "R-3 da auditoria FP; regra: informação material ausente nunca vira default permissivo.",
-      "nextAction": "Re-buscar help center/trading-rules e re-executar a auditoria de fontes oficiais."
+      "resolutionDecision": "Páginas oficiais lidas por completo e trechos guardados nas evidências do programa.",
+      "decisionRationale": "A central de ajuda ficou acessível em 2026-12-22 e confirma campo a campo as regras usadas nos presets.",
+      "nextAction": "Nenhuma; reconferir numa nova versão do contrato."
     },
     {
       "id": "unc-fp-economic-crn-pro-mean",

@@ -54,7 +54,7 @@ import {
   type PathDependentPortfolioAccount,
 } from '../utils/pathDependentPortfolioMonteCarloEngine';
 import { runPortfolioSurvivalAnalysis } from '../utils/portfolioSurvivalEngine';
-import { formatFactor, formatUsd } from '../utils/quantEngine';
+import { formatFactor, formatUsd, getPayoutCycleTradingDays } from '../utils/quantEngine';
 import { findHedgingPolicy, getPolicyBadges } from '../data/firmPolicies';
 import {
   buildAccountContractBadge,
@@ -74,7 +74,8 @@ import {
   type UnifiedPortfolioAccount,
   type UnifiedPortfolioScenario,
 } from '../utils/unifiedPortfolioSimulationEngine';
-import { HedgeUnauthorizedTag } from './HedgeUnauthorizedTag';
+import { HedgeStatusTag } from './HedgeStatusTag';
+import { FirmRatingsList } from './FirmRatingsList';
 
 export interface PortfolioQuantSummarySnapshot {
   accountCount: number;
@@ -168,7 +169,7 @@ function pickInitialFirms(firms: PropFirmPreset[], activeFirm: PropFirmPreset): 
     return (
       validation.isCompleteForSimulation &&
       // 0 é válido: a Lucid não fixa janela de saque.
-      (item.fundedRules.payoutCycleDays.value ?? -1) >= 0 &&
+      (getPayoutCycleTradingDays(item) ?? -1) >= 0 &&
       item.evaluationRules.dailyLossLimit.methodology !== 'unknown' &&
       item.fundedRules.dailyLossLimit.methodology !== 'unknown'
     );
@@ -775,7 +776,6 @@ export function PortfolioQuantModule({
     }
     return safeRun(() => {
       // Build a curated pool of up to 6 distinct candidate firms (always including currently selected firms)
-      const selectedFirmIds = new Set(resolvedAccounts.map((a) => a.firm.id));
       const candidatePool: PropFirmPreset[] = [];
       const seenPresetIds = new Set<string>();
       for (const acc of resolvedAccounts) {
@@ -787,10 +787,9 @@ export function PortfolioQuantModule({
       for (const preset of firms) {
         if (candidatePool.length >= 6) break;
         if (seenPresetIds.has(preset.id)) continue;
-        if (preset.viability !== 'Incompatível' || selectedFirmIds.has(preset.id)) {
-          seenPresetIds.add(preset.id);
-          candidatePool.push(preset);
-        }
+        // Restrição contratual não tira a mesa da otimização: o selo diz qual é.
+        seenPresetIds.add(preset.id);
+        candidatePool.push(preset);
       }
 
       const slots: ContractAccountSlot[] = resolvedAccounts.map((acc) => ({
@@ -1369,11 +1368,14 @@ export function PortfolioQuantModule({
                     )}
                   </div>
 
-                  {getPolicyBadges(acc.firm.firmId).length > 0 && (
-                    <p className="text-[11px] font-medium text-amber-700 dark:text-amber-300">
-                      {getPolicyBadges(acc.firm.firmId).join(' · ')}
-                    </p>
-                  )}
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <FirmRatingsList firm={acc.firm} className="flex flex-wrap gap-x-3" />
+                    {getPolicyBadges(acc.firm.firmId).length > 0 && (
+                      <p className="text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                        {getPolicyBadges(acc.firm.firmId).join(' · ')}
+                      </p>
+                    )}
+                  </div>
 
                   <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
                     <label className="col-span-2 sm:col-span-2 space-y-1">
@@ -2498,11 +2500,10 @@ export function PortfolioQuantModule({
                 {[
                   ...new Map(
                     resolvedAccounts
-                      .filter((a) => findHedgingPolicy(a.firm.firmId))
-                      .map((a) => [findHedgingPolicy(a.firm.firmId)!.firmId, a.firm] as const)
+                      .map((a) => [findHedgingPolicy(a.firm.firmId)?.firmId ?? a.firm.firmId, a.firm] as const)
                   ).values(),
                 ].map((firm) => (
-                  <HedgeUnauthorizedTag
+                  <HedgeStatusTag
                     key={firm.firmId}
                     firmId={firm.firmId}
                     firmName={firm.name}

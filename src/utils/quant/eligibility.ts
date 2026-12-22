@@ -76,11 +76,41 @@ export function evaluateConsistency(
 }
 
 
+/** Ciclo de saque em pregões: dias corridos viram 5 pregões por semana. */
+export function getPayoutCycleTradingDays(firm: PropFirmPreset): number | null {
+  const { payoutCycleDays, payoutCycleUnit } = firm.fundedRules;
+  const days = payoutCycleDays.value;
+  if (days === null || payoutCycleUnit !== 'calendar_days') return days;
+  return Math.ceil((days * 5) / 7);
+}
+
+/** Teto do próximo saque; `null` = nenhum teto publicado (não é garantia). */
+export function getPayoutCapUsd(firm: PropFirmPreset, payoutsCompleted: number): number | null {
+  const next = payoutsCompleted + 1;
+  const tier = (firm.fundedRules.payoutCapSchedule ?? [])
+    .filter((t) => t.fromPayout <= next)
+    .sort((a, b) => b.fromPayout - a.fromPayout)[0];
+  return (tier?.capUsd ?? firm.fundedRules.maxPayoutUsd).value;
+}
+
+/** Verdadeiro quando a conta simulada já fez o último saque publicado. */
+export const hasReachedPayoutLimit = (firm: PropFirmPreset, payoutsCompleted: number): boolean => {
+  const limit = firm.fundedRules.maxPayoutCount?.value;
+  return limit != null && payoutsCompleted >= limit;
+};
+
+/** Contratos permitidos para o lucro atual da conta funded. */
+export function getScalingLimit(firm: PropFirmPreset, profitUsd: number) {
+  return (firm.fundedRules.scalingPlan?.tiers ?? [])
+    .filter((t) => t.fromProfitUsd <= Math.max(0, profitUsd))
+    .sort((a, b) => b.fromProfitUsd - a.fromProfitUsd)[0];
+}
+
 export function getFundedContractMinDays(firm: PropFirmPreset): number {
   return Math.max(
     1,
     firm.fundedRules.minProfitableDays.value ?? 1,
-    firm.fundedRules.payoutCycleDays.value ?? 1
+    getPayoutCycleTradingDays(firm) ?? 1
   );
 }
 
@@ -150,7 +180,7 @@ export function evaluatePayoutEligibility(
   }
 
   // 4. Payout Cycle Days — fail closed when the cycle is not stated in the contract
-  const cycleDays = rules.payoutCycleDays.value;
+  const cycleDays = getPayoutCycleTradingDays(firm);
   if (rules.payoutCycleDays.status === 'missing' || cycleDays === null) {
     blockedReasons.push('Ciclo mínimo de payout ausente no contrato.');
   } else if (cycleDays > 0 && fundedSteps.length < cycleDays) {
@@ -264,6 +294,16 @@ export function evaluatePayoutEligibility(
   if (rules.maxPayoutUsd.status === 'missing') {
     blockedReasons.push('Teto de payout ausente no contrato.');
   }
+  // Sem contagem informada, saque anterior conhecido = pelo menos 1.
+  const payoutsCompleted =
+    hedgeContext?.payoutsCompletedCount ??
+    ((hedgeContext?.payoutsReceivedCumulativeUsd ?? 0) > 0 ? 1 : 0);
+  if (hasReachedPayoutLimit(firm, payoutsCompleted)) {
+    blockedReasons.push(
+      `Limite de ${rules.maxPayoutCount!.value} saques da conta simulada atingido: a mesa passa a avaliar a conta Live.`
+    );
+  }
+  const payoutCapUsd = getPayoutCapUsd(firm, payoutsCompleted);
   const withdrawableAboveBufferUsd = roundCurrency(Math.max(0, currentProfitUsd - requiredBufferUsd));
   const maxPct =
     rules.maxWithdrawalPct.value !== null && rules.maxWithdrawalPct.value > 0
@@ -280,9 +320,9 @@ export function evaluatePayoutEligibility(
       : withdrawableAboveBufferUsd;
   let grossEligibleWithdrawalUsd = roundCurrency(withdrawalBaseAmountUsd * (maxPct / 100));
 
-  if (rules.maxPayoutUsd.value !== null && rules.maxPayoutUsd.value > 0) {
+  if (payoutCapUsd !== null && payoutCapUsd > 0) {
     grossEligibleWithdrawalUsd = roundCurrency(
-      Math.min(grossEligibleWithdrawalUsd, rules.maxPayoutUsd.value)
+      Math.min(grossEligibleWithdrawalUsd, payoutCapUsd)
     );
   }
 
@@ -296,9 +336,13 @@ export function evaluatePayoutEligibility(
     );
   }
 
+  const transferFeeUsd = Math.max(0, rules.payoutTransferFeeUsd?.value ?? 0);
+
   const isContractuallyEligible = blockedReasons.length === 0;
 
-  const netTraderPayoutUsd = roundCurrency(grossEligibleWithdrawalUsd * splitRatio);
+  const netTraderPayoutUsd = roundCurrency(
+    Math.max(0, grossEligibleWithdrawalUsd * splitRatio - transferFeeUsd)
+  );
   const retainedBalanceUsd = roundCurrency(
     firm.accountSize + Math.max(0, currentProfitUsd - grossEligibleWithdrawalUsd)
   );
@@ -331,11 +375,13 @@ export function evaluatePayoutEligibility(
       : projectedConsolidatedNetUsd >= 0;
 
   const requiredGrossWithdrawalForBreakEven =
-    splitRatio > 0 ? requiredNetPayoutToBreakEvenUsd / splitRatio : 0;
+    splitRatio > 0 && requiredNetPayoutToBreakEvenUsd > 0
+      ? (requiredNetPayoutToBreakEvenUsd + transferFeeUsd) / splitRatio
+      : 0;
   const isSinglePayoutCappedBelowBreakEven =
-    rules.maxPayoutUsd.value !== null &&
-    rules.maxPayoutUsd.value > 0 &&
-    requiredGrossWithdrawalForBreakEven > rules.maxPayoutUsd.value;
+    payoutCapUsd !== null &&
+    payoutCapUsd > 0 &&
+    requiredGrossWithdrawalForBreakEven > payoutCapUsd;
 
   const withdrawableRatio = maxPct > 0 ? maxPct / 100 : 1;
   const requiredGrossProfitToBreakEvenUsd = roundCurrency(
@@ -355,9 +401,9 @@ export function evaluatePayoutEligibility(
   );
 
   if (hedgeContext?.requireHedgeCoverage && !coversHedgeAndFees) {
-    if (isSinglePayoutCappedBelowBreakEven && rules.maxPayoutUsd.value !== null) {
+    if (isSinglePayoutCappedBelowBreakEven && payoutCapUsd !== null) {
       blockedReasons.push(
-        `Teto de saque da mesa (${formatUsd(rules.maxPayoutUsd.value)}) impede cobrir hedge + taxas em um único saque (necessário ${formatUsd(
+        `Teto de saque da mesa (${formatUsd(payoutCapUsd)}) impede cobrir hedge + taxas em um único saque (necessário ${formatUsd(
           requiredNetPayoutToBreakEvenUsd
         )} líquido; consolidado atual: ${formatUsd(projectedConsolidatedNetUsd, true)}).`
       );

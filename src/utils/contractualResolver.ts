@@ -496,6 +496,11 @@ export function materializePreset(input: MaterializeInput): MaterializeResult {
     ['requireCycleNetProfit', account.funded.requireCycleNetProfit],
     ['cycleProfitGoalUsd.first', account.funded.cycleProfitGoalUsd?.first],
     ['cycleProfitGoalUsd.subsequent', account.funded.cycleProfitGoalUsd?.subsequent],
+    ['maxPayoutCount', account.funded.maxPayoutCount],
+    ['dailyLossScaling', account.funded.dailyLossScaling],
+    ...(account.funded.payoutCapSchedule ?? []).map(
+      (tier) => [`payoutCapSchedule[${tier.fromPayout}]`, tier.capUsd] as const,
+    ),
   ] as const) {
     if (rule && (rule.value === null || rule.status !== 'verified')) {
       issues.push(`${label} declarado sem valor verificado (${rule.status})`);
@@ -543,6 +548,7 @@ export function materializePreset(input: MaterializeInput): MaterializeResult {
     resetClockStatus: clockStatus,
     breachMode: breachModeFunded ?? 'hard',
     ...(breachModeFunded === 'soft' ? softBreachSpec : {}),
+    ...(account.funded.dailyLossScaling?.value ? { scaling: account.funded.dailyLossScaling.value } : {}),
   };
 
   const drawdownEval: DrawdownRule = {
@@ -638,6 +644,18 @@ export function materializePreset(input: MaterializeInput): MaterializeResult {
         ? { refundOnPayoutNumber: toContractualValue(account.funded.refundOnPayoutNumber) }
         : {}),
       ...(account.funded.requireCycleNetProfit?.value ? { requireCycleNetProfit: true } : {}),
+      ...(account.funded.payoutCapSchedule
+        ? {
+            payoutCapSchedule: account.funded.payoutCapSchedule.map((tier) => ({
+              fromPayout: tier.fromPayout,
+              capUsd: toContractualValue(tier.capUsd),
+            })),
+          }
+        : {}),
+      ...(account.funded.maxPayoutCount
+        ? { maxPayoutCount: toContractualValue(account.funded.maxPayoutCount) }
+        : {}),
+      ...(account.funded.scalingPlan ? { scalingPlan: account.funded.scalingPlan } : {}),
       ...(account.funded.cycleProfitGoalUsd
         ? {
             cycleProfitGoalUsd: {

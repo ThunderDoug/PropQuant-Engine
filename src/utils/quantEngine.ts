@@ -24,14 +24,22 @@ export { createSeededPrng } from './quant/prng';
 export { calculateArbitrage, calculateArbitragePayoffCurve } from './quant/arbitrage';
 
 // Module 2/3: Trade Sizing + Capital Bonus (quant/sizing)
-export { calculateCapitalBonus, calculateTradeSizing, calculateTradeSizingSensitivityMatrix } from './quant/sizing';
+export { calculateCapitalBonus, calculateTradeSizing, calculateTradeSizingSensitivityMatrix, toFuturesMinis } from './quant/sizing';
 
 // Drawdown floor compartilhado (quant/drawdown) — camada base p/ eligibility/daily/MC
 export { computePhaseDrawdownFloor } from './quant/drawdown';
 
 // Consistency, Payout Eligibility (quant/eligibility)
 export type { ConsistencyEvaluation, Funded101StageConfig } from './quant/eligibility';
-export { evaluateConsistency, evaluatePayoutEligibility, getFundedContractMinDays } from './quant/eligibility';
+export {
+  evaluateConsistency,
+  evaluatePayoutEligibility,
+  getFundedContractMinDays,
+  getPayoutCapUsd,
+  getPayoutCycleTradingDays,
+  getScalingLimit,
+  hasReachedPayoutLimit,
+} from './quant/eligibility';
 
 // Phase-by-Phase Chronological Simulator & State Machine (quant/daily)
 export {

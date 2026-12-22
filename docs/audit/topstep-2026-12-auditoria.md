@@ -32,7 +32,7 @@ Antes = `topstep-50k` · `topstep-combine-50k-xfa` em `main` @ `704d8a6`.
 | Dias para saque | 5 × ≥ 200 · 5 × > 0 | Standard: 5 dias ≥ 150. Consistency: ≥ 3 dias operados | 5 × ≥ 150 · 3 | 8284208, 8284233 |
 | Ciclo mínimo | 5 · 5 | (mesma regra acima) | 5 · 3 | 8284233 |
 | Teto por saque | 5000 · 3000 | Standard 2000; Consistency 3000 | 2000 · 3000 | 8284233 |
-| Mínimo / % / split | 125 / 50% / 90% | idem | sem mudança | 8284233 |
+| Mínimo / % / split / fee | 125 / 50% / 90%; fee de $30 ACH/Wire após split | idem; $500 gross − $50 split − $30 fee = $420 net | fee aplicada no cálculo; payout eligibility preservada | 8284233 |
 | Notícias | "sem restrição" | limites temporários em notícias Tier-1 | "restrito" (campo não exibido) | 13613539 |
 | Posição overnight | restrita | zerar até 15h10 CT | sem mudança | 8284197 |
 | Hedge | "Hedge externo" como estratégia permitida | hedge e operação coordenada proibidos | nenhuma estratégia listada; avisos, selos e marcas (ver U1 e A1) | 10296582, 13747047 |
@@ -69,16 +69,8 @@ Presets personalizados com "Topstep" no nome recebem as mesmas.
 - **Disponibilidade:** `getProgramAvailability(firma, país, novo|ativo)`. A interface
   assume Brasil e mostra aviso e selo. Não há bloqueio: o app não sabe se o usuário já
   era cliente.
-- **Hedge:** política `blocked_contractual_input`. Aviso na barra, selo na tabela de mesas
-  e no portfólio, restrição enviada ao consultor IA e a marca "Hedge sem autorização" nas
-  telas com números de hedge. As exportações levam a mesma marca: `Hedge_Sem_Autorizacao`
-  no CSV de simulações e `hedgeSemAutorizacao` no JSON e no histórico. Os números e a
-  `viability` não mudam. Registros salvos deixam de listar hedge como estratégia
-  permitida.
-- **Cobertura do modelo:** `TOPSTEP_MODEL_COVERAGE` alimenta o aviso "Modelo parcial" e a
-  compatibilidade. Lacunas materiais: `drawdown.realtime_mll` (parcial),
-  `lifecycle.xfa_scaling`, `lifecycle.contract_limits`, `payout.payout_processing_fee`
-  (US$ 30 em ACH/wire; fora dos EUA, só wire) e `lifecycle.hedge_authorization`.
+- **Hedge:** classificação `NOT_AUTHORIZED` para hedge em corretora pessoal externa; `PROHIBITED` entre contas próprias Topstep. O texto público não decide se a conta pessoal externa está no escopo, então a pergunta escrita segue aberta. O motor não suprime resultados; interface, CSV/JSON e histórico mostram status, viabilidade econômica, compatibilidade contratual e elegibilidade de execução como campos distintos. Valores com hedge são somente simulação. Registros antigos deixam de listar hedge como permitido.
+- **Cobertura do modelo:** `TOPSTEP_MODEL_COVERAGE` alimenta o aviso “Modelo parcial”. MLL em tempo real só atua com excursão adversa informada; futuros XFA exibem Scaling Plan em unidades mini e o motor compara o lote da UI, mas valores de lotes lidos de imagem permanecem `unverified`. Limites temporários por produto, DLL opcional, horário de zeragem/inatividade, Live/Back2Funded não são simulados. Fee de payout agora aplicada nos dois XFAs 50K.
 
 ### Edição pelo formulário (`src/utils/presetEdit.ts`)
 
@@ -127,15 +119,15 @@ outra string de versão antes de publicar (o teste de release D8 fixa a atual).
 | A2 | Alta | Novos clientes no Brasil não podem comprar o Trading Combine e o app não dizia isso. | Corrigido: aviso e selo; presets mantidos para quem já é ativo. |
 | A3 | Alta | Salvar pelo formulário trocava ou apagava dados de qualquer preset: mensalidade → 0, % máximo de saque 50 → 100, trava 0 → 100, flags novas, fontes, fuso do DLL, limites de posição. | Corrigido e testado nos 49 presets. |
 | A4 | Média | Catálogo salvo não recebia as regras novas. | Corrigido para `-v3` e `-v3.1`; ver a ressalva do `-v4` em §2. |
-| A5 | Média | Preset oficial já editado pelo usuário continua com as regras antigas. | **Aberto, adiado.** Separar a edição do usuário do valor oficial antigo exige o retrato de cada versão do catálogo, que não é guardado; sobrescrever apagaria escolhas do usuário. Há aviso na barra; "Restaurar 2026" aplica as regras novas. |
+| A5 | Média | Preset oficial salvo na mesma versão pode conservar regras antigas. | **Parcial.** `ContextToolbar` compara o preset salvo com o catálogo e avisa; “Restaurar 2026” aplica as regras atuais. Valores editados pelo usuário não são sobrescritos.
 | A6 | Média | Ao editar a taxa de um plano por assinatura, a mensalidade ficava no valor antigo (os 24 planos por assinatura cobram a própria taxa). | Corrigido e testado. |
 | A7 | Média | A v4 marcava a Topstep como `simulation_compatible`, sem lacunas, e descrevia errado o piso pós-saque. | Corrigido. |
 | A8 | Baixa | O teste G2 da v4 usava `topstep-50k` como exemplo de trailing sem trava. | Corrigido. |
-| A9 | Baixa | Scaling Plan e limite de contratos não entram nas simulações. | **Aberto, adiado.** Os degraus só aparecem em imagem (U3). São lacunas materiais e aparecem no aviso. |
+| A9 | Baixa | Scaling Plan XFA e limites de contrato não reduzem P&L das simulações. | **Parcial.** A UI exibe/compara o XFA Scaling Plan; lote de degraus retirados de imagem segue `unverified`. Nenhum limite corta as simulações em USD.
 | A10 | Baixa | O dia do pedido de saque contaria no ciclo seguinte. | Não procede: lifecycle e Monte Carlo começam o ciclo seguinte no dia posterior (há teste). Premissa em U8. |
 | A11 | Baixa | O MLL em tempo real só age com excursão adversa informada; o Monte Carlo usa 0 por padrão. | **Aberto, adiado.** Não há dado de excursão intradiária, e inventar uma distribuição fabricaria resultados. É lacuna material. |
-| A12 | Baixa | Anterior a este trabalho: o lifecycle debita do saldo a parte do trader, não o saque bruto (toda firma com split < 100%). | **Aberto, adiado.** A interface nunca informa saque realizado (`realizedPayoutUsd` é sempre 0), então hoje não há efeito visível; a correção muda o motor para todas as firmas. |
-| A13 | Baixa | Anterior a este trabalho: daily e Monte Carlo não limitam a perda do dia ao DLL. | **Aberto, adiado.** Não afeta a Topstep, sem DLL nos presets. |
+| A12 | Baixa | Lifecycle antes debitava do saldo o cash recebido, não o valor bruto do payout. | **Corrigido.** Débito bruto agora é consistente com split e taxa de transferência; cash recebido continua explícito e distinto.
+| A13 | Baixa | Perda diária podia ultrapassar o DLL assumido nas trajetórias. | **Corrigido e testado.** Daily, Monte Carlo e lifecycle param a perda no menor entre DLL e drawdown remanescente; custo/slippage só entra quando explicitamente configurado.
 | A14 | Baixa | No celular, o aviso de política ocupa quase toda a primeira tela. | **Aberto, adiado.** Encurtar esconderia parte de um aviso legal; é uma escolha de layout do dono do produto. |
 | A15 | Baixa | Registro salvo no formato legado, ou preset v3 editado, listava hedge como estratégia permitida na Topstep. | Corrigido: removido na carga. |
 

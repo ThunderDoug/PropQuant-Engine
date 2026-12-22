@@ -171,7 +171,20 @@ const E_HEDGING: ContractualEvidence = makeEvidence({
   appliesToAccountSizes: SIZES,
 });
 
+const E_SCALING: ContractualEvidence = makeEvidence({
+  id: 'ev-lucidflex-scaling-12945808',
+  scope: 'program',
+  sourceType: 'official_help_center',
+  sourceUrl: 'https://support.lucidtrading.com/en/articles/12945808-lucidflex-scaling-plan',
+  sourceTitle: 'LucidFlex Scaling Plan | Lucid Trading Help Center',
+  sourceExcerpt:
+    'Simulated Profits → Contract Limits (minis, 1 mini = 10 micros): $25K 1 ($0–999), 2 ($1,000+) · $50K 2 ($0–999), 3 ($1,000–1,999), 4 ($2,000+) · $100K 3, 4, 5 ($2,000–2,999), 6 ($3,000+) · $150K 4, 5, 6 ($2,000–2,999), 8 ($3,000–4,499), 10 ($4,500+) · There is no scaling plan in the evaluation phase · The scaling plan updates at the end of each session · Since payouts reduce your simulated balance, your scaling tier may adjust downward',
+  collectedAt: '2026-12-22',
+  appliesToAccountSizes: SIZES,
+});
+
 const FLEX_EVIDENCE: ContractualEvidence[] = [
+  E_SCALING,
   E_EVAL,
   E_FUNDED,
   E_DD,
@@ -253,13 +266,15 @@ interface FlexSizeTerms {
   maxPayout: number;
   mini: number;
   micro: number;
+  /** Scaling Plan da funded: [lucro a partir de, minis]. */
+  scaling: [number, number][];
 }
 
 const TERMS: Record<number, FlexSizeTerms> = {
-  25000: { fee: 77.43, reset: 54, target: 1250, mll: 1000, minDaily: 100, maxPayout: 1000, mini: 2, micro: 20 },
-  50000: { fee: 128.43, reset: 89, target: 3000, mll: 2000, minDaily: 150, maxPayout: 2000, mini: 4, micro: 40 },
-  100000: { fee: 221.46, reset: 155, target: 6000, mll: 3000, minDaily: 200, maxPayout: 2500, mini: 6, micro: 60 },
-  150000: { fee: 332.69, reset: 232, target: 9000, mll: 4500, minDaily: 250, maxPayout: 3000, mini: 10, micro: 100 },
+  25000: { fee: 77.43, reset: 54, target: 1250, mll: 1000, minDaily: 100, maxPayout: 1000, mini: 2, micro: 20, scaling: [[0, 1], [1000, 2]] },
+  50000: { fee: 128.43, reset: 89, target: 3000, mll: 2000, minDaily: 150, maxPayout: 2000, mini: 4, micro: 40, scaling: [[0, 2], [1000, 3], [2000, 4]] },
+  100000: { fee: 221.46, reset: 155, target: 6000, mll: 3000, minDaily: 200, maxPayout: 2500, mini: 6, micro: 60, scaling: [[0, 3], [1000, 4], [2000, 5], [3000, 6]] },
+  150000: { fee: 332.69, reset: 232, target: 9000, mll: 4500, minDaily: 250, maxPayout: 3000, mini: 10, micro: 100, scaling: [[0, 4], [1000, 5], [2000, 6], [3000, 8], [4500, 10]] },
 };
 
 function buildRecord(size: number): AccountSizeContractRecord {
@@ -282,7 +297,7 @@ function buildRecord(size: number): AccountSizeContractRecord {
     viability: 'Ideal',
     rulesSummary: `LucidFlex ${size / 1000}K · CONFIG REGISTRADA: DLL OFF + consistência 40% (standard) — sem daily loss nas fases, payouts EOD. Avaliação 1-Step: meta $${t.target.toLocaleString('pt-BR')}, MLL $${t.mll.toLocaleString('pt-BR')} EOD trailing (trava em $${(size + 100).toLocaleString('pt-BR')}), mínimo 3 dias com consistência 40% (2 dias com add-on 50%), sem prazo máximo, sem taxa de ativação. Funded: sem consistência, sem buffer, split 90/10, 5 dias com lucro mínimo $${t.minDaily.toLocaleString('pt-BR')}, saque $500–$${t.maxPayout.toLocaleString('pt-BR')} (50% do lucro), sem janela fixa, 5 saques → live. Configs alternativas (DLL ON com On Demand; 50% add-on) fixas na compra.`,
     operationalAlert:
-      'Config registrada DLL OFF (payouts EOD). DLL ON exige valores por tamanho não publicados no help center (a listagem da loja traz $1.800 no 100K) e habilita On Demand 6:00 PM–3:45 PM ET. Scaling Plan: Yes (termos não detalhados no artigo). Preço de checkout varia por configuração.',
+      `Config registrada DLL OFF (payouts EOD). DLL ON exige valores por tamanho não publicados no help center (a listagem da loja traz $1.800 no 100K) e habilita On Demand 6:00 PM–3:45 PM ET. O Scaling Plan da funded começa em ${t.scaling[0]![1]} mini(s) e chega a ${t.mini}; as simulações em USD não cortam o lote. Preço de checkout varia por configuração.`,
     positionLimits: {
       maxMiniLots: t.mini,
       maxMicroLots: t.micro,
@@ -332,6 +347,18 @@ function buildRecord(size: number): AccountSizeContractRecord {
       lockAfterFirstPayout: sv(true, 'verified', [E_DD.id]),
       // "positive net profit (even just $1) during each payout cycle".
       requireCycleNetProfit: sv(true, 'verified', [E_PAYOUTS.id]),
+      // "up to 5 payouts"; depois do 5º a conta entra em revisão para Live.
+      maxPayoutCount: sv(5, 'verified', [E_PAYOUTS.id]),
+      scalingPlan: {
+        tiers: t.scaling.map(([fromProfitUsd, minis]) => ({
+          fromProfitUsd,
+          maxMiniLots: minis,
+          maxMicroLots: minis * 10,
+        })),
+        status: 'verified',
+        sourceUrl: E_SCALING.sourceUrl,
+        notes: 'Só na funded; atualiza no fim da sessão, sobe e desce com o lucro.',
+      },
     },
     dailyLossResetClock: {
       time: '18:00',
@@ -378,7 +405,7 @@ export const LUCID_FLEX_COVERAGE: CoverageEntry[] = [
     contractVersion: CONTRACT_VERSION,
     status: 'partial',
     checkedAt: COLLECTED_AT,
-    notes: 'Regras verified (drawdown/consistency/payouts/customization/FAQ/loja). Aberto: valores DLL-ON por tamanho não publicados; termos do Scaling Plan não detalhados; refundOnFirstPayout unverified; divergência de listagem da loja (Consistency None vs 40%); preço final varia por configuração de checkout.',
+    notes: 'Regras verified (drawdown/consistency/payouts/customization/FAQ/loja). Aberto: valores DLL-ON por tamanho não publicados; refundOnFirstPayout unverified; divergência de listagem da loja (Consistency None vs 40%); preço final varia por configuração de checkout.',
   },
   ...LUCID_FLEX_SIZES.map((size) => ({
     scope: 'account_size' as const,

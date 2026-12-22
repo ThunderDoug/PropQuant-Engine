@@ -5,7 +5,9 @@
  * de regressão: qualquer alteração de status/completude/validação dos 49
  * registros existentes falha o teste.
  *
- * Gerado em Stage 0 (não editar manualmente).
+ * Gerado em Stage 0 (não editar manualmente). As 5 entradas da Funding Pips foram
+ * regeradas em 2026-12-22, quando a central de ajuda oficial confirmou daily
+ * loss, ciclos, split e mínimo de saque; as outras 44 são as originais.
  */
 export interface Stage0ValidateGoldenEntry {
   id: string;
@@ -50,9 +52,6 @@ export const STAGE0_VALIDATE_GOLDEN: readonly Stage0ValidateGoldenEntry[] = [
     "missingCriticalFields": [],
     "unverifiedWarnings": [
       "Taxa de Avaliação (T) pendente de verificação oficial",
-      "Profit Split (%) pendente de verificação oficial",
-      "Consistência (Funded) pendente de verificação oficial",
-      "Mín. Dias Lucrativos (Payout) pendente de verificação oficial",
       "Teto de Payout pendente de verificação oficial"
     ],
     "userAssumedFields": [],
@@ -71,9 +70,6 @@ export const STAGE0_VALIDATE_GOLDEN: readonly Stage0ValidateGoldenEntry[] = [
     "missingCriticalFields": [],
     "unverifiedWarnings": [
       "Taxa de Avaliação (T) pendente de verificação oficial",
-      "Profit Split (%) pendente de verificação oficial",
-      "Consistência (Funded) pendente de verificação oficial",
-      "Mín. Dias Lucrativos (Payout) pendente de verificação oficial",
       "Teto de Payout pendente de verificação oficial"
     ],
     "userAssumedFields": [],
@@ -618,9 +614,6 @@ export const STAGE0_VALIDATE_GOLDEN: readonly Stage0ValidateGoldenEntry[] = [
     "missingCriticalFields": [],
     "unverifiedWarnings": [
       "Taxa de Avaliação (T) pendente de verificação oficial",
-      "Profit Split (%) pendente de verificação oficial",
-      "Consistência (Funded) pendente de verificação oficial",
-      "Mín. Dias Lucrativos (Payout) pendente de verificação oficial",
       "Teto de Payout pendente de verificação oficial"
     ],
     "userAssumedFields": [],
@@ -639,9 +632,6 @@ export const STAGE0_VALIDATE_GOLDEN: readonly Stage0ValidateGoldenEntry[] = [
     "missingCriticalFields": [],
     "unverifiedWarnings": [
       "Taxa de Avaliação (T) pendente de verificação oficial",
-      "Profit Split (%) pendente de verificação oficial",
-      "Consistência (Funded) pendente de verificação oficial",
-      "Mín. Dias Lucrativos (Payout) pendente de verificação oficial",
       "Teto de Payout pendente de verificação oficial"
     ],
     "userAssumedFields": [],
@@ -660,9 +650,6 @@ export const STAGE0_VALIDATE_GOLDEN: readonly Stage0ValidateGoldenEntry[] = [
     "missingCriticalFields": [],
     "unverifiedWarnings": [
       "Taxa de Avaliação (T) pendente de verificação oficial",
-      "Profit Split (%) pendente de verificação oficial",
-      "Consistência (Funded) pendente de verificação oficial",
-      "Mín. Dias Lucrativos (Payout) pendente de verificação oficial",
       "Teto de Payout pendente de verificação oficial"
     ],
     "userAssumedFields": [],

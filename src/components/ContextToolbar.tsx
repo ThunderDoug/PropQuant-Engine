@@ -3,11 +3,14 @@ import { useState } from 'react';
 import {
   getEditedPresetNotice,
   getFirmPolicyAlert,
+  getHedgingAssessment,
   getModelGapsNotice,
 } from '../data/firmPolicies';
 import { FacetEvidenceStatus, PropFirmPreset, ThemeMode } from '../types/quant';
-import { formatFactor, formatLot, formatUsd } from '../utils/quantEngine';
-import { HedgeUnauthorizedTag } from './HedgeUnauthorizedTag';
+import { formatFactor, formatLot, formatUsd, getScalingLimit } from '../utils/quantEngine';
+import { DEFAULT_PRESET_ID, getDefaultPreset, getStalePresetNotice } from '../data/catalogBase';
+import { FirmRatingsList } from './FirmRatingsList';
+import { HedgeStatusTag } from './HedgeStatusTag';
 
 /**
  * Stage B · decisão obrigatória 1: o relógio de reset exibido nunca pode
@@ -29,6 +32,8 @@ interface ContextToolbarProps {
   onSaveSimulation: () => void;
   hedgeFactor: number;
   propFirmLot: number;
+  /** Lote da mesa em minis de futuros; ausente quando o ativo não tem conversão. */
+  propFirmMinis?: number | null;
   brokerHedgeLot: number;
   realDepositUsd: number;
 }
@@ -42,21 +47,33 @@ export function ContextToolbar({
   onSaveSimulation,
   hedgeFactor,
   propFirmLot,
+  propFirmMinis = null,
   brokerHedgeLot,
   realDepositUsd,
 }: ContextToolbarProps) {
   const [savedFeedback, setSavedFeedback] = useState(false);
-  const activeFirm = firms.find((f) => f.id === selectedFirmId) ?? firms[0];
+  const activeFirm = firms.find((f) => f.id === selectedFirmId) ?? getDefaultPreset(firms);
   const policyAlert = getFirmPolicyAlert(activeFirm?.firmId);
   const modelGaps = getModelGapsNotice(activeFirm);
   const editedNotice = activeFirm ? getEditedPresetNotice(activeFirm) : undefined;
+
+  const staleNotice = activeFirm ? getStalePresetNotice(activeFirm) : undefined;
 
   const firmNames = Array.from(new Set(firms.map((f) => f.name)));
   const selectedCompanyName = activeFirm?.name ?? firmNames[0] ?? '';
   const plansForCompany = firms.filter((f) => f.name === selectedCompanyName);
 
+  // Funded nova: o Scaling Plan começa na primeira faixa.
+  const fundedStart = activeFirm ? getScalingLimit(activeFirm, 0) : undefined;
+  const miniLimits = [
+    { label: 'limite da mesa', minis: activeFirm?.positionLimits?.maxMiniLots },
+    { label: 'início da funded', minis: fundedStart?.maxMiniLots },
+  ].filter((l): l is { label: string; minis: number } => l.minis != null);
+
   const handleSelectCompany = (companyName: string) => {
-    const firstPlan = firms.find((f) => f.name === companyName);
+    const plans = firms.filter((f) => f.name === companyName);
+    // A Lucid tem um registro legado mais permissivo na frente da lista.
+    const firstPlan = plans.find((f) => f.id === DEFAULT_PRESET_ID) ?? plans[0];
     if (firstPlan) {
       onSelectFirm(firstPlan.id);
     }
@@ -123,19 +140,7 @@ export function ContextToolbar({
               <span aria-hidden="true">·</span>
               <span className="font-mono">{formatUsd(activeFirm.accountSize)}</span>
               <span aria-hidden="true">·</span>
-              <span
-                className={
-                  activeFirm.viability === 'Ideal'
-                    ? 'font-medium text-emerald-600 dark:text-emerald-400'
-                    : activeFirm.viability === 'Moderada'
-                    ? 'font-medium text-amber-600 dark:text-amber-400'
-                    : activeFirm.viability === 'Não avaliada'
-                    ? 'font-medium text-slate-500 dark:text-slate-400'
-                    : 'font-medium text-red-600 dark:text-red-400'
-                }
-              >
-                {activeFirm.viability}
-              </span>
+              <FirmRatingsList firm={activeFirm} />
             </div>
           )}
         </div>
@@ -153,19 +158,23 @@ export function ContextToolbar({
               <div className="font-mono text-sm font-semibold text-slate-900 dark:text-slate-50">
                 {formatLot(propFirmLot)}
               </div>
-              {activeFirm?.positionLimits?.maxMiniLots != null && (
-                <div
-                  className={
-                    propFirmLot > activeFirm.positionLimits.maxMiniLots
-                      ? 'text-[10px] font-semibold text-amber-600 dark:text-amber-400'
-                      : 'text-[10px] text-slate-400 dark:text-slate-500'
-                  }
-                >
-                  {propFirmLot > activeFirm.positionLimits.maxMiniLots
-                    ? `⚠ excede o limite de ${activeFirm.positionLimits.maxMiniLots} minis do firmante`
-                    : `limite do firmante: ${activeFirm.positionLimits.maxMiniLots} minis`}
-                </div>
-              )}
+              {miniLimits.map(({ label, minis }) => {
+                const exceeds = propFirmMinis !== null && propFirmMinis > minis + 1e-9;
+                return (
+                  <div
+                    key={label}
+                    className={
+                      exceeds
+                        ? 'text-[10px] font-semibold text-amber-600 dark:text-amber-400'
+                        : 'text-[10px] text-slate-400 dark:text-slate-500'
+                    }
+                  >
+                    {exceeds
+                      ? `⚠ ≈ ${formatLot(propFirmMinis!)} minis: excede ${label} de ${minis}`
+                      : `${label}: ${minis} minis`}
+                  </div>
+                );
+              })}
               {activeFirm?.positionLimits?.maxLots !== undefined && (
                 <div className="text-[10px] text-slate-400 dark:text-slate-500">
                   {activeFirm.positionLimits.maxLots == null
@@ -179,7 +188,7 @@ export function ContextToolbar({
               <div className="font-mono text-sm font-semibold text-emerald-600 dark:text-emerald-400">
                 {formatLot(brokerHedgeLot)}
               </div>
-              <HedgeUnauthorizedTag firmId={activeFirm?.firmId} className="mt-0.5" />
+              <HedgeStatusTag firmId={activeFirm?.firmId} className="mt-0.5" />
             </div>
             <div>
               <div className="text-xs text-slate-500 dark:text-slate-400">Depósito Real</div>
@@ -221,11 +230,11 @@ export function ContextToolbar({
         </div>
       </div>
 
-      {activeFirm && (policyAlert || modelGaps || activeFirm.operationalAlert) && (
+      {activeFirm && (policyAlert || modelGaps || staleNotice || activeFirm.operationalAlert) && (
         <div
           role="alert"
           className={`border-t px-4 py-2.5 sm:px-6 lg:px-8 ${
-            activeFirm.viability === 'Incompatível'
+            getHedgingAssessment(activeFirm.firmId).status === 'PROHIBITED'
               ? 'border-red-500/30 bg-red-500/10 text-red-700 dark:text-red-300'
               : 'border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300'
           }`}
@@ -247,6 +256,7 @@ export function ContextToolbar({
               )}
               {modelGaps && <p>{modelGaps}</p>}
               {editedNotice && <p>{editedNotice}</p>}
+              {staleNotice && <p className="font-semibold">{staleNotice}</p>}
             </div>
           </div>
         </div>
@@ -283,6 +293,17 @@ export function ContextToolbar({
                 {activeFirm.fundedRules.dailyLossLimit.softBreach?.maxOccurrences
                   ? `${activeFirm.fundedRules.dailyLossLimit.softBreach.maxOccurrences}× em ${activeFirm.fundedRules.dailyLossLimit.softBreach.windowDays} dias encerram a conta`
                   : 'nunca encerra a conta'}
+              </span>
+            )}
+            {activeFirm.fundedRules.scalingPlan && (
+              <span title={activeFirm.fundedRules.scalingPlan.notes}>
+                <strong className="font-semibold text-slate-700 dark:text-slate-300">
+                  Scaling Plan (funded
+                  {activeFirm.fundedRules.scalingPlan.status === 'verified' ? '' : ', não verificado'}):
+                </strong>{' '}
+                {activeFirm.fundedRules.scalingPlan.tiers
+                  .map((t) => `${t.maxMiniLots} mini a partir de ${formatUsd(t.fromProfitUsd)}`)
+                  .join(' · ')}
               </span>
             )}
             {activeFirm.positionLimits && (

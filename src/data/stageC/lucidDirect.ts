@@ -257,8 +257,8 @@ export const LUCID_DIRECT_PROGRAM: PropFirmProgram = {
     // EOD "highest closing balance" → basis balance; trava no initial+$100.
     drawdownMethodology: sv('trailing_eod_locked', 'verified', [E_DD.id]),
     drawdownBasis: sv('balance', 'verified', [E_DD.id]),
-    // Fixed DLL = valores fixos; LucidScale (60% × maior lucro EOD) é
-    // dinâmico e não expressível em preset — documentado no alerta.
+    // Fixed DLL = valores fixos; o LucidScale (60% × maior lucro EOD) entra em
+    // `funded.dailyLossScaling`.
     dailyLossMethodology: sv('balance_based', 'verified', [E_DLL.id]),
     breachMode: sv('soft', 'verified', [E_DLL.id]),
     // "Allowed on Flex, Pro and Direct" — aplicabilidade explícita ao Direct.
@@ -352,9 +352,9 @@ function buildRecord(size: number): AccountSizeContractRecord {
           },
         }
       : {}),
-    rulesSummary: `LucidDirect ${size / 1000}K · conta Instant SEM avaliação (artigo: "does not have an evaluation phase") — phase1Target =0 verified (sem meta de avaliação; motor usa input do usuário). Metas de saque por ciclo (aplicadas pelo motor): Profit Goal1 $${t.target1.toLocaleString('pt-BR')} / Goal2+ recorrente por ciclo (artigo de payouts). MLL $${t.mll.toLocaleString('pt-BR')} EOD trailing (trava initial+$100), basis balance. DLL: ${noDll ? 'NENHUMA (25K — payouts em schedule EOD; sem LucidScale)' : `Fixed $${t.dll!.toLocaleString('pt-BR')} que vira LucidScale (60% × maior lucro EOD, dinâmico — não modelado em preset) após a trail`}. Consistência20% só no funded (maior dia ≤20% do lucro do ciclo). Payout: meta reseta a $0 por ciclo, min $${(t.capTier1).toLocaleString('pt-BR')}–${(t.capTier2).toLocaleString('pt-BR')} por request (tiers1-3/4-5), sem janela fixa, split90, sem buffer, refund não aplicável. Clock18:00 America/New_York (evidenced — FAQ+11404729 nomeiam Direct). News permitida; hedging/microscalping/HFT proibidos.`,
+    rulesSummary: `LucidDirect ${size / 1000}K · conta Instant SEM avaliação (artigo: "does not have an evaluation phase") — phase1Target =0 verified (sem meta de avaliação; motor usa input do usuário). Metas de saque por ciclo (aplicadas pelo motor): Profit Goal1 $${t.target1.toLocaleString('pt-BR')} / Goal2+ recorrente por ciclo (artigo de payouts). MLL $${t.mll.toLocaleString('pt-BR')} EOD trailing (trava initial+$100), basis balance. DLL: ${noDll ? 'NENHUMA (25K — payouts em schedule EOD; sem LucidScale)' : `Fixed $${t.dll!.toLocaleString('pt-BR')} que vira LucidScale (60% × maior lucro EOD, aplicado pelo motor) após a trail`}. Consistência20% só no funded (maior dia ≤20% do lucro do ciclo). Payout: meta reseta a $0 por ciclo, min $${(t.capTier1).toLocaleString('pt-BR')}–${(t.capTier2).toLocaleString('pt-BR')} por request (tiers1-3/4-5), sem janela fixa, split90, sem buffer, refund não aplicável. Clock18:00 America/New_York (evidenced — FAQ+11404729 nomeiam Direct). News permitida; hedging/microscalping/HFT proibidos.`,
     operationalAlert:
-      `LucidScale DLL é DINÂMICO (60% × maior lucro EOD) — preset modela apenas o Fixed DLL inicial; após a Initial Trail Balance o motor não reproduz a escala. Metas de saque por ciclo aplicadas pelo motor: Profit Goal1 $${t.target1.toLocaleString('pt-BR')} + Goal2+ $${t.target2.toLocaleString('pt-BR')} (recorrente por ciclo; phase1Target =0 verified por ser conta Instant sem avaliação). Max payout registrado = tier "Payouts 1-3" (tabela tem também "Payouts 4-5"; estrutura ATUAL: Payout5 = máximo → move-to-live, sem6ª; estrutura legada: "sixth and final" com teto de payouts 6+ não publicado — ver artefato LUCID_DIRECT_PAYOUT_TIERS). Listing store divergente:25K TDV/NT MLL $1.500 (vs $1.000 help center+Rithmic) e "Trading Days:8/10" vs critérios de payout sem requisito de dias. Payouts On-Demand (50K+): janela6:00 PM–3:45 PM ET;25K segue schedule EOD.`,
+      `LucidScale DLL (50K+): acima do Initial Trail Balance o limite diário vira 60% do maior lucro de fechamento, aplicado pelo motor. Metas de saque por ciclo aplicadas pelo motor: Profit Goal1 $${t.target1.toLocaleString('pt-BR')} + Goal2+ $${t.target2.toLocaleString('pt-BR')} (recorrente por ciclo; phase1Target =0 verified por ser conta Instant sem avaliação). Tetos por saque aplicados pelo motor: "Payouts 1-3" e "Payouts 4-5" (estrutura ATUAL: Payout5 = máximo → move-to-live, sem6ª; estrutura legada: "sixth and final" com teto de payouts 6+ não publicado — ver artefato LUCID_DIRECT_PAYOUT_TIERS). Listing store divergente:25K TDV/NT MLL $1.500 (vs $1.000 help center+Rithmic) e "Trading Days:8/10" vs critérios de payout sem requisito de dias. Payouts On-Demand (50K+): janela6:00 PM–3:45 PM ET;25K segue schedule EOD.`,
     positionLimits: {
       maxMiniLots: t.mini,
       maxMicroLots: t.micro,
@@ -411,6 +411,17 @@ function buildRecord(size: number): AccountSizeContractRecord {
       // Reconferido em 2026-12-22: consistência de 20% e metas são do ciclo e
       // reiniciam a cada saque.
       requireCycleNetProfit: sv(true, 'verified', [E_PAYOUTS.id]),
+      payoutCapSchedule: [{ fromPayout: 4, capUsd: sv(t.capTier2, 'verified', [E_PAYOUTS.id]) }],
+      maxPayoutCount: sv(5, 'verified', [E_LIVE_NEW.id]),
+      ...(t.dll !== null
+        ? {
+            dailyLossScaling: sv(
+              { pctOfPeakProfit: 60, activationProfitUsd: t.mll + 100 },
+              'verified',
+              [E_DLL.id],
+            ),
+          }
+        : {}),
       cycleProfitGoalUsd: {
         first: sv(t.target1, 'verified', [E_PAYOUTS.id]),
         subsequent: sv(t.target2, 'verified', [E_PAYOUTS.id]),
@@ -539,7 +550,7 @@ export const LUCID_DIRECT_COVERAGE: CoverageEntry[] = [
     status: 'partial',
     checkedAt: COLLECTED_AT,
     notes:
-      'Conta Instant sem avaliação: todos os facet crítica verified (10 evidências próprias; clock evidenced 18:00 via FAQ+11404729 que nomeiam Direct). PARCIAL por termos abertos: semântica dos tiers de max payout (1-3/4-5; payouts 6+ não publicados), Profit Goal2+ recorrente não modelado, LucidScale dinâmico não expressível em preset, divergências de listing (MLL25K $1.500; "Trading Days") resolvidas por precedência help center — não conflict.',
+      'Conta Instant sem avaliação: todos os facet crítica verified (10 evidências próprias; clock evidenced 18:00 via FAQ+11404729 que nomeiam Direct). PARCIAL por termos abertos: semântica dos tiers de max payout (1-3/4-5; payouts 6+ não publicados), LucidScale só no motor (dailyLossLimit.scaling), divergências de listing (MLL25K $1.500; "Trading Days") resolvidas por precedência help center — não conflict.',
   },
   ...LUCID_DIRECT_SIZES.map((size) => ({
     scope: 'account_size' as const,

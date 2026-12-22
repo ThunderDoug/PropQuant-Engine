@@ -14,9 +14,9 @@ import { PropFirmsModule } from './components/PropFirmsModule';
 import { TradeSizingModule } from './components/TradeSizingModule';
 import { DatasetModule } from './components/DatasetModule';
 import { HistoryModule } from './components/HistoryModule';
-import { DEFAULT_PROP_FIRMS_2026 } from './data/propFirms2026';
-import { BASE_CATALOG } from './data/catalogBase';
-import { getFirmPolicyAlert } from './data/firmPolicies';
+import { BASE_CATALOG, getDefaultPreset } from './data/catalogBase';
+import { getFirmPolicyAlert, getHedgingAssessment } from './data/firmPolicies';
+import { rateFirm } from './data/firmRatings';
 import { buildScenarioEvidence } from './utils/quant/provenance';
 import {
   captureSavedEvidence,
@@ -52,6 +52,7 @@ import {
   calculateCapitalBonus,
   calculateFundedMethod101,
   calculateTradeSizing,
+  toFuturesMinis,
   generateApprovalTrajectory,
   generateRandomTrajectory,
   generateStopOutTrajectory,
@@ -97,17 +98,18 @@ export default function App() {
 
   const [firms, setFirms] = useState<PropFirmPreset[]>(loadMergedFirms);
 
-  const [selectedFirmId, setSelectedFirmId] = useState<string>(
-    () => firms[0]?.id ?? 'lucid-50k-flex'
-  );
+  // Mesmo preset na seleção e nas entradas: nunca divergem na abertura.
+  const [initialPreset] = useState(() => getDefaultPreset(firms));
+
+  const [selectedFirmId, setSelectedFirmId] = useState<string>(initialPreset.id);
 
   const activeFirm = useMemo(
-    () => firms.find((f) => f.id === selectedFirmId) ?? firms[0],
+    () => firms.find((f) => f.id === selectedFirmId) ?? getDefaultPreset(firms),
     [firms, selectedFirmId]
   );
 
   const [arbitrageInputs, setArbitrageInputs] = useState<ArbitrageInputs>(() => {
-    const first = DEFAULT_PROP_FIRMS_2026[0];
+    const first = initialPreset;
     return {
       hedgeFactorMode: 'include_dd',
       drawdownUsd: first.maxDrawdownUsd,
@@ -130,7 +132,7 @@ export default function App() {
 
   const [capitalBonusInputs, setCapitalBonusInputs] = useState<CapitalBonusInputs>(() => ({
     basis: 'dd_buffer_15',
-    phase1TargetUsd: DEFAULT_PROP_FIRMS_2026[0].phase1TargetUsd,
+    phase1TargetUsd: initialPreset.phase1TargetUsd,
     bonusType: 'bonus_100',
     customBonusPct: 50,
   }));
@@ -153,30 +155,33 @@ export default function App() {
 
   const [funded101Inputs, setFunded101Inputs] = useState<FundedMethod101Inputs>(() => ({
     shortTargetUsd: 150,
-    remainingDrawdownUsd: Math.min(DEFAULT_PROP_FIRMS_2026[0].maxDrawdownUsd, 150 * 10),
+    remainingDrawdownUsd: Math.min(initialPreset.maxDrawdownUsd, 150 * 10),
     stopLossPoints: 100,
-    activeDaysTarget: getFundedContractMinDays(DEFAULT_PROP_FIRMS_2026[0]),
+    activeDaysTarget: getFundedContractMinDays(initialPreset),
     statisticalWinRatePct: 92,
   }));
 
   const [dailyEntries, setDailyEntries] = useState<DailyTradeEntry[]>(() =>
-    generateApprovalTrajectory(
-      DEFAULT_PROP_FIRMS_2026[0],
+    // Fail-closed: preset salvo incompleto abre sem trajetória.
+    !validateFirmContract(initialPreset).isCompleteForSimulation
+      ? []
+      : generateApprovalTrajectory(
+      initialPreset,
       {
         hedgeFactorMode: 'include_dd',
-        drawdownUsd: DEFAULT_PROP_FIRMS_2026[0].maxDrawdownUsd,
-        evaluationFeeUsd: DEFAULT_PROP_FIRMS_2026[0].evaluationFeeUsd,
-        activationFeeUsd: DEFAULT_PROP_FIRMS_2026[0].activationFeeUsd,
+        drawdownUsd: initialPreset.maxDrawdownUsd,
+        evaluationFeeUsd: initialPreset.evaluationFeeUsd,
+        activationFeeUsd: initialPreset.activationFeeUsd,
         additionalProfitUsd: 150,
         totalTargetUsd:
-          DEFAULT_PROP_FIRMS_2026[0].phase1TargetUsd + DEFAULT_PROP_FIRMS_2026[0].phase2TargetUsd,
+          initialPreset.phase1TargetUsd + initialPreset.phase2TargetUsd,
         payoutGrossProfitUsd: 4000,
-        profitSplitPct: DEFAULT_PROP_FIRMS_2026[0].profitSplitPct,
-        refundOnFirstPayout: DEFAULT_PROP_FIRMS_2026[0].refundOnFirstPayout,
+        profitSplitPct: initialPreset.profitSplitPct,
+        refundOnFirstPayout: initialPreset.refundOnFirstPayout,
       },
       {
         enabled: true,
-        activeDaysTarget: getFundedContractMinDays(DEFAULT_PROP_FIRMS_2026[0]),
+        activeDaysTarget: getFundedContractMinDays(initialPreset),
         shortTargetUsd: 150,
       },
       {
@@ -320,6 +325,7 @@ export default function App() {
       refundOnFirstPayout: firm.refundOnFirstPayout,
       monthlySubscriptionUsd: firm.pricing.monthlySubscription.value ?? 0,
       refundOnPayoutNumber: firm.fundedRules.refundOnPayoutNumber?.value ?? null,
+      payoutTransferFeeUsd: firm.fundedRules.payoutTransferFeeUsd?.value ?? 0,
     };
     setArbitrageInputs(nextArb);
     setCapitalBonusInputs((prev) => ({
@@ -393,7 +399,7 @@ export default function App() {
     setFirms((prev) => {
       const remaining = prev.filter((item) => item.id !== firmId);
       if (selectedFirmId === firmId && remaining[0]) {
-        applyFirmToSimulation(remaining[0]);
+        applyFirmToSimulation(getDefaultPreset(remaining));
       }
       return remaining;
     });
@@ -401,7 +407,7 @@ export default function App() {
 
   const handleResetFirms = () => {
     setFirms([...BASE_CATALOG]);
-    applyFirmToSimulation(DEFAULT_PROP_FIRMS_2026[0]);
+    applyFirmToSimulation(getDefaultPreset());
   };
 
   const handleSaveSimulation = () => {
@@ -543,6 +549,7 @@ export default function App() {
           firmName: activeFirm.name,
           plan: activeFirm.model,
           contractVersion: activeFirm.contractVersion,
+          ratings: rateFirm(activeFirm),
           startedAt: timestamp,
           finishedAt: timestamp,
           config: {
@@ -648,10 +655,12 @@ export default function App() {
             taxaAtivacaoUSD: activeFirm.activationFeeUsd,
             bufferLucroFundedUSD: activeFirm.fundedRules.profitBufferUsd.value,
             diasMinimos: activeFirm.minTradingDays,
-            viabilidade: activeFirm.viability,
+            // Independentes: proibição contratual não rebaixa a econômica.
+            avaliacoes: rateFirm(activeFirm),
             statusVerificacao: activeFirm.verificationStatus,
             camposAusentesCriticos: contractValidation?.missingCriticalFields ?? [],
-            politicaDaMesa: getFirmPolicyAlert(activeFirm.firmId) ?? null,
+            politicaDaMesa:
+              getFirmPolicyAlert(activeFirm.firmId) ?? getHedgingAssessment(activeFirm.firmId).notice,
           }
         : null,
       modulo1Arbitragem: {
@@ -812,6 +821,7 @@ export default function App() {
         onSaveSimulation={handleSaveSimulation}
         hedgeFactor={arbitrageOutputs.hedgeFactor}
         propFirmLot={tradeSizingOutputs.propFirmLot}
+        propFirmMinis={toFuturesMinis(tradeSizingInputs.instrumentId, tradeSizingOutputs.propFirmLot)}
         brokerHedgeLot={tradeSizingOutputs.brokerHedgeLot}
         realDepositUsd={capitalBonusOutputs.realDepositUsd}
       />

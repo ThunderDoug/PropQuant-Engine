@@ -19,7 +19,7 @@ import { buildContractWarningDisplay, buildMonteCarloKpiDisplay } from './monteC
 import { buildScenarioEvidence } from '../utils/quant/provenance';
 import { APP_VERSION, historyConfigHash, safeAppendHistoryRecord } from '../utils/history';
 import { ENGINE_VERSION } from '../utils/quant/savedScenarioEvidence';
-import { HedgeUnauthorizedTag } from './HedgeUnauthorizedTag';
+import { HedgeStatusTag } from './HedgeStatusTag';
 
 interface MonteCarloModuleProps {
   firm: PropFirmPreset;
@@ -533,7 +533,7 @@ export function MonteCarloModule({
           <div className="text-xs text-slate-500 dark:text-slate-400">
             {kpi.expectedNetLabel}
           </div>
-          <HedgeUnauthorizedTag firmId={firm.firmId} className="mt-1" />
+          <HedgeStatusTag firmId={firm.firmId} className="mt-1" />
           <div
             className={`mt-1.5 font-mono text-2xl font-bold tabular-nums ${
               kpi.expectedNetIsPositive
@@ -598,7 +598,7 @@ export function MonteCarloModule({
           <div className="text-xs text-slate-500 dark:text-slate-400">
             Desembolso Real P95 (Taxa + Corretora)
           </div>
-          <HedgeUnauthorizedTag firmId={firm.firmId} className="mt-1" />
+          <HedgeStatusTag firmId={firm.firmId} className="mt-1" />
           <div className="mt-1.5 font-mono text-2xl font-bold tabular-nums text-slate-900 dark:text-slate-50">
             {kpi.p95Outlay}
           </div>
@@ -1058,7 +1058,7 @@ export function MonteCarloModule({
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
                   Percentis diários (P10/P50/P90) · {kpi.statDisclosure}
                 </p>
-                <HedgeUnauthorizedTag firmId={firm.firmId} className="mt-1" />
+                <HedgeStatusTag firmId={firm.firmId} className="mt-1" />
               </div>
 
               <div className="flex flex-wrap items-center gap-3 text-[11px]">

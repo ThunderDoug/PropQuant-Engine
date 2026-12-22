@@ -83,14 +83,15 @@ test('hedge na Topstep nunca aparece como permitido', () => {
     assert.doesNotMatch(JSON.stringify(firm), /hedge/i);
   }
   const policy = HEDGING_POLICIES.find((p) => p.firmId === 'topstep')!;
-  assert.equal(policy.status, 'blocked_contractual_input');
+  assert.equal(policy.status, 'NOT_AUTHORIZED');
+  assert.equal(policy.scopes.ownAccounts, 'PROHIBITED');
   assert.match(policy.openQuestion, /outside \(non-Topstep\) broker/);
   // O motor não aplica a proibição: continua calculando o hedge.
   assert.equal(
     TOPSTEP_MODEL_COVERAGE.find((c) => c.materialId === 'hedge_authorization')!.support,
     'not_implemented'
   );
-  assert.match(getFirmPolicyAlert('topstep')!, /não tem autorização.*VPN.*confirmação escrita/);
+  assert.match(getFirmPolicyAlert('topstep')!, /não está autorizado.*VPN.*confirmação escrita/);
   assert.equal(getFirmPolicyAlert(otherFirm.firmId), undefined);
   assert.equal(getFirmPolicyAlert(undefined), undefined);
 });
@@ -111,7 +112,7 @@ test('os selos aparecem na tabela de mesas e no seletor do portfólio', () => {
       onConsultIntent: noop,
     })
   );
-  assert.equal(table.split('>Hedge sem autorização<').length - 1, 1);
+  assert.equal(table.split('>Hedge não autorizado<').length - 1, 1);
   assert.equal(table.split('>Indisponível p/ novos no Brasil<').length - 1, 1);
 
   const portfolio = renderToStaticMarkup(
@@ -123,7 +124,7 @@ test('os selos aparecem na tabela de mesas e no seletor do portfólio', () => {
       onConsultIntent: noop,
     })
   );
-  assert.match(portfolio, /<option[^>]*>Topstep — [^<]*Hedge sem autorização/);
+  assert.match(portfolio, /<option[^>]*>Topstep — [^<]*Hedge não autorizado/);
 });
 
 test('barra de contexto: política, lacunas do modelo e preset editado', () => {
@@ -135,8 +136,10 @@ test('barra de contexto: política, lacunas do modelo e preset editado', () => {
   const html = toolbar(firms[0]!);
   assert.match(html, /Política Topstep:/);
   assert.match(html, /texto antigo/);
-  assert.match(html, /Modelo parcial — não são simulados: Scaling Plan da XFA/);
+  assert.match(html, /Só em parte: .*Scaling Plan da XFA/);
   assert.doesNotMatch(html, /Preset oficial editado/);
+  assert.match(html, /salvo com regras antigas/);
+  assert.doesNotMatch(toolbar(standard), /salvo com regras antigas/);
 
   const edited = formToPreset({ ...presetToForm(standard), evaluationFeeUsd: 95 }, standard);
   assert.match(toolbar(edited), /Preset oficial editado por você/);

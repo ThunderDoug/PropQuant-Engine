@@ -77,7 +77,7 @@ export interface PathDependentMonteCarloConfig {
    * continuam após a falha — armadilha documentada).
    */
   stopCashFlowsOnBreach?: boolean;
-  /** Repassado ao lifecycle: cada fase aprovada começa em conta nova. */
+  /** Repassado ao lifecycle: cada fase aprovada começa em conta nova (padrão). */
   freshAccountPerPhase?: boolean;
   /** Number of detailed paths retained for audit; defaults to zero. */
   samplePathCount?: number;

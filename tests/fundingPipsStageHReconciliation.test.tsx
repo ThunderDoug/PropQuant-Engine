@@ -57,14 +57,14 @@ test('registro: 12 entradas FP integradas ao MESMO arquivo; ids únicos; vocabul
   // Achados-chave preservados como estado honesto (nunca promovidos):
   const byId = new Map(fpEntries.map((e) => [e.id, e]));
   assert.equal(byId.get('unc-fp-daily-loss-basis')!.currentStatus, 'resolved', '3A modelado');
-  assert.equal(byId.get('unc-fp-daily-loss-limits')!.currentStatus, 'unresolved', '3%/5% não resolvido');
-  assert.equal(byId.get('unc-fp-pro-mindays-date')!.currentStatus, 'conflict', 'conflito de data preservado');
+  assert.equal(byId.get('unc-fp-daily-loss-limits')!.currentStatus, 'resolved', '3%/5% na central de ajuda');
+  assert.equal(byId.get('unc-fp-pro-mindays-date')!.currentStatus, 'resolved', 'None Min Trading Days (página oficial)');
   assert.equal(byId.get('unc-fp-flex-p2-target')!.currentStatus, 'conflict');
-  assert.equal(byId.get('unc-fp-on-demand-35')!.currentStatus, 'technical_default', '35% é default técnico');
-  assert.equal(byId.get('unc-fp-on-demand-striking')!.currentStatus, 'unresolved', 'Striking não modelado');
-  assert.equal(byId.get('unc-fp-weekly-60-tier')!.currentStatus, 'missing', 'tier 60% sem modelo');
+  assert.equal(byId.get('unc-fp-on-demand-35')!.currentStatus, 'resolved', '35% é só consistência');
+  assert.equal(byId.get('unc-fp-on-demand-striking')!.currentStatus, 'resolved', 'Striking por número de avisos');
+  assert.equal(byId.get('unc-fp-weekly-60-tier')!.currentStatus, 'resolved', 'Weekly 60% só no Standard');
   assert.equal(byId.get('unc-fp-caps-and-minimums')!.currentStatus, 'unresolved');
-  assert.equal(byId.get('unc-fp-evidence-reproducibility')!.currentStatus, 'missing', 'R-3');
+  assert.equal(byId.get('unc-fp-evidence-reproducibility')!.currentStatus, 'resolved', 'R-3');
 });
 
 test('registro: todas as refs de evidência FP resolvem nos PROGRAMAS FP (ids únicos)', () => {
@@ -84,11 +84,12 @@ test('registro: todas as refs de evidência FP resolvem nos PROGRAMAS FP (ids ú
   }
 });
 
-test('nunca promover: componentes FP seguem não verificados no catálogo de programas', () => {
+test('só o que tem fonte oficial é verified; preço e teto mantêm o preset unverified', () => {
   for (const p of PROP_FIRM_PROGRAMS.filter((x) => x.firmId === 'funding-pips')) {
     const dll = p.sharedRules.dailyLossMethodology!;
     assert.equal(dll.value, 'max_balance_equity');
-    assert.notEqual(dll.status, 'verified', `${p.programId}: default técnico promovido`);
+    assert.equal(dll.status, 'verified');
+    assert.ok(dll.evidenceRefs.some((ref) => /help-2026-12/.test(ref)), `${p.programId}: sem fonte da central de ajuda`);
     assert.equal(p.verificationStatus, 'unverified');
   }
   // E os presets FP mantêm o veredito da auditoria (unverified + Incompatível).
@@ -154,7 +155,7 @@ test('golden fixture: entradas FP do snapshot conferem com o validador AO VIVO (
     const live = validateFirmContract(preset);
     assert.equal(live.isCompleteForSimulation, true, id);
     assert.deepEqual(live.missingCriticalFields, [], id);
-    assert.equal(live.unverifiedWarnings.length, 5, id);
+    assert.equal(live.unverifiedWarnings.length, 2, id); // preço e teto de saque
   }
 });
 
@@ -202,8 +203,9 @@ test('revalidação MC: convergência e CRN reproduzem os números documentados;
     seed: 20261221,
     journeyMode: 'lifecycle',
   });
-  assert.equal(conv.expectedNetUsd, -6839.99);
-  assert.equal(conv.standardErrorUsd, 90.2);
+  // Antes do ciclo em dias corridos (14 → 10 pregões): −6.839,99.
+  assert.equal(conv.expectedNetUsd, -6834.4);
+  assert.equal(conv.standardErrorUsd, 89.81);
 
   // 8.4 CRN — std 5/5 exato; pro 3/5 exato (média/p95 divergem ⇒ R-4)
   const crn = (preset: PropFirmPreset) =>
@@ -221,9 +223,9 @@ test('revalidação MC: convergência e CRN reproduzem os números documentados;
     };
   const std = crn(fp('funding-pips-std-100k'));
   assert.equal(std.evalPassRatePct, 4);
-  assert.equal(std.payoutSuccessRatePct, 2.8);
+  assert.equal(std.payoutSuccessRatePct, 2.9);
   assert.equal(std.stopOutRatePct, 96);
-  assert.equal(std.expectedNetUsd, -7341.01);
+  assert.equal(std.expectedNetUsd, -7339.9);
   assert.equal(std.p95MaxBrokerOutlayUsd, 24313.6);
 
   const pro = crn(fp('funding-pips-pro-100k'));

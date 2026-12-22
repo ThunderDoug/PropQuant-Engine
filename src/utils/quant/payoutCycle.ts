@@ -11,8 +11,7 @@
  * - entradas materiais ausentes BLOQUEIAM (fail closed) — nunca viram 0;
  * - valores modelados mas não verificados permanecem rotulados
  *   (`verificationWarnings`) e NÃO ganham verificação contratual;
- * - nenhuma condição não verificada é imposta como gate (ex.: Striking 1% do
- *   FP fica em `unmodeledConditions`, nunca configurado);
+ * - nenhuma condição não verificada é imposta como gate;
  * - consistência delegada a `evaluateConsistency` (mesma aritmética do motor
  *   compartilhado — arredondamento e tolerância idênticos);
  * - contagem de dias qualificados idêntica ao motor
@@ -55,16 +54,10 @@ export interface PayoutCycleProfile {
      */
     maxPayoutUsd: number | null;
     /**
-     * Mínimo (%) para solicitar. `null` = não verificado ⇒ NÃO aplicado como
-     * gate (ausência nunca vira default permissivo nem restritivo).
+     * Mínimo (% do tamanho da conta) sobre o valor BRUTO, antes do split.
+     * `null` = não verificado ⇒ não aplicado, com aviso.
      */
     minWithdrawalPctOfBalance: number | null;
-    /**
-     * Percentual do lucro líquido passível de pedido por vez, com incrementos
-     * (On Demand: base 35% + 0.5% por pedido até 100%). `null` = pede-se o
-     * split completo (weekly/bi-weekly).
-     */
-    requestPctOfNetProfit: { basePct: number; stepPct: number; maxPct: number } | null;
   };
 
   /** — CICLO/ESPERA — separado do valor. */
@@ -78,14 +71,22 @@ export interface PayoutCycleProfile {
 
   /**
    * Condições CONTRATUAIS existentes mas NÃO modeladas — registradas para
-   * nunca serem esquecidas (ex.: Striking 1% do On Demand FP, C-7). Nunca
+   * nunca serem esquecidas. Nunca
    * viram gate e nunca são promovidas.
    */
   unmodeledConditions: string[];
 
+  /** Striking System: cada aviso reduz o split; no último, a conta fecha. */
+  striking?: {
+    triggerPctOfBalance: number;
+    /** Fator do split após o 1º, 2º… aviso. */
+    splitFactorByWarning: number[];
+    breachAtWarning: number;
+  };
+
   /**
-   * Perfil BLOQUEADO quando o tier inteiro não tem modelo (ex.: split 60% do
-   * FP, C-11). Qualquer avaliação retorna `blocked_contractual_input`.
+   * Perfil BLOQUEADO quando o tier inteiro não tem modelo (ex.: regra
+   * citada sem condições publicadas). Qualquer avaliação retorna `blocked_contractual_input`.
    */
   blockedReason?: string;
 
@@ -98,7 +99,7 @@ export interface PayoutCycleProfile {
 }
 
 export interface PayoutCycleInput {
-  /** Lucro líquido acumulado da fase Funded (USD). */
+  /** Lucro líquido TOTAL da conta Funded (USD), inclusive de ciclos anteriores. */
   netProfitUsd: number;
   /** Balanço da conta (base do threshold de dias qualificados). */
   balanceUsd: number;
@@ -106,8 +107,11 @@ export interface PayoutCycleInput {
   fundedStepsNetUsd: number[];
   /** Nº de payouts já recebidos (0 = primeiro pedido). */
   payoutsCount: number;
-  /** Índice do pedido On Demand (0 = primeiro) — move os incrementos +0.5%. */
-  requestIndex?: number;
+  /** Melhor dia da conta, quando ficou num ciclo anterior (a consistência não
+   *  reinicia no saque). */
+  bestDayBeforeCycleUsd?: number;
+  /** Avisos acumulados do Striking System (não reiniciam entre ciclos). */
+  strikeWarnings?: number;
 }
 
 export interface PayoutCycleEvaluation {
@@ -174,6 +178,31 @@ export function evaluatePayoutCycle(
   }
   if (limit != null && elig.consistencyMethodology == null) {
     return blocked('limite de consistência sem metodologia (fail closed)', limit);
+  }
+
+  // — Striking System — avisos informados pelo chamador ---------------------
+  const strikes = input.strikeWarnings ?? 0;
+  if (!Number.isInteger(strikes) || strikes < 0) {
+    return blocked('número de avisos do Striking System inválido (fail closed)', limit);
+  }
+  let strikeFactor = 1;
+  if (profile.striking && strikes > 0) {
+    const { splitFactorByWarning, breachAtWarning } = profile.striking;
+    if (strikes >= breachAtWarning) {
+      return {
+        status: 'not_eligible',
+        reason: `conta encerrada no ${breachAtWarning}º aviso do Striking System`,
+        consistencyRatioPct: null,
+        consistencyLimitPct: limit,
+        qualifyingDaysObserved: 0,
+        qualifyingThresholdUsd: null,
+        maxRequestUsd: null,
+        verificationWarnings: warnings,
+      };
+    }
+    const factor = splitFactorByWarning[strikes - 1];
+    if (!finite(factor)) return blocked('split após aviso não configurado (fail closed)', limit);
+    strikeFactor = factor!;
   }
 
   // — Espera/ciclo (paridade com o gate payoutCycleDays do motor) ----------
@@ -256,7 +285,7 @@ export function evaluatePayoutCycle(
         verificationWarnings: warnings,
       };
     }
-    const positiveDays = input.fundedStepsNetUsd.filter((d) => d > 0);
+    const positiveDays = [...input.fundedStepsNetUsd, input.bestDayBeforeCycleUsd ?? 0].filter((d) => d > 0);
     const evalResult = evaluateConsistency(
       positiveDays,
       input.netProfitUsd,
@@ -286,17 +315,27 @@ export function evaluatePayoutCycle(
     }
   }
 
+  // — Mínimo do pedido (bruto, antes do split) ------------------------------
+  if (wd.minWithdrawalPctOfBalance != null) {
+    const minUsd = (input.balanceUsd * wd.minWithdrawalPctOfBalance) / 100;
+    if (input.netProfitUsd < minUsd - EPS) {
+      return {
+        status: 'not_eligible',
+        reason: `lucro abaixo do pedido mínimo de ${wd.minWithdrawalPctOfBalance}% da conta`,
+        consistencyRatioPct,
+        consistencyLimitPct: limit,
+        qualifyingDaysObserved,
+        qualifyingThresholdUsd,
+        maxRequestUsd: null,
+        verificationWarnings: warnings,
+      };
+    }
+  }
+
   // — Teto de pedido (valor) + split ---------------------------------------
   let maxRequestUsd: number | null = null;
   if (input.netProfitUsd > 0) {
-    if (wd.requestPctOfNetProfit != null) {
-      const { basePct, stepPct, maxPct } = wd.requestPctOfNetProfit;
-      const step = Math.max(0, Math.floor(input.requestIndex ?? 0));
-      const pct = Math.min(maxPct, basePct + stepPct * step);
-      maxRequestUsd = (input.netProfitUsd * pct) / 100;
-    } else {
-      maxRequestUsd = (input.netProfitUsd * wd.splitPct) / 100;
-    }
+    maxRequestUsd = (input.netProfitUsd * wd.splitPct * strikeFactor) / 100;
     if (wd.maxPayoutUsd != null && finite(wd.maxPayoutUsd)) {
       maxRequestUsd = Math.min(maxRequestUsd, wd.maxPayoutUsd);
     }

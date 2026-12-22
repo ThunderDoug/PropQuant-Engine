@@ -132,10 +132,11 @@ test('D2 · shared vs program-specific: firma sem regras, precedência por facet
         );
       }
     }
-    // Decisão 3A: max_balance_equity é default TÉCNICO — nunca 'verified'.
+    // Base confirmada na central de ajuda oficial (2026-12-22), com fonte própria.
     const dll = program.sharedRules.dailyLossMethodology!;
     assert.equal(dll.value, 'max_balance_equity', `${program.programId}: base diária`);
-    assert.notEqual(dll.status, 'verified', `${program.programId}: default técnico promovido!`);
+    assert.equal(dll.status, 'verified');
+    assert.ok(dll.evidenceRefs.some((ref) => ref.startsWith(program.programId.replace('funding-pips-', 'fp-ev-') + '-help')), program.programId);
   }
   // sharedRulesByPhase: só consistência (fases) — refs também próprias.
   // (aplica-se a TODOS os programas; FP funded = missing honesto sem refs.)
@@ -173,7 +174,8 @@ test('D3 · evidência: ids globais únicos, metadados completos, refs de record
       // Metadados obrigatórios (Lucid).
       assert.match(ev.sourceUrl, /^https:\/\/(support\.)?lucidtrading\.com\//);
       assert.ok(ev.contentHash!.length > 0, `${ev.id} sem contentHash`);
-      assert.equal(ev.collectedAt, '2026-12-10');
+      const added = ['ev-lucidflex-scaling-12945808', 'ev-lucidpro-live-16558826'].includes(ev.id);
+      assert.equal(ev.collectedAt, added ? '2026-12-22' : '2026-12-10');
       assert.equal(ev.scope, 'program');
       assert.ok(ev.appliesToAccountSizes && ev.appliesToAccountSizes.length === 4);
       assert.ok(ev.sourceExcerpt && ev.sourceExcerpt.length > 100);
@@ -187,14 +189,17 @@ test('D3 · evidência: ids globais únicos, metadados completos, refs de record
       assert.equal(prev, undefined, `evidence id duplicado: ${ev.id} em ${prev} e ${program.programId}`);
       seen.set(ev.id, program.programId);
       assert.ok(
-        ev.sourceUrl.startsWith('https://fundingpips.com') ||
+        /^https:\/\/(help\.)?fundingpips\.com\//.test(ev.sourceUrl) ||
           (ev.sourceType === 'third_party_lead' && ev.sourceUrl.startsWith('https://')),
         `${ev.id}: URL fora do domínio oficial sem ser third_party_lead`,
       );
       assert.ok(ev.contentHash!.length > 0, `${ev.id} sem contentHash`);
-      assert.equal(ev.collectedAt, '2026-12-21');
+      assert.equal(ev.collectedAt, /-help-/.test(ev.id) ? '2026-12-22' : '2026-12-21');
+      if (ev.sourceType !== 'third_party_lead') {
+        assert.match(ev.sourceUrl, /^https:\/\/(help\.)?fundingpips\.com\//, ev.id);
+      }
       assert.equal(ev.scope, 'program');
-      assert.ok(ev.appliesToAccountSizes && ev.appliesToAccountSizes.length === 6);
+      assert.ok(ev.appliesToAccountSizes && ev.appliesToAccountSizes.length === (program.programId === 'funding-pips-std' ? 5 : 6));
       assert.ok(ev.sourceExcerpt && ev.sourceExcerpt.length > 100);
       if (ev.sourceType === 'third_party_lead') {
         assert.ok(
@@ -204,17 +209,17 @@ test('D3 · evidência: ids globais únicos, metadados completos, refs de record
       }
     }
   }
-  // Contagens por programa: Lucid Pro11 + Flex9 + Daily11 + Direct12 = 43;
-  // FP std 7 + pro 7 = 14 (reconciliação) ⇒ 57 no total.
+  // Contagens por programa: Lucid Pro12 + Flex10 + Daily11 + Direct12 = 45;
+  // FP std 8 + pro 8 = 16 ⇒ 61 no total.
   assert.deepEqual(
     PROP_FIRM_PROGRAMS.filter((p) => p.firmId === 'lucid-trading').map((p) => p.evidence.length),
-    [11, 9, 11, 12],
+    [12, 10, 11, 12],
   );
   assert.deepEqual(
     PROP_FIRM_PROGRAMS.filter((p) => p.firmId === 'funding-pips').map((p) => p.evidence.length),
-    [7, 7],
+    [8, 8],
   );
-  assert.equal(seen.size, 57, 'total de evidências Stage C+E+FP');
+  assert.equal(seen.size, 61, 'total de evidências Stage C+E+FP');
 
   // Refs de TODOS os campos dos records resolvem no programa de origem.
   for (const rec of ACCOUNT_SIZE_CONTRACT_RECORDS) {

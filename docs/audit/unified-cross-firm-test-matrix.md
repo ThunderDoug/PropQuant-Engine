@@ -1,34 +1,32 @@
-# Integração unificada · matriz de testes
+# Lucid × Funding Pips × Topstep · matriz de regressão da finalização
 
-`X` = `tests/unifiedCrossFirm.test.ts` · `O` = `tests/unifiedOfficialValues.test.ts`
+`finalizationRules.test.ts` cobre as correções de motor e UI desta etapa; testes nominais de cada programa permanecem nos arquivos originais. Nenhum snapshot foi usado para substituir um teste comportamental.
 
-| Área | Cenário | Lucid | Funding Pips | Topstep | Onde |
-|---|---|:-:|:-:|:-:|---|
-| Contratual | valores do preset = página oficial | ✅ 11 | ✅ 5 | ✅ 2 | O |
-| Contratual | composição, IDs únicos, conflitos fora do catálogo | ✅ | ✅ | ✅ | X, `stageDConsolidated` |
-| Contratual | regra nova cita evidência do próprio programa | ✅ | — | — | X |
-| Fail-closed | regra de ciclo sem `verified` bloqueia | ✅ | — | — | X |
-| Fail-closed | janela de saque ausente bloqueia; 0 é aceito | ✅ | ✅ | ✅ | X |
-| Econômico | piso após o 1º saque no mesmo caminho | ✅ Flex ≠ Pro | ✅ | ✅ | X, `topstepRules` |
-| Econômico | meta do 1º e do 2º ciclo | ✅ | — | — | X (saque e lifecycle) |
-| Econômico | consistência sobre o ciclo | ✅ | — | ✅ | X, `topstepRules` |
-| Econômico | daily loss pelo maior entre saldo e equity | — | ✅ | — | X, `fundingPipsEconomic` |
-| Econômico | dia do saque não vira daily loss | ✅ | — | — | X |
-| Econômico | conta nova a cada fase, 1 e 2 etapas | ✅ | ✅ | ✅ | X |
-| Econômico | EOD × tempo real | — | — | ✅ | `topstepRules` |
-| Multi-conta | choque comum, cada conta quebra pela própria regra | ✅ | ✅ | ✅ | X |
-| Interface | portfólio abre com o preset ativo | ✅ | ✅ | ✅ | X |
-| Interface | marca de hedge com o nome da firma | ✅ | ✅ | ✅ | X, `topstepHedgeMarkers` |
-| Exportação | CSV e JSON marcam as três e só elas | ✅ | ✅ | ✅ | X |
-| Persistência | catálogo salvo perde permissão de hedge e mantém proibição | ✅ | ✅ | ✅ | X, `topstepPolicies` |
-| Regressão | Golden49, D8, inventário, Stage H | ✅ | ✅ | ✅ | suítes existentes, sem alteração |
+| Regra / requisito | Regressão direta | Resultado verificado |
+|---|---|---|
+| Novo default e registro legado | `finalizationRules` | abre LucidFlex oficial; legacy preservado mas não eleito |
+| Economia separada do contrato | `finalizationRules`, `fundingPipsContract` | a mesma economia para um preset com `PROHIBITED`, `NOT_AUTHORIZED` ou `UNVERIFIED`; execução “Somente simulação” |
+| Hedge nunca suprimido | `finalizationRules`, `unifiedCrossFirm`, `topstepHedgeMarkers` | o mesmo Monte Carlo produz números com e sem política; selos refletem status |
+| Exports/history | `topstepHedgeMarkers`, `unifiedCrossFirm`, `history` | CSV e JSON incluem status, econômico, contratual e execução; história conserva clasificación |
+| Payout cap-by-number | `finalizationRules`, `stageEUncertaintyRegister`, `stageFContractualPresentation` | Pro muda a partir do #2, Direct do #4; cap UI override remove tabela antiga |
+| Limite máximo de payout Lucid | `finalizationRules`, `unifiedOfficialValues` | o 5º saque fecha Flex/Pro/Direct na simulação; restante não presume Live |
+| LucidFlex scaling plan | `finalizationRules`, `lucidFlexStageC` | 25K/50K/100K/150K, thresholds e contrato ×10 mini/micro |
+| LucidScale DLL | `finalizationRules`, `lucidProStageC`, `lucidDirectStageC` | somente funded Pro/Direct com DLL e tamanhos 50K+; 60% do maior EOD |
+| Topstep $30 fee | `finalizationRules`, `topstepRules` | payout $500 gross ⇒ $420 net; aplicado no arbitrage e payout engine |
+| Topstep XFA scaling | `finalizationRules`, `topstepPolicies` | tiers 50K 2/3/5; lote comparado em minis e incerteza indicada |
+| Funding Pips cycles/reward | `fundingPipsPayoutCycle`, `fundingPipsContract`, `fundingPipsEconomic` | timers, 60/80/100 split, 35%, 7 dias, minimum, strikes; totais persistem não verificados onde falta teto/preço |
+| Evaluation→funded | `contractualLifecycleEngine`, `unifiedCrossFirm` | conta nova padrão; teste opt-in legado continua |
+| Gross withdrawal debit | `contractualLifecycleEngine`, `pathDependentPortfolioMonteCarloEngine`, `finalizationRules` | debit bruto, split/fee só no cash recebido |
+| Daily loss cap | `finalizationRules`, `dailyLossMaxBalanceEquity`, `topstepRules` | diário/MC/lifecycle param em DLL ou drawdown remanescente |
+| Serialization/restore | `catalogStorage`, `stageF*`, `topstepPolicies` | versão v4 intacta; preset stale avisa; “Restaurar 2026” continua disponível |
+| 60 presets / program leakage | Golden49, `unifiedOfficialValues`, `stageDConsolidated`, `stageEUncertaintyRegister` | nenhum preset acrescentado/removido, rules scoped |
+| Reprodutibilidade | Monte Carlo Golden / `fundingPipsStageHReconciliation` | diferenças das novas regras são esperadas; seeds reproduzem os números documentados |
 
-## Testes existentes alterados
+## Inventário de verificação desta revisão
 
-`topstepHedgeMarkers` e `topstepPolicies` usavam `lucid-50k-flex` como exemplo de firma sem política de hedge. Como a Lucid passou a ter uma, o exemplo virou `tradeify-select-flex-50k`. Nenhuma asserção mudou.
-
-## Teste por mutação
-
-Cada correção foi desfeita de propósito, uma a uma. O teste novo falhou nos casos: ajuste do dia do saque, `max_balance_equity`, janela 0, preset ativo no portfólio, meta do ciclo, meta do 2º ciclo (saque e lifecycle), trava do Flex e bloqueio no resolvedor.
-
-Sem teste: a linha que liga `freshAccountPerPhase` na tela de portfólio. O repasse até o motor é testado; a linha da tela, não.
+- 660 testes / 78 suites passam.
+- `tsc --noEmit`, build e `git diff --check` passam.
+- Test inventory: 60 arquivos cobertos pelo glob de CI.
+- `audit-data`: 60 presets, sem issue.
+- `audit-viability`, `audit-provenance`, `audit-integration-pipeline`: rodados. Pipeline integrated reports 0 issues. Provenance audit continua listando records sem per-field sources; isso é um aviso, não uma promoção.
+- Mutação local: alteração de cap limit, tier boundary, taxa de transferência, ciclo calendar→sessions, escala LucidScale, ledger gross debit, economia sob hedge proibido e preset default causam falha na suíte dedicada.

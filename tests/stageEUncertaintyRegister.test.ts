@@ -80,6 +80,18 @@ const BASE_IDS = new Set(BASE_CATALOG.map((p) => p.id));
 // E3 · registro central
 // ---------------------------------------------------------------------------
 
+const RECHECKED = new Set([
+  'unc-fp-caps-and-minimums',
+  'unc-fp-daily-loss-limits',
+  'unc-fp-evidence-reproducibility',
+  'unc-fp-on-demand-35',
+  'unc-fp-on-demand-striking',
+  'unc-fp-pro-mindays-date',
+  'unc-fp-weekly-60-tier',
+  'unc-luciddaily-eval-consistency',
+  'unc-lucidpro-25k-dll',
+]);
+
 test('E3a · registro: identidade, ≥5 entradas, schema completo, vocabulário, ids únicos', () => {
   assert.equal(register.registerId, 'lucid-contractual-uncertainty-register');
   assert.equal(register.stage, 'E');
@@ -94,7 +106,9 @@ test('E3a · registro: identidade, ≥5 entradas, schema completo, vocabulário,
     seen.add(e.id);
     assert.ok(['lucid-trading', 'funding-pips'].includes(e.firm), `${e.id}: firm desconhecido — ${e.firm}`);
     assert.ok(register.statusVocabulary.includes(e.currentStatus), `${e.id}: status inválido ${e.currentStatus}`);
-    assert.equal(e.lastVerifiedAt, e.firm === 'funding-pips' ? '2026-12-21' : '2026-12-10');
+    // Finalização: só o que foi reconferido nas fontes oficiais mudou de data.
+    const checkedAt = RECHECKED.has(e.id) ? '2026-12-22' : e.firm === 'funding-pips' ? '2026-12-21' : '2026-12-10';
+    assert.equal(e.lastVerifiedAt, checkedAt, e.id);
     assert.ok(e.question.length > 20, `${e.id}: question curta demais`);
     assert.ok(e.decisionRationale.length > 30, `${e.id}: rationale curto demais`);
     assert.ok(e.financialImpact.length > 30, `${e.id}: financialImpact ausente`);
@@ -297,11 +311,11 @@ test('E5a · modelo de status: enum de código intacto (sem extensão silenciosa
   assert.ok(register.rules.some((r) => /ilimitado/.test(r)));
 });
 
-test('E5b · regressão cross-program:6 programas (4 Lucid + 2 FP),57 evidências,60 presets, Daily0, v4 sem release', () => {
+test('E5b · regressão cross-program:6 programas (4 Lucid + 2 FP),61 evidências,60 presets, Daily0, v4 sem release', () => {
   // 11/9/11/12 = Lucid (Stage C+E); 7/7 = Funding Pips (reconciliação 2026-12-21).
-  assert.deepEqual(PROP_FIRM_PROGRAMS.map((p) => p.evidence.length), [11, 9, 11, 12, 7, 7]);
+  assert.deepEqual(PROP_FIRM_PROGRAMS.map((p) => p.evidence.length), [12, 10, 11, 12, 8, 8]);
   const allIds = new Set(PROP_FIRM_PROGRAMS.flatMap((p) => p.evidence.map((e) => e.id)));
-  assert.equal(allIds.size, 57, 'ids globais únicos');
+  assert.equal(allIds.size, 61, 'ids globais únicos');
   assert.equal(BASE_CATALOG.length, 60);
   assert.equal(LUCID_DAILY_PRESETS.length, 0);
   assert.equal(LUCID_PRO_PRESETS.length + LUCID_FLEX_PRESETS.length + LUCID_DIRECT_PRESETS.length, 11);
@@ -322,8 +336,8 @@ test('E5c · entradas needs_user_authorization: Pro/Flex intactos (registro não
   // Registros Pro/Flex inalterados: contagens de evidência e presets.
   const pro = PROP_FIRM_PROGRAMS.find((p) => p.programId === 'lucidpro')!;
   const flex = PROP_FIRM_PROGRAMS.find((p) => p.programId === 'lucidflex')!;
-  assert.equal(pro.evidence.length, 11);
-  assert.equal(flex.evidence.length, 9);
+  assert.equal(pro.evidence.length, 12);
+  assert.equal(flex.evidence.length, 10);
   assert.equal(LUCID_PRO_PRESETS.length, 3);
   assert.equal(LUCID_FLEX_PRESETS.length, 4);
 });

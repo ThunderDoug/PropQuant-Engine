@@ -202,7 +202,7 @@ test('evidências: só domínio oficial, hash, cobertura de tamanhos, sem tercei
     );
     assert.ok(ev.contentHash && ev.contentHash.length === 64, ev.id);
     assert.ok(ev.sourceExcerpt && ev.sourceExcerpt.length > 40, ev.id);
-    assert.equal(ev.collectedAt, '2026-12-10');
+    assert.equal(ev.collectedAt, ev.id === 'ev-lucidflex-scaling-12945808' ? '2026-12-22' : '2026-12-10');
     assert.notEqual(ev.sourceType, 'third_party_lead');
     assert.deepEqual(
       [...(ev.appliesToAccountSizes ?? [])].sort((a, b) => a - b),

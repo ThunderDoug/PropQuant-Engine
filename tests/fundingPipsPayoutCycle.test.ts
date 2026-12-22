@@ -2,7 +2,7 @@
  * Reconciliação FP × Stage H · 3B — testes do modelo explícito de ciclos de
  * payout (fundingPipsPayoutCycles + utils/quant/payoutCycle).
  *
- * Exigências da missão (§8): ciclos independentes; 35% + 0.5% SÓ no escopo On
+ * Exigências da missão (§8): ciclos independentes; consistência de 35% SÓ no On
  * Demand; entradas ausentes bloqueiam; identidade de caixa/fee-once preservada;
  * toda condição divulgada ou modelada ou registrada como não resolvida; nome
  * de ciclo nunca concede elegibilidade; pedido elegível consistente com o motor.
@@ -13,11 +13,11 @@ import {
   FP_ON_DEMAND,
   FP_PRO_WEEKLY,
   FP_STD_BI_WEEKLY,
-  FP_WEEKLY_60_BLOCKED,
+  FP_STD_WEEKLY,
   FUNDING_PIPS_PAYOUT_CYCLES,
 } from '../src/data/fundingPipsPayoutCycles.ts';
 import { evaluatePayoutCycle, type PayoutCycleInput } from '../src/utils/quant/payoutCycle.ts';
-import { evaluatePayoutEligibility } from '../src/utils/quant/eligibility.ts';
+import { evaluatePayoutEligibility, getPayoutCycleTradingDays } from '../src/utils/quant/eligibility.ts';
 import { DEFAULT_PROP_FIRMS_2026 } from '../src/data/propFirms2026.ts';
 import type { PropFirmPreset } from '../src/types/quant.ts';
 
@@ -33,7 +33,6 @@ const INPUT_OK: PayoutCycleInput = {
   balanceUsd: 100000,
   fundedStepsNetUsd: [500, 500, 500, 500, 500, 500, 500],
   payoutsCount: 0,
-  requestIndex: 0,
 };
 
 // ---------------------------------------------------------------------------
@@ -66,10 +65,12 @@ test('nome do ciclo não concede elegibilidade: On Demand com entradas faltantes
   assert.equal(badSteps.status, 'blocked_contractual_input');
 });
 
-test('tier Weekly 60% é BLOQUEADO (sem modelo) — nunca elegível', () => {
-  const r = evaluatePayoutCycle(FP_WEEKLY_60_BLOCKED, INPUT_OK);
-  assert.equal(r.status, 'blocked_contractual_input');
-  assert.match(r.reason, /C-11/);
+test('Weekly 60% do Standard: 7 dias corridos (5 pregões), sem consistência', () => {
+  const r = evaluatePayoutCycle(FP_STD_WEEKLY, INPUT_OK);
+  assert.equal(r.status, 'eligible');
+  assert.equal(r.maxRequestUsd, 2100); // 3.500 × 60%
+  const early = evaluatePayoutCycle(FP_STD_WEEKLY, { ...INPUT_OK, fundedStepsNetUsd: [900, 900, 900, 800] });
+  assert.equal(early.status, 'not_eligible');
 });
 
 // ---------------------------------------------------------------------------
@@ -125,79 +126,77 @@ test('On Demand: consistência 35% (best day / lucro líquido) — excedida bloq
 // Escopo: 35% + 0.5% SÓ dentro do On Demand
 // ---------------------------------------------------------------------------
 
-test('pedido 35% + 0.5%/pedido existe SÓ no perfil On Demand; weekly/bi-weekly pedem o split', () => {
-  const onDemand = evaluatePayoutCycle(FP_ON_DEMAND, { ...INPUT_OK, requestIndex: 0 });
-  assert.equal(onDemand.maxRequestUsd, 3500 * 0.35);
-  const step10 = evaluatePayoutCycle(FP_ON_DEMAND, { ...INPUT_OK, requestIndex: 10 });
-  assert.equal(step10.maxRequestUsd, 3500 * 0.40, '35% + 10×0.5% = 40%');
-  const step200 = evaluatePayoutCycle(FP_ON_DEMAND, { ...INPUT_OK, requestIndex: 200 });
-  assert.equal(step200.maxRequestUsd, 3500 * 1.0, 'teto de 100%');
+test('On Demand pede o lucro todo: 35% é consistência, não teto do pedido', () => {
+  assert.equal(evaluatePayoutCycle(FP_ON_DEMAND, INPUT_OK).maxRequestUsd, 3500);
+  assert.equal(evaluatePayoutCycle(FP_PRO_WEEKLY, INPUT_OK).maxRequestUsd, 2800);
+  const bi = { ...INPUT_OK, fundedStepsNetUsd: Array(10).fill(350) };
+  assert.equal(evaluatePayoutCycle(FP_STD_BI_WEEKLY, bi).maxRequestUsd, 2800);
+});
 
-  const weekly = evaluatePayoutCycle(FP_PRO_WEEKLY, { ...INPUT_OK, payoutsCount: 0 });
-  assert.equal(weekly.maxRequestUsd, 3500 * 0.80, 'weekly pede o split 80%, sem incrementos');
-  const bi = evaluatePayoutCycle(FP_STD_BI_WEEKLY, { ...INPUT_OK, payoutsCount: 1 });
-  assert.equal(bi.maxRequestUsd, 3500 * 0.80);
+test('On Demand: a consistência não reinicia no saque; os 7 dias reiniciam', () => {
+  // Melhor dia de $2.000 num ciclo anterior pesa sobre o lucro total atual.
+  const hot = { ...INPUT_OK, payoutsCount: 1, bestDayBeforeCycleUsd: 2000 };
+  const r = evaluatePayoutCycle(FP_ON_DEMAND, hot);
+  assert.equal(r.status, 'not_eligible');
+  assert.match(r.reason, /consistência excedida/);
+  assert.equal(evaluatePayoutCycle(FP_ON_DEMAND, { ...hot, netProfitUsd: 5715 }).status, 'eligible');
+});
+
+test('Striking System: 50%, 20% e conta encerrada no 3º aviso', () => {
+  const at = (strikeWarnings: number) => evaluatePayoutCycle(FP_ON_DEMAND, { ...INPUT_OK, strikeWarnings });
+  assert.equal(at(1).maxRequestUsd, 1750);
+  assert.equal(at(2).maxRequestUsd, 700);
+  assert.equal(at(3).status, 'not_eligible');
+  assert.match(at(3).reason, /encerrada/);
+  assert.equal(at(1.5).status, 'blocked_contractual_input');
+  // Os ciclos com prazo fixo não têm Striking System.
+  assert.equal(evaluatePayoutCycle(FP_PRO_WEEKLY, { ...INPUT_OK, strikeWarnings: 3 }).status, 'eligible');
+});
+
+test('pedido mínimo de 1% da conta é medido no valor bruto', () => {
+  const steps = Array(10).fill(99.9);
+  assert.equal(evaluatePayoutCycle(FP_PRO_WEEKLY, { ...INPUT_OK, fundedStepsNetUsd: steps, netProfitUsd: 999 }).status, 'not_eligible');
+  const ok = evaluatePayoutCycle(FP_PRO_WEEKLY, { ...INPUT_OK, fundedStepsNetUsd: steps, netProfitUsd: 1000 });
+  assert.equal(ok.status, 'eligible');
+  assert.equal(ok.maxRequestUsd, 800);
 });
 
 // ---------------------------------------------------------------------------
 // Ciclos independentes — sem interferência entre si
 // ---------------------------------------------------------------------------
 
-test('ciclos independentes: bi-weekly só na 2ª/4ª/6ª recompensa; weekly/on-demand em todas', () => {
-  // Bi-Weekly: "request once every 2nd consecutive reward" → elegível quando a
-  // PRÓXIMA recompensa é a 2ª, 4ª, 6ª… (payoutsCount+1 ≡ 0 mod 2).
-  for (const payoutsCount of [1, 3, 5]) {
-    const bi = evaluatePayoutCycle(FP_STD_BI_WEEKLY, { ...INPUT_OK, payoutsCount });
-    assert.equal(bi.status, 'eligible', `bi-weekly elegível na ${payoutsCount + 1}ª recompensa`);
+test('ciclos independentes: nenhum depende do número do saque', () => {
+  const steps = { ...INPUT_OK, fundedStepsNetUsd: Array(10).fill(500), netProfitUsd: 5000 };
+  for (const profile of FUNDING_PIPS_PAYOUT_CYCLES) {
+    for (const payoutsCount of [0, 1, 2, 5]) {
+      assert.equal(evaluatePayoutCycle(profile, { ...steps, payoutsCount }).status, 'eligible', `${profile.id} #${payoutsCount + 1}`);
+    }
   }
-  for (const payoutsCount of [0, 2, 4]) {
-    const bi = evaluatePayoutCycle(FP_STD_BI_WEEKLY, { ...INPUT_OK, payoutsCount });
-    assert.equal(bi.status, 'not_eligible', `bi-weekly BLOQUEADO na ${payoutsCount + 1}ª recompensa`);
-  }
-  const weekly = evaluatePayoutCycle(FP_PRO_WEEKLY, { ...INPUT_OK, payoutsCount: 3 });
-  assert.equal(weekly.status, 'eligible', 'weekly: toda recompensa é pedido');
-  const onDemand = evaluatePayoutCycle(FP_ON_DEMAND, { ...INPUT_OK, payoutsCount: 5 });
-  assert.equal(onDemand.status, 'eligible', 'on-demand: não depende de nº de recompensa');
 });
 
-test('espera/ciclo: dias ativos insuficientes bloqueiam (paridade payoutCycleDays)', () => {
-  const short = evaluatePayoutCycle(FP_PRO_WEEKLY, {
-    ...INPUT_OK,
-    fundedStepsNetUsd: [500, 500, 500], // 3 < 7
-  });
-  assert.equal(short.status, 'not_eligible');
-  assert.match(short.reason, /3\/7/);
-
-  const edge = evaluatePayoutCycle(FP_PRO_WEEKLY, {
-    ...INPUT_OK,
-    fundedStepsNetUsd: new Array(7).fill(500), // 7 = waitingDays → passa
-  });
-  assert.equal(edge.status, 'eligible');
+test('espera: dias corridos viram pregões (7 → 5, 14 → 10), como no preset', () => {
+  const run = (profile: typeof FP_PRO_WEEKLY, days: number) =>
+    evaluatePayoutCycle(profile, { ...INPUT_OK, fundedStepsNetUsd: Array(days).fill(500) }).status;
+  assert.deepEqual([run(FP_PRO_WEEKLY, 4), run(FP_PRO_WEEKLY, 5)], ['not_eligible', 'eligible']);
+  assert.deepEqual([run(FP_STD_BI_WEEKLY, 9), run(FP_STD_BI_WEEKLY, 10)], ['not_eligible', 'eligible']);
+  assert.equal(FP_PRO_WEEKLY.cycle.waitingDays, getPayoutCycleTradingDays(fp('funding-pips-pro-100k')));
+  assert.equal(FP_STD_BI_WEEKLY.cycle.waitingDays, getPayoutCycleTradingDays(fp('funding-pips-std-100k')));
 });
 
 // ---------------------------------------------------------------------------
 // Toda condição divulgada: modelada OU registrada como não resolvida
 // ---------------------------------------------------------------------------
 
-test('condições divulgadas: Striking 1% registrado como NÃO modelado; caps/min rotulados ausentes', () => {
-  const r = evaluatePayoutCycle(FP_ON_DEMAND, INPUT_OK);
-  assert.ok(
-    r.verificationWarnings.some((w) => /Striking 1%/.test(w) && /NÃO modelada/.test(w)),
-    'Striking deve aparecer como condição não modelada'
-  );
-  assert.ok(r.verificationWarnings.some((w) => /teto de saque não verificado/.test(w)));
-  assert.ok(r.verificationWarnings.some((w) => /mínimo de saque não verificado/.test(w)));
-  // rótulos de não-verificação presentes e nunca promovidos
-  assert.ok(r.verificationWarnings.some((w) => /não verificado/.test(w)));
-  assert.equal(FP_ON_DEMAND.verification.eligibility, 'unverified');
-  assert.equal(FP_ON_DEMAND.verification.splitPct, 'unverified');
+test('o que o motor não observa continua avisado: trades do Striking e teto de saque', () => {
+  const { verificationWarnings } = evaluatePayoutCycle(FP_ON_DEMAND, INPUT_OK);
+  assert.ok(verificationWarnings.some((w) => /Striking System/.test(w)));
+  assert.ok(verificationWarnings.some((w) => /teto de saque não verificado/.test(w)));
 });
 
-test('nada é promovido a verificado: todos os componentes seguem unverified', () => {
+test('ciclos conferidos na central de ajuda; o teto em dólar segue sem fonte', () => {
   for (const p of FUNDING_PIPS_PAYOUT_CYCLES) {
-    assert.notEqual(p.verification.splitPct, 'verified', p.id);
-    assert.notEqual(p.verification.waitingDays, 'verified', p.id);
-    assert.notEqual(p.verification.eligibility, 'verified', p.id);
+    assert.deepEqual(Object.values(p.verification), ['verified', 'verified', 'verified'], p.id);
+    assert.equal(p.withdrawal.maxPayoutUsd, null, p.id);
   }
 });
 

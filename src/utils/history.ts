@@ -47,7 +47,8 @@ import type { DailySimulationStep } from '../types/quant';
 import { STORAGE_KEYS } from './catalogStorage';
 import { sha256Hex } from './dataset/sha256';
 import { sanitizeCsvCell } from './security';
-import { isHedgeUnauthorized } from '../data/firmPolicies';
+import { firmIdFromName, hedgingStatusByFirmName } from '../data/firmPolicies';
+import { rateEconomicViability, rateHedging } from '../data/firmRatings';
 
 /** Versão da aplicação — testada contra package.json (tests/history.test.ts). */
 export const APP_VERSION = '1.0.0';
@@ -758,7 +759,7 @@ export function buildHistoryCsv(records: HistoryRecord[]): string {
   const header = [
     'id', 'type', 'categories', 'timestampUtc', 'status', 'metadataQuality',
     'firm', 'plan', 'sessionId', 'dataset', 'fingerprint', 'resultUsd', 'rerunOf', 'appVersion',
-    'hedgeSemAutorizacao',
+    'hedgeStatus', 'economicViability', 'contractualCompatibility', 'executionEligibility',
   ];
   const lines = [csvRow(header)];
   for (const record of records) {
@@ -767,6 +768,7 @@ export function buildHistoryCsv(records: HistoryRecord[]): string {
       const v = snapshotField(s, path);
       return typeof v === 'string' ? v : typeof v === 'number' ? v : null;
     };
+    const firm = str(['firmName']) ?? str(['firm']);
     lines.push(
       csvRow([
         record.id,
@@ -775,7 +777,7 @@ export function buildHistoryCsv(records: HistoryRecord[]): string {
         record.timestamp ?? '',
         record.status,
         record.metadataQuality ?? '',
-        str(['firmName']) ?? str(['firm']) ?? '',
+        firm ?? '',
         str(['plan']) ?? str(['planName']) ?? '',
         str(['sessionId']) ?? record.id,
         str(['datasetName']) ?? str(['fileName']) ?? '',
@@ -783,7 +785,20 @@ export function buildHistoryCsv(records: HistoryRecord[]): string {
         recordResultUsd(record),
         record.rerunOf ?? '',
         record.version.app,
-        isHedgeUnauthorized(str(['firmName']) ?? str(['firm'])) ? 'sim' : '',
+        ...(firm
+          ? [
+              hedgingStatusByFirmName(firm),
+              typeof snapshotField(s, ['ratings', 'economic']) === 'string'
+                ? snapshotField(s, ['ratings', 'economic']) as string
+                : rateEconomicViability(
+                    Number(snapshotField(s, ['evaluationFeeUsd']) ?? 0) +
+                      Number(snapshotField(s, ['activationFeeUsd']) ?? 0),
+                    Number(snapshotField(s, ['drawdownUsd']) ?? 0),
+                  ).economic,
+              rateHedging(firmIdFromName(String(firm))).contractual,
+              rateHedging(firmIdFromName(String(firm))).execution,
+            ]
+          : ['', '', '', '']),
       ]),
     );
   }
@@ -798,8 +813,15 @@ export function buildHistoryJson(records: HistoryRecord[], exportedAt = new Date
     exportedAt,
     appVersion: APP_VERSION,
     records: records.map((record) =>
-      isHedgeUnauthorized(record.snapshot.firmName)
-        ? { ...record, hedgeSemAutorizacao: true }
+      typeof record.snapshot.firmName === 'string'
+        ? {
+            ...record,
+            ...rateEconomicViability(
+              Number(record.snapshot.evaluationFeeUsd ?? 0) + Number(record.snapshot.activationFeeUsd ?? 0),
+              Number(record.snapshot.drawdownUsd ?? 0),
+            ),
+            ...rateHedging(firmIdFromName(record.snapshot.firmName)),
+          }
         : record,
     ),
   });

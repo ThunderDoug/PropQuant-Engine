@@ -32,7 +32,7 @@ import {
   RandomSimulationOptions,
 } from '../utils/quantEngine';
 import { validateFirmContract } from '../utils/contractual';
-import { HedgeUnauthorizedTag } from './HedgeUnauthorizedTag';
+import { HedgeStatusTag } from './HedgeStatusTag';
 
 interface DailySimulationModuleProps {
   firm: PropFirmPreset;
@@ -363,7 +363,7 @@ export function DailySimulationModule({
         </div>
       )}
 
-      {summary.status === 'Aprovado para Saque' && summary.payoutEligibility && (
+      {(summary.status === 'Aprovado para Saque' || summary.status === 'Limite de Saques Atingido') && summary.payoutEligibility && (
         <div
           className={`rounded-xl border px-5 py-3.5 text-sm flex items-start gap-3 ${
             summary.payoutEligibility.coversHedgeAndFees
@@ -378,9 +378,11 @@ export function DailySimulationModule({
           )}
           <div className="space-y-1">
             <div className="font-semibold">
-              {summary.payoutEligibility.coversHedgeAndFees
-                ? `Jornada Concluída — Saque Lucrativo no Dia ${summary.totalDays} (${summary.payoutsCount} ${summary.payoutsCount === 1 ? 'saque' : 'saques'} · Consolidado Positivo)`
-                : `Elegível ao 1º Saque na Mesa (Dia ${summary.totalDays}) — Consolidado Negativo após Hedge`}
+              {summary.status === 'Limite de Saques Atingido'
+                ? `Limite de ${summary.payoutsCount} saques atingido — revisão para conta Live`
+                : summary.payoutEligibility.coversHedgeAndFees
+                  ? `Jornada Concluída — Saque Lucrativo no Dia ${summary.totalDays} (${summary.payoutsCount} ${summary.payoutsCount === 1 ? 'saque' : 'saques'} · Consolidado Positivo)`
+                  : `Elegível ao 1º Saque na Mesa (Dia ${summary.totalDays}) — Consolidado Negativo após Hedge`}
             </div>
             <p className="text-xs">
               Total sacado líquido ({summary.payoutsCount}x · {summary.payoutEligibility.profitSplitPct}% split):{' '}
@@ -509,7 +511,7 @@ export function DailySimulationModule({
           <div className="text-xs text-slate-500 dark:text-slate-400">
             Hedge Acumulado na Corretora
           </div>
-          <HedgeUnauthorizedTag firmId={firm.firmId} className="mt-1" />
+          <HedgeStatusTag firmId={firm.firmId} className="mt-1" />
           <div
             className={`mt-1.5 font-mono text-xl font-bold tabular-nums ${
               summary.brokerCumulativePnlUsd >= 0
@@ -1004,7 +1006,7 @@ export function DailySimulationModule({
                           : 'Desligado'}
                       </span>
                     </div>
-                    <HedgeUnauthorizedTag firmId={firm.firmId} />
+                    <HedgeStatusTag firmId={firm.firmId} />
                   </div>
                 )}
                 <div className="flex items-center justify-between text-slate-500 dark:text-slate-400">
@@ -1063,7 +1065,7 @@ export function DailySimulationModule({
                 <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
                   Curva de P&L na fase atual da mesa comparada ao hedge acumulado e transição automática para Funded
                 </p>
-                <HedgeUnauthorizedTag firmId={firm.firmId} className="mt-2" />
+                <HedgeStatusTag firmId={firm.firmId} className="mt-2" />
               </div>
               <div className="flex flex-wrap items-center gap-4 text-xs text-slate-500 dark:text-slate-400">
                 <span className="inline-flex items-center gap-1.5">
@@ -1691,7 +1693,7 @@ export function DailySimulationModule({
                     )}
                   </button>
                 </div>
-                <HedgeUnauthorizedTag firmId={firm.firmId} className="mt-1" />
+                <HedgeStatusTag firmId={firm.firmId} className="mt-1" />
                 <div className="mt-2 font-mono text-2xl font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
                   {hedgeDuringFunded ? formatLot(funded101Outputs.brokerHedgeLot) : '0.00'}
                 </div>
@@ -1716,7 +1718,7 @@ export function DailySimulationModule({
             </div>
 
             <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
-              <HedgeUnauthorizedTag firmId={firm.firmId} className="justify-self-start md:col-span-2" />
+              <HedgeStatusTag firmId={firm.firmId} className="justify-self-start md:col-span-2" />
               {/* Dia Normal */}
               <div className="rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-[#111827]">
                 <div className="flex items-baseline justify-between">

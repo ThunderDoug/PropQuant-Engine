@@ -217,7 +217,7 @@ test('contractual payout opportunity is not cash; only a validated withdrawal in
   }));
   assert.equal(withWithdrawal.expectedRealizedPayoutUsd, 50);
   assert.equal(withWithdrawal.endingCashBalanceMeanUsd, 60);
-  assert.equal(withWithdrawal.samplePaths[0].terminalAccountBalanceUsd['A-1'], 50150);
+  assert.ok(Math.abs(withWithdrawal.samplePaths[0].terminalAccountBalanceUsd['A-1'] - (50200 - 50 / 0.9)) < 1e-6); // débito bruto, antes do split
 });
 
 test('period-specific session IDs reset the contractual daily-loss clock', () => {

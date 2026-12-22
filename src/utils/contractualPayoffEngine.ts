@@ -28,6 +28,8 @@ export interface ContractualAccountState {
   priorDailyPnlUsd?: number[];
   /** Saques já recebidos na conta: decide a meta do 1º ciclo ou dos seguintes. */
   payoutsReceivedUsd?: number;
+  /** Saques já concluídos (teto por número e limite de saques). */
+  payoutsCompletedCount?: number;
   /** Number of elapsed trading days in the current evaluation phase. */
   priorTradingDays?: number;
   /** Optional override for the phase target when modeling a custom plan. */
@@ -260,6 +262,7 @@ export function calculateContractualPayoff(
           feesPaidCumulativeUsd: 0,
           feeRefundUsd: 0,
           payoutsReceivedCumulativeUsd: accountState.payoutsReceivedUsd,
+          payoutsCompletedCount: accountState.payoutsCompletedCount,
         }
       : undefined
   );

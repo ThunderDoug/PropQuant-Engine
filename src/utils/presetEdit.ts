@@ -46,6 +46,10 @@ export function mergeFormEdit(
 ): PropFirmPreset {
   if (isSame(baseline, edited)) return previous;
   const merged = merge(previous, baseline, edited) as PropFirmPreset;
+  // Teto digitado vale para todos os saques: a tabela por número do saque sai.
+  if (!isSame(baseline.fundedRules.maxPayoutUsd, edited.fundedRules.maxPayoutUsd)) {
+    merged.fundedRules = { ...merged.fundedRules, payoutCapSchedule: undefined };
+  }
   return {
     ...merged,
     // Qualquer alteração vira premissa do usuário, que a migração do catálogo preserva.

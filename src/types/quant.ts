@@ -147,6 +147,12 @@ export interface DailyLossRule {
     maxOccurrences?: number | null;
     windowDays?: number | null;
   };
+  /** Limite que cresce com o maior lucro de fechamento (LucidScale): só vale
+   *  depois que o fechamento passa de `activationProfitUsd`, e nunca diminui. */
+  scaling?: {
+    pctOfPeakProfit: number;
+    activationProfitUsd: number;
+  };
 }
 
 export interface DrawdownRule {
@@ -216,6 +222,32 @@ export interface FundedAccountRules {
   /** Lucro líquido mínimo do CICLO de saque (reinicia a cada saque) — ex.:
    *  LucidPro $500; LucidDirect 50K $3.000 no 1º ciclo e $2.500 nos seguintes. */
   cycleProfitGoalUsd?: CycleProfitGoal;
+  /** Tetos por número do saque; sem faixa aplicável vale `maxPayoutUsd`. */
+  payoutCapSchedule?: PayoutCapTier[];
+  /** Último saque da conta simulada (depois dele, revisão para conta Live).
+   *  Ausente = nenhum limite publicado, o que NÃO garante saques ilimitados. */
+  maxPayoutCount?: ContractualValue<number>;
+  /** Taxa fixa descontada de cada saque depois do split (ex.: wire Topstep). */
+  payoutTransferFeeUsd?: ContractualValue<number>;
+  /** Unidade de `payoutCycleDays`. Ausente = dias operados. Em dias corridos o
+   *  motor converte para pregões (5 por semana). */
+  payoutCycleUnit?: 'calendar_days';
+  /** Contratos permitidos conforme o lucro da conta funded. O motor simula em
+   *  USD: a tabela é exibida e comparada ao lote, não corta as simulações. */
+  scalingPlan?: ScalingPlan;
+}
+
+export interface PayoutCapTier {
+  /** Primeiro saque (1 = o primeiro) a que o teto se aplica. */
+  fromPayout: number;
+  capUsd: ContractualValue<number>;
+}
+
+export interface ScalingPlan {
+  tiers: { fromProfitUsd: number; maxMiniLots: number; maxMicroLots: number }[];
+  status: VerificationStatus;
+  sourceUrl: string;
+  notes?: string;
 }
 
 export interface CycleProfitGoal {
@@ -312,6 +344,8 @@ export interface ArbitrageInputs {
   evaluationCycles?: number;
   /** Reembolso na N-esima retirada; sobrescreve o refundOnFirstPayout quando presente. */
   refundOnPayoutNumber?: number | null;
+  /** Taxa fixa por saque, depois do split (ex.: $30 por wire na Topstep). */
+  payoutTransferFeeUsd?: number;
 }
 
 export interface ArbitrageOutputs {
@@ -475,6 +509,8 @@ export type JourneyStatus =
   | 'Em Andamento'
   | 'Aprovado para Saque'
   | 'Reprovado (Stop)'
+  /** A conta recebeu o último payout publicado e a mesa passa a avaliar o move-to-live. */
+  | 'Limite de Saques Atingido'
   /** R1 · modo lifecycle: jornada termina no horizonte fixo sem breach. */
   | 'Jornada Concluída';
 
@@ -501,6 +537,8 @@ export interface PayoutHedgeContext {
   feesPaidCumulativeUsd: number;
   feeRefundUsd: number;
   payoutsReceivedCumulativeUsd?: number;
+  /** Saques já concluídos: define teto por número e limite de saques. */
+  payoutsCompletedCount?: number;
   requireHedgeCoverage?: boolean;
   hedgeDuringFunded?: boolean;
   effectiveFundedHedgeFactor?: number;

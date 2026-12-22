@@ -1,5 +1,4 @@
 import {
-  AlertTriangle,
   Download,
   Edit3,
   MessageSquare,
@@ -47,7 +46,8 @@ import {
   ScenarioClassificationPanel,
   UncertaintyRegisterPanel,
 } from './contractual';
-import { HedgeUnauthorizedTag } from './HedgeUnauthorizedTag';
+import { FirmRatingsList } from './FirmRatingsList';
+import { HedgeStatusTag } from './HedgeStatusTag';
 
 interface PropFirmsModuleProps {
   firms: PropFirmPreset[];
@@ -121,7 +121,7 @@ function createEmptyForm(): FirmFormState {
     minDailyProfitUsd: 0,
     minWithdrawalUsd: 100,
     maxPayoutUsd: '',
-    viability: 'Ideal',
+    viability: 'Não avaliada',
     rulesSummary: '',
     operationalAlert: '',
   };
@@ -566,7 +566,7 @@ export function PropFirmsModule({
                   <th className="px-4 py-3">Tipo de Drawdown</th>
                   <th className="px-4 py-3 text-right">Taxa (T)</th>
                   <th className="px-4 py-3 text-right">Split</th>
-                  <th className="px-4 py-3">Viabilidade</th>
+                  <th className="px-4 py-3">Avaliações</th>
                   <th className="px-5 py-3 text-right">Ações</th>
                 </tr>
               </thead>
@@ -625,17 +625,10 @@ export function PropFirmsModule({
                             ? ` · Buffer ${formatUsd(firm.fundedRules.profitBufferUsd.value)}`
                             : ''}
                         </div>
-                        {firm.viability === 'Incompatível' ? (
-                          <div className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-red-600 dark:text-red-400">
-                            <AlertTriangle className="h-3 w-3 shrink-0" />
-                            {firm.operationalAlert || 'Distorção de pico intradiário'}
+                        {firm.operationalAlert && (
+                          <div className="mt-1 text-[11px] text-amber-700 dark:text-amber-300/90 max-w-md">
+                            {firm.operationalAlert}
                           </div>
-                        ) : (
-                          firm.operationalAlert && (
-                            <div className="mt-1 text-[11px] text-amber-700 dark:text-amber-300/90 max-w-md">
-                              {firm.operationalAlert}
-                            </div>
-                          )
                         )}
                       </td>
                       <td className="px-4 py-3.5 text-right font-mono text-slate-800 dark:text-slate-200">
@@ -667,19 +660,7 @@ export function PropFirmsModule({
                         {firm.profitSplitPct}%
                       </td>
                       <td className="px-4 py-3.5 text-xs font-semibold whitespace-nowrap">
-                        <span
-                          className={
-                            firm.viability === 'Ideal'
-                              ? 'text-emerald-600 dark:text-emerald-400'
-                              : firm.viability === 'Moderada'
-                              ? 'text-amber-600 dark:text-amber-400'
-                              : firm.viability === 'Não avaliada'
-                              ? 'text-slate-500 dark:text-slate-400'
-                              : 'text-red-600 dark:text-red-400'
-                          }
-                        >
-                          {firm.viability}
-                        </span>
+                        <FirmRatingsList firm={firm} />
                       </td>
                       <td className="px-5 py-3.5 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-2">
@@ -856,7 +837,7 @@ export function PropFirmsModule({
                     <td className="px-6 py-3">
                       <div className="font-medium text-slate-900 dark:text-slate-100">
                         {sim.firmName} — {sim.firmModel}
-                        <HedgeUnauthorizedTag firmId={firmIdFromName(sim.firmName)} className="ml-1.5" />
+                        <HedgeStatusTag firmId={firmIdFromName(sim.firmName)} className="ml-1.5" />
                       </div>
                       <div className="text-xs text-slate-500 dark:text-slate-400">
                         {new Date(sim.createdAt).toLocaleString('pt-BR')} · Bônus {sim.bonusPct}%
@@ -1303,7 +1284,7 @@ export function PropFirmsModule({
 
               <div>
                 <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-                  Viabilidade para Arbitragem
+                  Rótulo próprio (não altera as avaliações)
                 </label>
                 <select
                   value={editingFirm.viability}

@@ -5,16 +5,19 @@ import { quantile as getQuantile, studentTCi95 } from './statistics';
 import { formatUsd, isFiniteNonNegative, roundCurrency, roundTo } from './format';
 import { computePhaseDrawdownFloor } from './drawdown';
 import {
+  capDailyLossAtLimit,
   computeIntradayWorstEquity,
   computeWorstDailyLossUsd,
   evaluateDailyBreach,
   evaluateFloorBreach,
+  resolveDailyLossLimitUsd,
 } from './daily';
 import { ContractIncompleteError } from './errors';
 import {
   evaluateConsistency,
   evaluatePayoutEligibility,
   getFundedContractMinDays,
+  hasReachedPayoutLimit,
 } from './eligibility';
 import type {
   ArbitrageInputs,
@@ -470,9 +473,14 @@ export function runMonteCarloSimulation(
       const activeDdRule = isFunded
         ? firm.fundedRules.maxDrawdown
         : firm.evaluationRules.maxDrawdown;
-      const activeDailyLoss = isFunded
-        ? (firm.fundedRules.dailyLossLimit.amountUsd.value ?? 0)
-        : (firm.evaluationRules.dailyLossLimit.amountUsd.value ?? 0);
+      const activeDailyLossRule = isFunded
+        ? firm.fundedRules.dailyLossLimit
+        : firm.evaluationRules.dailyLossLimit;
+      const activeDailyLoss = resolveDailyLossLimitUsd(
+        activeDailyLossRule,
+        activeDailyLossRule.amountUsd.value ?? 0,
+        phaseHighWaterMark - firm.accountSize
+      );
       const isHedgeActiveToday = !isFunded || hedgeDuringFunded;
 
       const hasPaidOut = isFunded && payoutsCount > 0;
@@ -551,7 +559,7 @@ export function runMonteCarloSimulation(
       }
 
       const isWin = rand() < (isFunded101Day ? fundedWinRate : evalWinRate);
-      const mesaPnlUsd = isWin ? tpUsd : -Math.min(slUsd, remainingToFloorBefore);
+      let mesaPnlUsd = isWin ? tpUsd : -Math.min(slUsd, remainingToFloorBefore);
       const isIntraday =
         activeDdRule.methodology === 'trailing_intraday' ||
         activeDdRule.methodology === 'trailing_intraday_locked';
@@ -565,6 +573,18 @@ export function runMonteCarloSimulation(
         : isWin
         ? Math.round(tpUsd * (0.05 + rand() * 0.15))
         : 0;
+      const generatedWorstDailyLoss = computeWorstDailyLossUsd({
+        methodology: activeDailyLossRule.methodology,
+        netMesaPnlUsd: mesaPnlUsd,
+        intradayAdverseOffsetUsd,
+        openingFloatingPnlUsd: 0,
+      });
+      mesaPnlUsd = capDailyLossAtLimit({
+        netPnlUsd: mesaPnlUsd,
+        dailyLossLimitUsd: activeDailyLoss,
+        remainingDrawdownUsd: remainingToFloorBefore,
+        worstDailyLossUsd: generatedWorstDailyLoss,
+      });
 
       // Same hedge mirror as runDailySimulation: on losing days the broker TP
       // executes at most at the day's stop/liquidation limit (slRiskDenominator),
@@ -705,6 +725,7 @@ export function runMonteCarloSimulation(
               feesPaidCumulativeUsd,
               feeRefundUsd: totalFeeRefundIfPayoutToday,
               payoutsReceivedCumulativeUsd: payoutsReceivedTotalUsd,
+              payoutsCompletedCount: payoutsCount,
               requireHedgeCoverage: requireHedgeCoverageForPayout,
               hedgeDuringFunded,
               effectiveFundedHedgeFactor: appliedHedgeFactor,
@@ -743,6 +764,11 @@ export function runMonteCarloSimulation(
             daysInPhase = 0;
             phasePositiveDays = [];
             fundedSteps = [];
+          }
+          // Último saque publicado: a conta simulada acaba aqui. A conta Live não
+          // é modelada, então nada é ganho nem perdido depois disso.
+          if (payoutOccurredToday && journeyMode === 'lifecycle' && hasReachedPayoutLimit(firm, payoutsCount)) {
+            status = 'Jornada Concluída';
           }
         }
       }

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { HedgeUnauthorizedTag } from '../src/components/HedgeUnauthorizedTag.tsx';
+import { HedgeStatusTag } from '../src/components/HedgeStatusTag.tsx';
 import { PortfolioQuantModule } from '../src/components/PortfolioQuantModule.tsx';
 import { BASE_CATALOG } from '../src/data/catalogBase.ts';
 import {
@@ -12,7 +12,7 @@ import {
   getModelCoverage,
   getModelGapsNotice,
   getPolicyBadges,
-  isHedgeUnauthorized,
+  hedgingStatusByFirmName,
 } from '../src/data/firmPolicies.ts';
 import { FUNDING_PIPS_PROGRAMS } from '../src/data/fundingPipsContract.ts';
 import { LUCID_DAILY_PRESETS } from '../src/data/stageC/luciddaily.ts';
@@ -344,7 +344,7 @@ test('lifecycle troca para a meta do 2º ciclo depois do saque', () => {
   assert.equal(run(499).steps.at(-1)!.contractualPayoutOpportunityUsd, 0);
 });
 
-test('CSV e JSON marcam o hedge das três firmas e só delas', () => {
+test('CSV e JSON levam a situação do hedge de cada firma', () => {
   const sims = ['Lucid Trading', 'Funding Pips', 'Topstep', 'FTMO'].map(
     (firmName): SavedSimulation => ({
       id: firmName,
@@ -373,10 +373,10 @@ test('CSV e JSON marcam o hedge das três firmas e só delas', () => {
       bonusPct: 100,
     }),
   );
-  const marks = ['sim', 'sim', 'sim', ''];
+  const statuses = ['PROHIBITED', 'PROHIBITED', 'NOT_AUTHORIZED', 'UNVERIFIED'];
   const csv = exportSimulationsToCsv(sims).trim().split('\n').slice(1);
-  assert.deepEqual(csv.map((line) => line.endsWith('sim"')), marks.map(Boolean));
-  assert.deepEqual(classifySimulations(sims).map((r) => Boolean(r.hedgeSemAutorizacao)), marks.map(Boolean));
+  statuses.forEach((status, i) => assert.match(csv[i]!, new RegExp(`"?${status}"?,`)));
+  assert.deepEqual(classifySimulations(sims).map((r) => r.ratings.hedgingStatus), statuses);
 });
 
 test('lifecycle roda a fase funded de todos os presets das três firmas', () => {
@@ -418,8 +418,8 @@ test('portfólio abre com o preset ativo, inclusive os sem janela fixa de saque'
     assert.match(markup, new RegExp(`<option value="${active.id}" selected`), active.id);
   }
   // Tela com contas de várias firmas: a marca diz de qual delas é.
-  const tag = renderToStaticMarkup(createElement(HedgeUnauthorizedTag, { firmId: fp.firmId, firmName: fp.name }));
-  assert.match(tag, /Funding Pips: Hedge sem autorização/);
+  const tag = renderToStaticMarkup(createElement(HedgeStatusTag, { firmId: fp.firmId, firmName: fp.name }));
+  assert.match(tag, /Funding Pips: Hedge proibido/);
 });
 
 test('choque comum em três contas: cada uma quebra pela própria regra', () => {
@@ -440,27 +440,33 @@ test('choque comum em três contas: cada uma quebra pela própria regra', () => 
   // −1.200: DLL da Lucid é suave (pausa o dia); ninguém encerra.
   assert.deepEqual(statuses(-1200), ['active', 'active', 'active']);
   // −2.000 (100% de correlação): Lucid e Topstep caem pelo MLL; a de 100K segue.
-  assert.deepEqual(statuses(-2000), ['breached', 'active', 'breached']);
+  // DLL suave da Lucid corta em $1.200 e preserva o saldo; Topstep quebra no MLL.
+  assert.deepEqual(statuses(-2000), ['active', 'active', 'breached']);
   // −5.000: a Funding Pips cai pelo daily loss, antes dos 10%.
-  assert.deepEqual(statuses(-5000), ['breached', 'breached', 'breached']);
+  assert.deepEqual(statuses(-5000), ['active', 'breached', 'breached']); // Lucid: DLL soft; FP/Topstep: hard breach
 });
 
-test('hedge aparece como não autorizado nas três firmas e em nenhuma outra', () => {
+test('situação do hedge: proibido na Lucid e na FP, não autorizado na Topstep, não verificado nas demais', () => {
   for (const firmId of FIRMS) {
     const policy = findHedgingPolicy(firmId)!;
-    assert.equal(policy.status, 'blocked_contractual_input');
+    const [status, badge] =
+      firmId === 'topstep' ? ['NOT_AUTHORIZED', 'Hedge não autorizado'] : ['PROHIBITED', 'Hedge proibido'];
+    assert.equal(policy.status, status);
     assert.ok(policy.sourceUrls.length > 0 && policy.openQuestion.length > 0);
-    assert.ok(getPolicyBadges(firmId).includes('Hedge sem autorização'));
+    assert.ok(getPolicyBadges(firmId).includes(badge!));
     assert.ok(getFirmPolicyAlert(firmId));
     for (const p of ofFirm(firmId)) {
       const permits = p.evaluationRules.permittedStrategies.filter((s) => /hedg|arbitrag/i.test(s) && !/proib/i.test(s));
       assert.deepEqual(permits, [], p.id);
-      assert.ok(isHedgeUnauthorized(p.name), p.name);
+      assert.equal(hedgingStatusByFirmName(p.name), status, p.name);
       assert.ok(assessEconomicCompatibility(p).materialGaps.includes('lifecycle.hedge_authorization'), p.id);
     }
   }
   const others = BASE_CATALOG.filter((p) => !(FIRMS as readonly string[]).includes(p.firmId));
-  for (const p of others) assert.equal(findHedgingPolicy(p.firmId), undefined, p.firmId);
+  for (const p of others) {
+    assert.equal(findHedgingPolicy(p.firmId), undefined, p.firmId);
+    assert.equal(hedgingStatusByFirmName(p.name), 'UNVERIFIED', p.name);
+  }
   // Nome personalizado mantém o aviso; semelhança de texto não.
   assert.ok(findHedgingPolicy('minha-lucid-pro') && findHedgingPolicy('fundingpips-10k'));
   assert.equal(findHedgingPolicy('lucidity-capital'), undefined);
@@ -468,20 +474,20 @@ test('hedge aparece como não autorizado nas três firmas e em nenhuma outra', (
 
 test('a restrição do Brasil continua só na Topstep', () => {
   assert.equal(getPolicyBadges('topstep').length, 2);
-  assert.deepEqual(getPolicyBadges('lucid-trading'), ['Hedge sem autorização']);
-  assert.deepEqual(getPolicyBadges('funding-pips'), ['Hedge sem autorização']);
+  assert.deepEqual(getPolicyBadges('lucid-trading'), ['Hedge proibido']);
+  assert.deepEqual(getPolicyBadges('funding-pips'), ['Hedge proibido']);
 });
 
 test('as lacunas do modelo são por programa, nunca emprestadas', () => {
   const ids = (p: PropFirmPreset | string) => getModelCoverage(p).flatMap((c) => c.materialId ?? []);
-  assert.ok(ids(flex).includes('flex_scaling') && !ids(flex).includes('lucidscale_dll'));
-  assert.ok(ids(pro).includes('lucidscale_dll') && !ids(pro).includes('flex_scaling'));
-  assert.ok(ids(direct).includes('lucidscale_dll'));
-  assert.ok(!ids(preset('lucid-trading-luciddirect-25k')).includes('lucidscale_dll')); // 25K: None
+  assert.ok(ids(flex).includes('flex_scaling') && !ids(flex).includes('soft_dll_flatten'));
+  assert.ok(ids(pro).includes('soft_dll_flatten') && !ids(pro).includes('flex_scaling'));
+  assert.ok(ids(direct).includes('soft_dll_flatten'));
+  assert.ok(!ids(preset('lucid-trading-luciddirect-25k')).includes('soft_dll_flatten')); // 25K: None
   // Sem programa identificado, só o que é comum à firma.
   assert.deepEqual(ids('lucid-trading'), ['hedge_authorization', 'contract_limits']);
   assert.ok(ids(fp).includes('alternative_payout_cycles') && !ids(fp).includes('realtime_mll'));
-  assert.doesNotMatch(getModelGapsNotice(flex)!, /Só em parte/);
+  assert.match(getModelGapsNotice(flex)!, /Só em parte: Scaling Plan do LucidFlex/);
   for (const firm of [flex, pro, direct, fp, topstep]) {
     assert.equal(assessEconomicCompatibility(firm).overall, 'compatible_with_limitations', firm.id);
   }

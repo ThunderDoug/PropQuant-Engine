@@ -26,3 +26,35 @@ export const BASE_CATALOG: readonly PropFirmPreset[] = [
   // estrito de completude decide a materialização.
   ...LUCID_DIRECT_PRESETS,
 ];
+
+/**
+ * Preset com que o app abre. É o registro oficial atual do LucidFlex 50K: o
+ * primeiro do catálogo (`lucid-50k-flex`) é um registro legado, mais permissivo
+ * que as regras publicadas, mantido só para reproduzir resultados antigos.
+ */
+export const DEFAULT_PRESET_ID = 'lucid-trading-lucidflex-50k';
+
+export function getDefaultPreset(firms: readonly PropFirmPreset[] = BASE_CATALOG): PropFirmPreset {
+  const preset = firms.find((f) => f.id === DEFAULT_PRESET_ID);
+  const fallback = firms.find((f) => f.id !== 'lucid-50k-flex') ?? firms[0];
+  return (preset ?? fallback)!;
+}
+
+/**
+ * O catálogo fica salvo no navegador e, na mesma versão, não recebe correções de
+ * regra. Compara o preset oficial salvo com o atual e avisa quando diferem.
+ */
+export function getStalePresetNotice(firm: PropFirmPreset): string | undefined {
+  const current = BASE_CATALOG.find((f) => f.id === firm.id);
+  if (!current || firm.isCustom || firm.verificationStatus === 'user_assumed') return undefined;
+  if (canonicalJson(firm) === canonicalJson(current)) return undefined;
+  return 'Preset salvo com regras antigas. Em Mesas & Histórico, "Restaurar 2026" traz as regras atuais; isso apaga presets criados ou editados por você.';
+}
+
+/** JSON sem depender da ordem das chaves. */
+const canonicalJson = (value: unknown): string =>
+  JSON.stringify(value, (_key, v: unknown) =>
+    v && typeof v === 'object' && !Array.isArray(v)
+      ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1)))
+      : v
+  );

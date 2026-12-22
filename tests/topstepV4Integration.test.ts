@@ -21,7 +21,6 @@ test('compatibilidade não declara a Topstep como totalmente simulável', () => 
       'drawdown.realtime_mll',
       'lifecycle.xfa_scaling',
       'lifecycle.contract_limits',
-      'payout.payout_processing_fee',
       'lifecycle.hedge_authorization',
     ]);
     assert.match(

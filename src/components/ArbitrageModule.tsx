@@ -12,7 +12,7 @@ import {
   formatUsd,
 } from '../utils/quantEngine';
 import { buildArbitrageContractNotices, buildArbitrageScenarioDisplay } from './arbitrage/displayModel';
-import { HedgeUnauthorizedTag } from './HedgeUnauthorizedTag';
+import { HedgeStatusTag } from './HedgeStatusTag';
 
 interface ArbitrageModuleProps {
   inputs: ArbitrageInputs;
@@ -464,7 +464,7 @@ export function ArbitrageModule({
                   Stop atingido
                 </span>
               </div>
-              <HedgeUnauthorizedTag firmId={firmId} className="mt-2" />
+              <HedgeStatusTag firmId={firmId} className="mt-2" />
               <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
                 A conta da mesa é reprovada no limite de drawdown; o ganho oposto na corretora cobre o prejuízo e a taxa.
               </p>
@@ -517,7 +517,7 @@ export function ArbitrageModule({
                   Split {inputs.profitSplitPct}%
                 </span>
               </div>
-              <HedgeUnauthorizedTag firmId={firmId} className="mt-2" />
+              <HedgeStatusTag firmId={firmId} className="mt-2" />
               <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
                 Meta batida na mesa gera perda proporcional no hedge da corretora durante as fases de avaliação.
               </p>
