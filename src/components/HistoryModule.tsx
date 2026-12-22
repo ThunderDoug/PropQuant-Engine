@@ -29,6 +29,8 @@ import {
   summarizeHistory,
 } from '../utils/history';
 import { formatUsd } from '../utils/quantEngine';
+import { HedgeUnauthorizedTag } from './HedgeUnauthorizedTag';
+import { firmIdFromName } from '../data/firmPolicies';
 
 interface HistoryModuleProps {
   simulations: SavedSimulation[];
@@ -666,6 +668,9 @@ function FragmentRow({
         </td>
         <td className="px-3 py-2.5 text-xs text-slate-600 dark:text-slate-300">
           {firmName}
+          {typeof record.snapshot.firmName === 'string' && (
+            <HedgeUnauthorizedTag firmId={firmIdFromName(firmName)} className="ml-1.5" />
+          )}
           <span className="block text-[10px] text-slate-400">{plan}</span>
         </td>
         <td className="px-3 py-2.5">
@@ -799,6 +804,9 @@ function RecordDetail({
         <details className="rounded-lg border border-slate-200 bg-white p-2 dark:border-slate-700 dark:bg-[#0B0F17]">
           <summary className="cursor-pointer text-xs font-semibold text-slate-600 dark:text-slate-300">
             Série de P&amp;L ({steps.length} dias)
+            {typeof record.snapshot.firmName === 'string' && (
+              <HedgeUnauthorizedTag firmId={firmIdFromName(record.snapshot.firmName)} className="ml-1.5" />
+            )}
           </summary>
           <div className="mt-2 max-h-56 overflow-auto">
             <table className="w-full text-[11px] font-mono">

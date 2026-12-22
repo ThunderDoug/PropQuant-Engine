@@ -7,6 +7,7 @@ import {
 } from '../data/firmPolicies';
 import { FacetEvidenceStatus, PropFirmPreset, ThemeMode } from '../types/quant';
 import { formatFactor, formatLot, formatUsd } from '../utils/quantEngine';
+import { HedgeUnauthorizedTag } from './HedgeUnauthorizedTag';
 
 /**
  * Stage B · decisão obrigatória 1: o relógio de reset exibido nunca pode
@@ -178,6 +179,7 @@ export function ContextToolbar({
               <div className="font-mono text-sm font-semibold text-emerald-600 dark:text-emerald-400">
                 {formatLot(brokerHedgeLot)}
               </div>
+              <HedgeUnauthorizedTag firmId={activeFirm?.firmId} className="mt-0.5" />
             </div>
             <div>
               <div className="text-xs text-slate-500 dark:text-slate-400">Depósito Real</div>

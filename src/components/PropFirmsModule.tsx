@@ -28,7 +28,7 @@ import {
   makeUserAssumed,
   validateFirmContract,
 } from '../utils/contractual';
-import { getPolicyBadges } from '../data/firmPolicies';
+import { firmIdFromName, getPolicyBadges } from '../data/firmPolicies';
 import { mergeFormEdit } from '../utils/presetEdit';
 import { exportSimulationsToCsv, formatFactor, formatLot, formatUsd } from '../utils/quantEngine';
 import { deriveEvidenceBadge } from '../utils/quant/savedScenarioEvidence';
@@ -47,6 +47,7 @@ import {
   ScenarioClassificationPanel,
   UncertaintyRegisterPanel,
 } from './contractual';
+import { HedgeUnauthorizedTag } from './HedgeUnauthorizedTag';
 
 interface PropFirmsModuleProps {
   firms: PropFirmPreset[];
@@ -227,7 +228,7 @@ function buildFromForm(form: FirmFormState, today: string, previous?: PropFirmPr
 
   return buildFirmPreset({
     id: form.id,
-    firmId: form.name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+    firmId: firmIdFromName(form.name),
     planId: form.id,
     name: form.name.trim(),
     model: form.model.trim(),
@@ -855,6 +856,7 @@ export function PropFirmsModule({
                     <td className="px-6 py-3">
                       <div className="font-medium text-slate-900 dark:text-slate-100">
                         {sim.firmName} — {sim.firmModel}
+                        <HedgeUnauthorizedTag firmId={firmIdFromName(sim.firmName)} className="ml-1.5" />
                       </div>
                       <div className="text-xs text-slate-500 dark:text-slate-400">
                         {new Date(sim.createdAt).toLocaleString('pt-BR')} · Bônus {sim.bonusPct}%

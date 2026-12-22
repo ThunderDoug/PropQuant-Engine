@@ -5,8 +5,8 @@
  * navegador, texto novo no preset não chega a quem já o tem salvo sem mudança
  * de versão, e presets editados pelo usuário nunca são sobrescritos.
  *
- * Conferido em 2026-12-22 em help.topstep.com e topstep.com/terms-of-use; ver
- * docs/audit/topstep-2026-12-auditoria.md.
+ * Artigos de help.topstep.com conferidos em 2026-12-22; Termos de Uso lidos em
+ * 2026-12-21. Ver docs/audit/topstep-2026-12-auditoria.md.
  */
 import type { PropFirmPreset } from '../types/quant';
 
@@ -21,6 +21,8 @@ export interface FeatureCoverage {
   feature: string;
   /** Presente nas lacunas que mudam o resultado: entram na compatibilidade. */
   materialId?: string;
+  /** Domínio da lacuna na compatibilidade (padrão: lifecycle). */
+  materialDomain?: 'drawdown' | 'lifecycle' | 'payout';
   support: FeatureSupport;
   note?: string;
   /** Rótulo curto do aviso na tela (só o que muda o resultado). */
@@ -102,13 +104,18 @@ export const TOPSTEP_MODEL_COVERAGE: readonly FeatureCoverage[] = [
   },
   {
     feature: 'MLL verificado em tempo real',
+    materialId: 'realtime_mll',
+    materialDomain: 'drawdown',
     support: 'supported_with_limitations',
     note: 'só com excursão adversa informada; o Monte Carlo padrão não a gera',
+    short: 'MLL em tempo real (o Monte Carlo padrão não gera a excursão intradiária)',
   },
   {
     feature: 'Ciclo de saque',
-    support: 'supported_with_limitations',
-    note: 'o dia do pedido de saque não é excluído do ciclo seguinte',
+    support: 'supported',
+    // Artigo 8284233: o dia do pedido não conta para o ciclo seguinte; o dia de
+    // negociação vira às 17h CT.
+    note: 'supõe o pedido no fechamento do último dia, antes das 17h CT; depois disso mais um dia fica de fora',
   },
   {
     feature: 'Scaling Plan da XFA (contratos conforme o saldo)',
@@ -130,6 +137,8 @@ export const TOPSTEP_MODEL_COVERAGE: readonly FeatureCoverage[] = [
   },
   {
     feature: 'Taxa de $30 por saque em ACH ou wire (fora dos EUA, só wire)',
+    materialId: 'payout_processing_fee',
+    materialDomain: 'payout',
     support: 'not_implemented',
     short: 'taxa de $30 por saque',
   },
@@ -143,17 +152,36 @@ export const TOPSTEP_MODEL_COVERAGE: readonly FeatureCoverage[] = [
     support: 'not_implemented',
   },
   { feature: 'Challenges, Static/Labs e Combine de $500K', support: 'not_implemented' },
-  { feature: 'Hedge externo contra a conta Topstep', support: 'blocked_contractual_input' },
+  {
+    feature: 'Proibição de hedge coordenado: o motor calcula o hedge externo mesmo sem autorização',
+    materialId: 'hedge_authorization',
+    support: 'not_implemented',
+    note: 'os números continuam, marcados como não autorizados',
+  },
 ];
 
 /** A interface é pt-BR: os avisos consideram um cliente no Brasil. */
 const UI_COUNTRY = 'BR';
 
-const findRestriction = (firmId: string | undefined, countryCode: string) =>
-  AVAILABILITY_RESTRICTIONS.find((r) => r.firmId === firmId && r.countryCode === countryCode);
+/** firmId que o formulário dá a um preset a partir do nome da mesa. */
+export const firmIdFromName = (name: string) =>
+  name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-');
 
-const findHedgingPolicy = (firmId: string | undefined) =>
-  HEDGING_POLICIES.find((p) => p.firmId === firmId);
+/** Presets personalizados derivam o firmId do nome ("Topstep XFA meu"): é a mesma firma. */
+const policyFirmId = (firmId: string | undefined) =>
+  firmId && /(^|-)top-?step/.test(firmId) ? 'topstep' : firmId;
+
+const findRestriction = (firmId: string | undefined, countryCode: string) =>
+  AVAILABILITY_RESTRICTIONS.find(
+    (r) => r.firmId === policyFirmId(firmId) && r.countryCode === countryCode
+  );
+
+export const findHedgingPolicy = (firmId: string | undefined) =>
+  HEDGING_POLICIES.find((p) => p.firmId === policyFirmId(firmId));
+
+/** Para exportações: o arquivo sai do app sem os selos da tela. */
+export const isHedgeUnauthorized = (firmName: unknown): boolean =>
+  typeof firmName === 'string' && Boolean(findHedgingPolicy(firmIdFromName(firmName)));
 
 const formatDate = (iso: string) => iso.split('-').reverse().join('/');
 
@@ -188,15 +216,31 @@ export function getFirmPolicyAlert(firmId: string | undefined): string | undefin
 }
 
 export function getModelCoverage(firmId: string | undefined): readonly FeatureCoverage[] {
-  return firmId === 'topstep' ? TOPSTEP_MODEL_COVERAGE : [];
+  return policyFirmId(firmId) === 'topstep' ? TOPSTEP_MODEL_COVERAGE : [];
 }
 
 export function getModelGapsNotice(firmId: string | undefined): string | undefined {
-  if (firmId !== 'topstep') return undefined;
-  const gaps = TOPSTEP_MODEL_COVERAGE.flatMap((c) =>
-    c.support === 'not_implemented' && c.short ? [c.short] : []
-  );
-  return `Modelo parcial — não são simulados: ${gaps.join(', ')}.`;
+  const coverage = getModelCoverage(firmId);
+  const shorts = (support: FeatureSupport) =>
+    coverage.flatMap((c) => (c.support === support && c.short ? [c.short] : [])).join(', ');
+  if (!shorts('not_implemented')) return undefined;
+  return `Modelo parcial — não são simulados: ${shorts('not_implemented')}. Só em parte: ${shorts('supported_with_limitations')}.`;
+}
+
+/**
+ * Registros salvos (legados) podem listar hedge como estratégia permitida;
+ * numa firma que não o autoriza, essas entradas saem.
+ */
+export function withoutUnauthorizedHedge(firm: PropFirmPreset): PropFirmPreset {
+  const strategies = firm.evaluationRules?.permittedStrategies;
+  if (!findHedgingPolicy(firm.firmId) || !strategies?.some((s) => /hedg/i.test(s))) return firm;
+  return {
+    ...firm,
+    evaluationRules: {
+      ...firm.evaluationRules,
+      permittedStrategies: strategies.filter((s) => !/hedg/i.test(s)),
+    },
+  };
 }
 
 /**

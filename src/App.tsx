@@ -823,6 +823,7 @@ export default function App() {
               inputs={arbitrageInputs}
               outputs={arbitrageOutputs}
               contractValidation={contractValidation}
+              firmId={activeFirm?.firmId}
               onChange={setArbitrageInputs}
               onConsultIntent={handleConsultIntent}
             />
@@ -833,6 +834,7 @@ export default function App() {
               inputs={tradeSizingInputs}
               outputs={tradeSizingOutputs}
               hedgeFactor={arbitrageOutputs.hedgeFactor}
+              firmId={activeFirm?.firmId}
               onChange={setTradeSizingInputs}
               onConsultIntent={handleConsultIntent}
             />
@@ -844,6 +846,7 @@ export default function App() {
               outputs={capitalBonusOutputs}
               drawdownUsd={arbitrageInputs.drawdownUsd}
               hedgeFactor={arbitrageOutputs.hedgeFactor}
+              firmId={activeFirm?.firmId}
               onChange={setCapitalBonusInputs}
               onConsultIntent={handleConsultIntent}
             />

@@ -55,7 +55,7 @@ import {
 } from '../utils/pathDependentPortfolioMonteCarloEngine';
 import { runPortfolioSurvivalAnalysis } from '../utils/portfolioSurvivalEngine';
 import { formatFactor, formatUsd } from '../utils/quantEngine';
-import { getPolicyBadges } from '../data/firmPolicies';
+import { findHedgingPolicy, getPolicyBadges } from '../data/firmPolicies';
 import {
   buildAccountContractBadge,
   buildPhase11KpiDisplay,
@@ -74,6 +74,7 @@ import {
   type UnifiedPortfolioAccount,
   type UnifiedPortfolioScenario,
 } from '../utils/unifiedPortfolioSimulationEngine';
+import { HedgeUnauthorizedTag } from './HedgeUnauthorizedTag';
 
 export interface PortfolioQuantSummarySnapshot {
   accountCount: number;
@@ -2492,6 +2493,10 @@ export function PortfolioQuantModule({
                 <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
                   Busca exaustiva na grade discreta de multiplicadores por conta sobre a matriz conjunta.
                 </p>
+                <HedgeUnauthorizedTag
+                  firmId={resolvedAccounts.find((a) => findHedgingPolicy(a.firm.firmId))?.firm.firmId}
+                  className="mt-2"
+                />
               </div>
               {phase8Result.data?.status === 'optimal' && (
                 <button

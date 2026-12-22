@@ -464,10 +464,13 @@ export function assessEconomicCompatibility(
   for (const gap of getModelCoverage(preset.firmId)) {
     if (!gap.materialId) continue;
     domains.push({
-      domain: 'lifecycle',
+      domain: gap.materialDomain ?? 'lifecycle',
       capability: gap.materialId,
       level: gap.support,
-      reason: `não simulado: ${gap.feature}`,
+      reason:
+        gap.support === 'not_implemented'
+          ? `não simulado: ${gap.feature}`
+          : `${gap.feature}: ${gap.note ?? 'suporte parcial'}`,
       material: true,
     });
   }

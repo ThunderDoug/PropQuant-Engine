@@ -84,9 +84,10 @@ test('hedge na Topstep nunca aparece como permitido', () => {
   const policy = HEDGING_POLICIES.find((p) => p.firmId === 'topstep')!;
   assert.equal(policy.status, 'blocked_contractual_input');
   assert.match(policy.openQuestion, /outside \(non-Topstep\) broker/);
+  // O motor não aplica a proibição: continua calculando o hedge.
   assert.equal(
-    TOPSTEP_MODEL_COVERAGE.find((c) => c.feature.startsWith('Hedge'))!.support,
-    'blocked_contractual_input'
+    TOPSTEP_MODEL_COVERAGE.find((c) => c.materialId === 'hedge_authorization')!.support,
+    'not_implemented'
   );
   assert.match(getFirmPolicyAlert('topstep')!, /não tem autorização.*VPN.*confirmação escrita/);
   assert.equal(getFirmPolicyAlert(otherFirm.firmId), undefined);

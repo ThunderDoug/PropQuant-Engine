@@ -1,8 +1,12 @@
-# Auditoria Topstep: reconciliação, política e achados
+# Auditoria Topstep: reconciliação, integração com a v4 e achados
 
 Escopo: presets `topstep-50k` (XFA **Standard**) e `topstep-combine-50k-xfa` (XFA
-**Consistency**), conta de US$ 50K, sobre `main` @ `704d8a6`. Primeira passada em 2026-12-21,
-segunda em 2026-12-22 (UTC). Catálogo: `2026-dec-contractual-v3.1`.
+**Consistency**), conta de US$ 50K. Passadas em 2026-12-21 e 2026-12-22 (UTC). Integrado
+sobre `arena/bbe5df26-propquant-engine` @ `8fa59fb` (v4). Catálogo:
+`2026-nov-contractual-v4`.
+
+> **Status do gate de integração: bloqueado por A1**, o único achado de severidade alta
+> aberto. Os demais critérios passam (§6).
 
 > **Elegibilidade:** desde 15/12/2026, **novos** traders no Brasil só podem comprar
 > Challenges (até 5 de cada tipo por mês). Não podem comprar Trading Combine nem Reset.
@@ -11,7 +15,7 @@ segunda em 2026-12-22 (UTC). Catálogo: `2026-dec-contractual-v3.1`.
 
 ## 1. Reconciliação
 
-Antes = `topstep-50k` · `topstep-combine-50k-xfa`.
+Antes = `topstep-50k` · `topstep-combine-50k-xfa` em `main` @ `704d8a6`.
 
 | Regra | Antes | Oficial | Depois | Fonte |
 |---|---|---|---|---|
@@ -31,7 +35,7 @@ Antes = `topstep-50k` · `topstep-combine-50k-xfa`.
 | Mínimo / % / split | 125 / 50% / 90% | idem | sem mudança | 8284233 |
 | Notícias | "sem restrição" | limites temporários em notícias Tier-1 | "restrito" (campo não exibido) | 13613539 |
 | Posição overnight | restrita | zerar até 15h10 CT | sem mudança | 8284197 |
-| Hedge | "Hedge externo" como estratégia permitida | hedge e operação coordenada proibidos | nenhuma estratégia listada; avisos e selos (ver U1) | 10296582, 13747047 |
+| Hedge | "Hedge externo" como estratégia permitida | hedge e operação coordenada proibidos | nenhuma estratégia listada; avisos, selos e marcas (ver U1 e A1) | 10296582, 13747047 |
 | Textos do preset | citavam DLL de 1000 e 50% | — | reescritos | — |
 | Fontes no preset | só a homepage · nenhuma | — | artigos + `lastVerificationDate` | — |
 
@@ -41,9 +45,7 @@ Antes = `topstep-50k` · `topstep-combine-50k-xfa`.
 
 ### Motor
 
-Três campos opcionais, ligados só nos presets Topstep. Comparando código antigo e novo
-nos 49 presets (Monte Carlo com e sem excursão adversa, daily sim e elegibilidade), os
-47 que não são Topstep dão saídas idênticas. O lifecycle ficou fora dessa comparação.
+Três campos opcionais, ligados só nos presets Topstep.
 
 | Campo | Efeito | Onde |
 |---|---|---|
@@ -51,16 +53,32 @@ nos 49 presets (Monte Carlo com e sem excursão adversa, daily sim e elegibilida
 | `maxDrawdown.lockAfterFirstPayout` | após o 1º saque o piso vai para o saldo inicial | daily, Monte Carlo, elegibilidade, lifecycle |
 | `fundedRules.requireCycleNetProfit` | exige lucro no ciclo e mede a consistência sobre ele; no lifecycle, o ciclo recomeça após o saque | elegibilidade, lifecycle |
 
+**Diferencial contra `8fa59fb`** nos 60 presets do catálogo, 2.520 saídas (validação,
+compatibilidade, Monte Carlo, daily sim, lifecycle e elegibilidade):
+
+- 58 presets que não são Topstep: dados e saídas idênticos.
+- 2 presets Topstep: `validateFirmContract` idêntico; as demais saídas mudam como esperado
+  e a compatibilidade passa de `simulation_compatible` para
+  `compatible_with_limitations`.
+
 ### Disponibilidade, hedge e cobertura (`src/data/firmPolicies.ts`)
 
 As políticas ficam no código, então valem também para catálogos já salvos no navegador.
+Presets personalizados com "Topstep" no nome recebem as mesmas.
 
 - **Disponibilidade:** `getProgramAvailability(firma, país, novo|ativo)`. A interface
   assume Brasil e mostra aviso e selo. Não há bloqueio: o app não sabe se o usuário já
   era cliente.
-- **Hedge:** `blocked_contractual_input`. Aviso na barra da firma, selo na tabela de
-  mesas e no portfólio, e a mesma restrição enviada ao consultor IA.
-- **Cobertura do modelo:** `TOPSTEP_MODEL_COVERAGE` alimenta o aviso "Modelo parcial".
+- **Hedge:** política `blocked_contractual_input`. Aviso na barra, selo na tabela de mesas
+  e no portfólio, restrição enviada ao consultor IA e a marca "Hedge sem autorização" nas
+  telas com números de hedge. As exportações levam a mesma marca: `Hedge_Sem_Autorizacao`
+  no CSV de simulações e `hedgeSemAutorizacao` no JSON e no histórico. Os números e a
+  `viability` não mudam. Registros salvos deixam de listar hedge como estratégia
+  permitida.
+- **Cobertura do modelo:** `TOPSTEP_MODEL_COVERAGE` alimenta o aviso "Modelo parcial" e a
+  compatibilidade. Lacunas materiais: `drawdown.realtime_mll` (parcial),
+  `lifecycle.xfa_scaling`, `lifecycle.contract_limits`, `payout.payout_processing_fee`
+  (US$ 30 em ACH/wire; fora dos EUA, só wire) e `lifecycle.hedge_authorization`.
 
 ### Edição pelo formulário (`src/utils/presetEdit.ts`)
 
@@ -70,10 +88,15 @@ de drawdown troca a regra inteira; preset oficial renomeado continua sendo da me
 
 ### Catálogo salvo
 
-A versão subiu para `2026-dec-contractual-v3.1`. Presets oficiais intocados recebem os
-dados novos. Personalizados e editados são preservados; um preset Topstep editado mostra o
-aviso de que correções não chegam a ele. A migração também devolve presets oficiais que o
-usuário tinha apagado. "Restaurar 2026" troca tudo e **apaga os personalizados**.
+A versão continua `2026-nov-contractual-v4`. Catálogos `-v3` e `-v3.1` migram: presets
+oficiais intocados recebem os dados novos; personalizados e editados são preservados (um
+preset Topstep editado mostra o aviso de que correções não chegam a ele). A migração também
+devolve presets oficiais que o usuário tinha apagado. "Restaurar 2026" troca tudo e
+**apaga os personalizados**.
+
+**Ressalva:** um catálogo já salvo como `-v4`, por um build da v4 anterior a esta
+integração, não recebe as regras novas. Se a v4 já tiver chegado a usuários, é preciso
+outra string de versão antes de publicar (o teste de release D8 fixa a atual).
 
 ## 3. Registro de incertezas
 
@@ -86,6 +109,7 @@ usuário tinha apagado. "Restaurar 2026" troca tudo e **apaga os personalizados*
 | U5 | O teto de saque dobra se o DLL for contratado na compra (oferta limitada desde 02/06/2026). | Não modelado. | Teto pode estar subestimado para quem aderiu. |
 | U6 | O contrato separado de saque da XFA não foi lido. | — | Pode haver condições extras. |
 | U7 | Quem entrou no dashboard novo antes de 12/01/2026 recebe 100% dos primeiros US$ 10 mil. | Preset usa 90%. | Saque subestimado para esses traders. |
+| U8 | O dia do pedido de saque não conta para o ciclo seguinte, e o dia de negociação vira às 17h CT (8284233). | O motor supõe o pedido no fechamento do último dia, antes das 17h CT. | Quem pede depois perde mais um dia por ciclo do que o motor mostra. |
 
 **Pergunta a enviar à Topstep sobre U1** (também em `HEDGING_POLICIES[0].openQuestion`):
 
@@ -95,34 +119,34 @@ usuário tinha apagado. "Restaurar 2026" troca tudo e **apaga os personalizados*
 > trading ... including unconnected accounts or third parties" (Prohibited Conduct) or Terms
 > of Use section 27? Is the answer the same for Combine, XFA and Live accounts?
 
-## 4. Registro de achados (segunda passada)
+## 4. Registro de achados
 
 | # | Sev. | Achado | Situação |
 |---|---|---|---|
-| A1 | Alta | O hedge externo, estratégia central do app, pode violar os Termos (U1). | **Aberto**: depende de resposta escrita da Topstep. Há avisos e selos. |
+| A1 | Alta | O hedge externo, estratégia central do app, pode violar os Termos (U1). | **Aberto, bloqueia o gate.** Depende de resposta escrita da Topstep. Por decisão do usuário, os números continuam, marcados como não autorizados em telas e exportações. |
 | A2 | Alta | Novos clientes no Brasil não podem comprar o Trading Combine e o app não dizia isso. | Corrigido: aviso e selo; presets mantidos para quem já é ativo. |
 | A3 | Alta | Salvar pelo formulário trocava ou apagava dados de qualquer preset: mensalidade → 0, % máximo de saque 50 → 100, trava 0 → 100, flags novas, fontes, fuso do DLL, limites de posição. | Corrigido e testado nos 49 presets. |
-| A4 | Média | Catálogo salvo não recebia as regras novas (versão igual). | Corrigido (`-v3.1`). |
-| A5 | Média | Preset oficial já editado pelo usuário continua com as regras antigas. | **Aberto por desenho**: há aviso na barra. |
+| A4 | Média | Catálogo salvo não recebia as regras novas. | Corrigido para `-v3` e `-v3.1`; ver a ressalva do `-v4` em §2. |
+| A5 | Média | Preset oficial já editado pelo usuário continua com as regras antigas. | **Aberto, adiado.** Separar a edição do usuário do valor oficial antigo exige o retrato de cada versão do catálogo, que não é guardado; sobrescrever apagaria escolhas do usuário. Há aviso na barra; "Restaurar 2026" aplica as regras novas. |
 | A6 | Média | Ao editar a taxa de um plano por assinatura, a mensalidade ficava no valor antigo (os 24 planos por assinatura cobram a própria taxa). | Corrigido e testado. |
-| A7 | Média | Na v4, a compatibilidade marca a Topstep como `simulation_compatible`, sem lacunas, e descreve errado o piso pós-saque. | Corrigido no patch da v4 (o arquivo não existe em `main`). |
-| A8 | Baixa | O teste G2 da v4 usa `topstep-50k` como exemplo de trailing sem trava. | Corrigido no patch da v4. |
-| A9 | Baixa | Scaling Plan e limite de contratos não entram nas simulações; a barra só avisa o limite. | **Aberto**. |
-| A10 | Baixa | O dia do pedido de saque conta no ciclo seguinte (um dia otimista por ciclo). | **Aberto**. |
-| A11 | Baixa | O MLL em tempo real só age com excursão adversa informada; o Monte Carlo usa 0 por padrão. | **Aberto**. |
-| A12 | Baixa | Anterior a este trabalho: o lifecycle debita do saldo a parte do trader, não o saque bruto (toda firma com split < 100%). | **Aberto**. |
-| A13 | Baixa | Anterior a este trabalho: daily e Monte Carlo não limitam a perda do dia ao DLL (não afeta a Topstep sem DLL). | **Aberto**. |
-| A14 | Baixa | No celular, o aviso de política ocupa quase toda a primeira tela. | **Aberto**. |
+| A7 | Média | A v4 marcava a Topstep como `simulation_compatible`, sem lacunas, e descrevia errado o piso pós-saque. | Corrigido. |
+| A8 | Baixa | O teste G2 da v4 usava `topstep-50k` como exemplo de trailing sem trava. | Corrigido. |
+| A9 | Baixa | Scaling Plan e limite de contratos não entram nas simulações. | **Aberto, adiado.** Os degraus só aparecem em imagem (U3). São lacunas materiais e aparecem no aviso. |
+| A10 | Baixa | O dia do pedido de saque contaria no ciclo seguinte. | Não procede: lifecycle e Monte Carlo começam o ciclo seguinte no dia posterior (há teste). Premissa em U8. |
+| A11 | Baixa | O MLL em tempo real só age com excursão adversa informada; o Monte Carlo usa 0 por padrão. | **Aberto, adiado.** Não há dado de excursão intradiária, e inventar uma distribuição fabricaria resultados. É lacuna material. |
+| A12 | Baixa | Anterior a este trabalho: o lifecycle debita do saldo a parte do trader, não o saque bruto (toda firma com split < 100%). | **Aberto, adiado.** A interface nunca informa saque realizado (`realizedPayoutUsd` é sempre 0), então hoje não há efeito visível; a correção muda o motor para todas as firmas. |
+| A13 | Baixa | Anterior a este trabalho: daily e Monte Carlo não limitam a perda do dia ao DLL. | **Aberto, adiado.** Não afeta a Topstep, sem DLL nos presets. |
+| A14 | Baixa | No celular, o aviso de política ocupa quase toda a primeira tela. | **Aberto, adiado.** Encurtar esconderia parte de um aviso legal; é uma escolha de layout do dono do produto. |
+| A15 | Baixa | Registro salvo no formato legado, ou preset v3 editado, listava hedge como estratégia permitida na Topstep. | Corrigido: removido na carga. |
 
-Também não são modelados: taxa de US$ 30 por saque, Back2Funded, caminho sem ativação,
-contas Live e Pro, Challenges, Static/Labs e Combine de $500K. Ciclos de mensalidade e
-comissões são entrada do usuário. O TP funded de 150 e o acerto de 92% do Monte Carlo são
-premissas, não dados.
+Também não são modelados: Back2Funded, caminho sem ativação, contas Live e Pro, Challenges,
+Static/Labs e Combine de $500K. Ciclos de mensalidade e comissões são entrada do usuário.
+O TP funded de 150 e o acerto de 92% do Monte Carlo são premissas, não dados.
 
 ## 5. Efeito no Monte Carlo
 
 1000 jornadas, seed 202611, acerto 58%, R:R 0,75, TP funded 150, com exigência de
-cobertura do hedge. Não é previsão validada.
+cobertura do hedge. Os mesmos valores em `main` e em `8fa59fb`. Não é previsão validada.
 
 | Preset | Jornadas com saque | Stops na avaliação | Stops na funded | Líquido esperado |
 |---|---|---|---|---|
@@ -139,28 +163,34 @@ cobertura do hedge. Não é previsão validada.
 
 ## 6. Integração com a v4
 
-**Alvo:** `arena/bbe5df26-propquant-engine` @ `8fa59fb`. É a v4
-(`arena/5021f265-propquant-engine` @ `1ade564`) mais 11 commits, com CI verde: o estado
-mais recente dela. O merge foi feito numa cópia temporária e **não foi publicado**.
+**Base:** `arena/bbe5df26-propquant-engine` @ `8fa59fb`, a v4
+(`arena/5021f265-propquant-engine` @ `1ade564`) mais 11 commits.
 
-Seis conflitos:
+1. Merge do PR #21 (`cbc6d40`), commit `d0d0be6`. Seis conflitos:
+   - `App.tsx`, `types/quant.ts`, `PropFirmsModule.tsx`: os dois lados mantidos.
+   - `ContextToolbar.tsx`: import de `firmPolicies` junto dos imports de tipos da v4.
+   - `eligibility.ts`: piso pós-saque chamado com `phaseHighWaterMark` **e** `true`.
+   - `catalogStorage.ts`: fica `2026-nov-contractual-v4`.
+2. Commit `b4f7d15`: compatibilidade com lacunas materiais (A7), teste G2 (A8) e teste de
+   integração.
+3. Commit do gate: marcas de A1 em telas e exportações, lacunas da taxa de saque, do MLL em
+   tempo real e da autorização de hedge, limpeza de registros salvos (A15) e testes.
 
-- `App.tsx`, `types/quant.ts`, `PropFirmsModule.tsx`: os dois lados mantidos.
-- `ContextToolbar.tsx`: import de `firmPolicies` junto dos imports de tipos da v4.
-- `eligibility.ts`: piso pós-saque chamado com `phaseHighWaterMark` **e** `true`.
-- `catalogStorage.ts`: fica `2026-nov-contractual-v4`, diferente de `-v3` e `-v3.1`, então
-  esses catálogos migram. Um catálogo salvo num preview da própria v4 (`-v4`) não migra;
-  se ela já tiver usuários, escolha outra string.
+**Validação na árvore final:** `tsc` sem erros; 614/614 testes; inventário (57 arquivos);
+build; três auditorias; auditoria do pipeline de integração com 0 problemas (19
+compatíveis, 31 com limitações, 10 bloqueados); diferencial de §2.
 
-Depois do merge, aplique `git apply docs/audit/topstep-v4-followup.patch` (A7, A8 e um
-teste de integração).
+## Fora do escopo, não alterado
 
-Resultado na árvore resolvida com o patch: `tsc` sem erros, 608/608 testes, inventário,
-três auditorias, auditoria do pipeline de integração com 0 problemas e build.
+Três presets Lucid legados listam hedge ou arbitragem como estratégia permitida, com
+`viability` `Ideal`: `lucid-50k-flex` ("Hedging em conta externa"), `lucid-lucidflex-50k` e
+`lucid-lucidflex-25k`. As transcrições em `src/data/stageC/lucidFlex.ts` e
+`lucidTrading.ts` dizem o contrário: "Hedging is strictly prohibited across accounts and
+with other firms". Vale uma revisão própria.
 
 ## Fontes
 
 Artigos em `https://help.topstep.com/en/articles/<número>`. Lidos em 21 e relidos em 22/12:
 8284116 (elegibilidade), 8284197, 8284204, 8284208, 8284215, 8284233, 10296582, 10490293,
-11187768, 13613539, 14289835. Lidos só em 21/12: 8284099, 8284206, 13747047 e os Termos em
-`https://www.topstep.com/terms-of-use`.
+13613539, 14289835. Lido em 22/12: 11187768. Lidos só em 21/12: 8284099, 8284206, 13747047
+e os Termos em `https://www.topstep.com/terms-of-use`.

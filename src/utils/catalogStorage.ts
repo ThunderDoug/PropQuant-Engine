@@ -1,4 +1,5 @@
 import { BASE_CATALOG } from '../data/catalogBase';
+import { withoutUnauthorizedHedge } from '../data/firmPolicies';
 import type { PropFirmPreset } from '../types/quant';
 import { normalizePropFirmPreset } from './contractual';
 
@@ -49,8 +50,9 @@ export function migrateFirmsCatalog(
   }
 
   const stored = raw as StoredFirm[];
+  const normalize = (item: StoredFirm) => withoutUnauthorizedHedge(normalizePropFirmPreset(item));
   if (storedVersion === CURRENT_CATALOG_VERSION) {
-    return { firms: stored.map((item) => normalizePropFirmPreset(item)), migratedFrom: null };
+    return { firms: stored.map(normalize), migratedFrom: null };
   }
 
   const defaultsMap = new Map(BASE_CATALOG.map((firm) => [firm.id, firm]));
@@ -58,7 +60,7 @@ export function migrateFirmsCatalog(
   const seenIds = new Set<string>();
 
   for (const item of stored) {
-    const normalized = normalizePropFirmPreset(item);
+    const normalized = normalize(item);
     seenIds.add(normalized.id);
     if (normalized.isCustom || normalized.verificationStatus === 'user_assumed') {
       migrated.push(normalized);

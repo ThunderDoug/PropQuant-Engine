@@ -228,3 +228,14 @@ test('lifecycle: após o saque o MLL vai a $0 e o ciclo recomeça', () => {
   const last = replay(standard, [...firstCycle, ...secondCycle]).steps.at(-1)!;
   assert.equal(last.contractualPayoutOpportunityUsd, 0);
 });
+
+test('lifecycle: o dia do pedido de saque fica no ciclo pago, não no seguinte', () => {
+  const paid = [1, 2, 3, 4].map((i) => step(i, 200));
+  paid.push(step(5, 200, { realizedPayoutUsd: 450 }, 'approved'));
+  const next = [6, 7, 8, 9, 10].map((i) => step(i, 200, {}, 'approved'));
+  const opportunities = replay(standard, [...paid, ...next])
+    .steps.slice(5)
+    .map((s) => s.contractualPayoutOpportunityUsd > 0);
+  // Se o dia 5 contasse de novo, o dia 9 já fecharia os 5 dias vencedores.
+  assert.deepEqual(opportunities, [false, false, false, false, true]);
+});
