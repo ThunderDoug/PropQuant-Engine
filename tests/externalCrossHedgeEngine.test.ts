@@ -66,7 +66,7 @@ test('maintenance-margin liquidation freezes the external leg while prop trading
   assert.equal(result.brokerLiquidated, true);
   assert.equal(result.periods[0]!.brokerLiquidated, true);
   assert.equal(result.periods[1]!.brokerGrossPnlUsd, -1000);
-  assert.equal(result.periods[1]!.brokerCostsUsd, 7);
+  assert.equal(result.periods[1]!.brokerCumulativeCostsUsd, 7);
   assert.equal(result.brokerPeakMarginRequiredUsd, 500);
   assert.equal(result.propFinalPnlUsd, 100);
 });
