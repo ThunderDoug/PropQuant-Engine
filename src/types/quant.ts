@@ -159,6 +159,12 @@ export interface DrawdownRule {
    * de `DailyLossRule.resetClockStatus`).
    */
   basisStatus?: FacetEvidenceStatus;
+  /** Piso verificado em tempo real (inclui P&L aberto), mesmo que só avance no
+   *  fechamento — ex.: MLL Topstep. Só tem efeito com excursão adversa informada. */
+  realTimeBreach?: boolean;
+  /** Após o 1º saque o piso salta para o nível de trava (inicial + lockOffsetUsd)
+   *  — ex.: XFA Topstep, MLL = $0. */
+  lockAfterFirstPayout?: boolean;
 }
 
 export interface ConsistencyRule {
@@ -204,6 +210,9 @@ export interface FundedAccountRules {
   /** Reembolso da taxa na N-esima retirada (ex.: onefunded = 3). Ausente/invalido
    *  cai no comportamento do refundOnFirstPayout. */
   refundOnPayoutNumber?: ContractualValue<number>;
+  /** O saque exige lucro líquido positivo no ciclo (desde o último saque) e a
+   *  consistência funded é medida sobre esse lucro, não sobre o saldo acumulado. */
+  requireCycleNetProfit?: boolean;
 }
 
 export interface PropFirmPreset {

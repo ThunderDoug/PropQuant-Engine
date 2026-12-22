@@ -1,5 +1,10 @@
 import { BookmarkPlus, Check, Moon, Sun, AlertTriangle } from 'lucide-react';
 import { useState } from 'react';
+import {
+  getEditedPresetNotice,
+  getFirmPolicyAlert,
+  getModelGapsNotice,
+} from '../data/firmPolicies';
 import { FacetEvidenceStatus, PropFirmPreset, ThemeMode } from '../types/quant';
 import { formatFactor, formatLot, formatUsd } from '../utils/quantEngine';
 
@@ -41,6 +46,9 @@ export function ContextToolbar({
 }: ContextToolbarProps) {
   const [savedFeedback, setSavedFeedback] = useState(false);
   const activeFirm = firms.find((f) => f.id === selectedFirmId) ?? firms[0];
+  const policyAlert = getFirmPolicyAlert(activeFirm?.firmId);
+  const modelGaps = getModelGapsNotice(activeFirm?.firmId);
+  const editedNotice = activeFirm ? getEditedPresetNotice(activeFirm) : undefined;
 
   const firmNames = Array.from(new Set(firms.map((f) => f.name)));
   const selectedCompanyName = activeFirm?.name ?? firmNames[0] ?? '';
@@ -211,7 +219,7 @@ export function ContextToolbar({
         </div>
       </div>
 
-      {activeFirm?.operationalAlert && (
+      {activeFirm && (policyAlert || modelGaps || activeFirm.operationalAlert) && (
         <div
           role="alert"
           className={`border-t px-4 py-2.5 sm:px-6 lg:px-8 ${
@@ -222,10 +230,22 @@ export function ContextToolbar({
         >
           <div className="mx-auto flex max-w-[1440px] items-start gap-2.5 text-xs leading-relaxed">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-            <span>
-              <strong className="font-semibold">{activeFirm.name}:</strong>{' '}
-              {activeFirm.operationalAlert}
-            </span>
+            <div className="space-y-1">
+              {policyAlert && (
+                <p>
+                  <strong className="font-semibold">Política {activeFirm.name}:</strong>{' '}
+                  {policyAlert}
+                </p>
+              )}
+              {activeFirm.operationalAlert && (
+                <p>
+                  <strong className="font-semibold">{activeFirm.name}:</strong>{' '}
+                  {activeFirm.operationalAlert}
+                </p>
+              )}
+              {modelGaps && <p>{modelGaps}</p>}
+              {editedNotice && <p>{editedNotice}</p>}
+            </div>
           </div>
         </div>
       )}

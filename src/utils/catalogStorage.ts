@@ -20,7 +20,8 @@ export const STORAGE_KEYS = {
 } as const;
 
 // Stage C consumiu a v4 (presets LucidPro entram no catálogo base);
-// a próxima migração de catálogo (Stage D) usará v5.
+// a próxima migração de catálogo (Stage D) usará v5. A v4 não foi liberada, e
+// -v4 difere de -v3 e do -v3.1 da Topstep: quem tem um deles salvo é migrado.
 export const CURRENT_CATALOG_VERSION = '2026-nov-contractual-v4';
 
 export interface CatalogMigrationResult {
