@@ -67,6 +67,7 @@ test('maintenance-margin liquidation freezes the external leg while prop trading
   assert.equal(result.periods[0]!.brokerLiquidated, true);
   assert.equal(result.periods[1]!.brokerGrossPnlUsd, -1000);
   assert.equal(result.periods[1]!.brokerCostsUsd, 7);
+  assert.equal(result.brokerPeakMarginRequiredUsd, 500);
   assert.equal(result.propFinalPnlUsd, 100);
 });
 
@@ -94,6 +95,14 @@ test('combined peak-to-trough drawdown respects chronological order', () => {
     ],
   });
   assert.equal(result.combinedPeakToTroughDrawdownUsd, 50);
+});
+
+test('rejects insufficient initial margin', () => {
+  assert.throws(() => simulateExternalCrossHedgePath({
+    ...base,
+    position: { ...base.position, brokerStartingCapitalUsd: 1 },
+    periods: [{ period: 1, propNetPnlUsd: 0, brokerMarkPrice: 100 }],
+  }), /below the initial margin/);
 });
 
 test('validates non-monotonic periods and negative execution costs', () => {

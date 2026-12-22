@@ -88,6 +88,11 @@ function validate(input: ExternalCrossHedgeInput): void {
   if (!Number.isFinite(p.leverage) || p.leverage < 1) errors.push('position.leverage must be at least 1.');
   if (!Number.isFinite(p.maintenanceMarginPct) || p.maintenanceMarginPct <= 0 || p.maintenanceMarginPct > 1) errors.push('position.maintenanceMarginPct must be in (0, 1].');
   if (!Number.isFinite(p.brokerStartingCapitalUsd) || p.brokerStartingCapitalUsd <= 0) errors.push('position.brokerStartingCapitalUsd must be positive.');
+  const initialNotional = p.entryPrice * p.quantity * p.contractMultiplier * p.quoteToUsd;
+  if (Number.isFinite(initialNotional) && Number.isFinite(p.leverage) && p.leverage > 0 &&
+      Number.isFinite(p.brokerStartingCapitalUsd) && p.brokerStartingCapitalUsd < initialNotional / p.leverage - EPSILON) {
+    errors.push('position.brokerStartingCapitalUsd is below the initial margin required to open the position.');
+  }
   if (!Number.isFinite(input.propMaxLossUsd) || input.propMaxLossUsd <= 0) errors.push('propMaxLossUsd must be positive.');
   if (!Number.isFinite(input.propFeesUsd) || input.propFeesUsd < 0) errors.push('propFeesUsd must be non-negative.');
   if (!Array.isArray(input.periods) || input.periods.length === 0) errors.push('At least one period is required.');
@@ -138,6 +143,7 @@ export function simulateExternalCrossHedgePath(
     const currentNotional = notional(item.brokerMarkPrice);
     const marginRequired = currentNotional / p.leverage;
     const maintenanceMargin = currentNotional * p.maintenanceMarginPct;
+    peakMargin = Math.max(peakMargin, liquidated ? 0 : marginRequired);
     let brokerEquity = roundUsd(p.brokerStartingCapitalUsd + brokerGross - brokerCosts);
     if (!liquidated && brokerEquity <= maintenanceMargin + EPSILON) {
       brokerCosts = roundUsd(brokerCosts + (item.liquidationCostUsd ?? 0));
@@ -153,7 +159,6 @@ export function simulateExternalCrossHedgePath(
     const finalMargin = liquidated ? 0 : marginRequired;
     const utilization = brokerEquity > 0 && finalMargin > 0 ? roundUsd((finalMargin / brokerEquity) * 100) : null;
     const combined = roundUsd(propCumulative + brokerNet - input.propFeesUsd);
-    peakMargin = Math.max(peakMargin, finalMargin);
     minimumBrokerEquity = Math.min(minimumBrokerEquity, brokerEquity);
     combinedPeak = Math.max(combinedPeak, combined);
     maxCombinedDrawdown = Math.max(maxCombinedDrawdown, combinedPeak - combined);
@@ -175,7 +180,6 @@ export function simulateExternalCrossHedgePath(
     });
   }
 
-  const last = results[results.length - 1]!;
   return {
     periods: results,
     propFeesUsd: roundUsd(input.propFeesUsd),
@@ -194,8 +198,8 @@ export function simulateExternalCrossHedgePath(
       'Prop drawdown breach is absorbing: later prop P&L is not applied after account termination.',
       'The prop-account drawdown is evaluated independently; external broker profits never restore prop-account equity or eligibility.',
       'Broker P&L is mark-to-market from supplied entry and broker mark prices; direction, quantity, multiplier and FX conversion are explicit.',
+      'Starting broker capital must cover initial margin; maintenance-margin liquidation is modeled independently.',
       'Broker commissions, spread/slippage and financing are explicit scenario costs; omitted costs are zero, not estimated.',
-      'Broker margin and maintenance margin are modeled independently from the prop firm.',
       'Liquidation closes the broker leg at the supplied mark and freezes its P&L; subsequent prop P&L continues.',
       'Prop payout eligibility and actual payout cash receipts are not inferred by this engine.',
       'Contractual hedge status does not alter the economic calculation; this is scenario analysis, not execution authorization.',
