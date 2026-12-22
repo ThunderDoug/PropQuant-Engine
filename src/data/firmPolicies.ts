@@ -19,6 +19,8 @@ export type FeatureSupport =
 
 export interface FeatureCoverage {
   feature: string;
+  /** Presente nas lacunas que mudam o resultado: entram na compatibilidade. */
+  materialId?: string;
   support: FeatureSupport;
   note?: string;
   /** Rótulo curto do aviso na tela (só o que muda o resultado). */
@@ -110,11 +112,13 @@ export const TOPSTEP_MODEL_COVERAGE: readonly FeatureCoverage[] = [
   },
   {
     feature: 'Scaling Plan da XFA (contratos conforme o saldo)',
+    materialId: 'xfa_scaling',
     support: 'not_implemented',
     short: 'Scaling Plan da XFA',
   },
   {
     feature: 'Limite de contratos e restrições de volatilidade',
+    materialId: 'contract_limits',
     support: 'not_implemented',
     note: 'a barra só avisa quando o lote passa do limite; as simulações não cortam',
     short: 'limite de contratos',
@@ -181,6 +185,10 @@ export function getPolicyBadges(firmId: string | undefined): string[] {
 export function getFirmPolicyAlert(firmId: string | undefined): string | undefined {
   const parts = [findHedgingPolicy(firmId)?.notice, getAvailabilityNotice(firmId)].filter(Boolean);
   return parts.length > 0 ? parts.join(' ') : undefined;
+}
+
+export function getModelCoverage(firmId: string | undefined): readonly FeatureCoverage[] {
+  return firmId === 'topstep' ? TOPSTEP_MODEL_COVERAGE : [];
 }
 
 export function getModelGapsNotice(firmId: string | undefined): string | undefined {

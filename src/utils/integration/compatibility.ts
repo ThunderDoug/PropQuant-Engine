@@ -13,6 +13,7 @@
  * `simulation_compatible`. `blocked_contractual_input` material alinha-se
  * com `validateFirmContract` (fail-closed já existente).
  */
+import { getModelCoverage } from '../../data/firmPolicies';
 import type { PropFirmPreset } from '../../types/quant';
 import { validateFirmContract } from '../contractual';
 import { UNCERTAINTY_REGISTER } from '../contractualTransparencyData';
@@ -128,7 +129,9 @@ function cap(preset: PropFirmPreset): DomainCapability[] {
     domain: 'drawdown',
     capability: 'hwm_post_payout_floor',
     level: 'supported',
-    reason: 'piso pós-saque ancorado no HWM real da fase (correção Stage G)',
+    reason: preset.fundedRules.maxDrawdown.lockAfterFirstPayout
+      ? 'após o 1º saque o piso vai para o nível de trava (lockAfterFirstPayout)'
+      : 'piso pós-saque ancorado no HWM real da fase (correção Stage G)',
     material: false,
   });
   out.push({
@@ -454,6 +457,18 @@ export function assessEconomicCompatibility(
       level: 'not_implemented',
       reason: 'transição LiveSim/Live (review pool/escrow) não é simulada — fora do escopo eval+funded',
       material: false, // documentado no registro; não altera o sim eval+funded
+    });
+  }
+
+  // --- Lacunas materiais da firma que o preset não representa ------------
+  for (const gap of getModelCoverage(preset.firmId)) {
+    if (!gap.materialId) continue;
+    domains.push({
+      domain: 'lifecycle',
+      capability: gap.materialId,
+      level: gap.support,
+      reason: `não simulado: ${gap.feature}`,
+      material: true,
     });
   }
 
