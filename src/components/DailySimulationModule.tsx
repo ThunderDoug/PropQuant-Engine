@@ -397,6 +397,7 @@ export function DailySimulationModule({
               </span>
               .
             </p>
+            <p className="text-[11px] opacity-80">{summary.payoutReceiptAssumption}: {summary.cashAccountingDisclosure}</p>
             {!summary.payoutEligibility.coversHedgeAndFees && (
               <p className="text-xs">
                 Para empatar hedge + taxas ($0 líquido), seria necessário um saque líquido de{' '}

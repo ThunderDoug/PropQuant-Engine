@@ -181,6 +181,9 @@ export function evaluatePayoutCycle(
   }
 
   // — Striking System — avisos informados pelo chamador ---------------------
+  if (profile.striking && input.strikeWarnings === undefined) {
+    return blocked('contagem de avisos do Striking System ausente (fail closed)', limit);
+  }
   const strikes = input.strikeWarnings ?? 0;
   if (!Number.isInteger(strikes) || strikes < 0) {
     return blocked('número de avisos do Striking System inválido (fail closed)', limit);

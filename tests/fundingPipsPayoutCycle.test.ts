@@ -33,6 +33,7 @@ const INPUT_OK: PayoutCycleInput = {
   balanceUsd: 100000,
   fundedStepsNetUsd: [500, 500, 500, 500, 500, 500, 500],
   payoutsCount: 0,
+  strikeWarnings: 0,
 };
 
 // ---------------------------------------------------------------------------
@@ -53,6 +54,12 @@ test('FundingPips runtime gate requires profile selection and preserves the ordi
   const ordinaryBlocked = evaluatePayoutEligibility(base.accountSize + 5000, steps.slice(0, 5), weekly, 80, 6000);
   assert.equal(ordinaryBlocked.isEligible, false, 'cycle cannot bypass ordinary target gate');
   assert.equal(evaluatePayoutEligibility(55000, steps.slice(0, 5), fp('topstep-50k')).payoutCycleStatus, 'not_applicable');
+});
+
+test('On Demand com histórico de strikes ausente bloqueia; seleção explícita zero é avaliável', () => {
+  const { strikeWarnings: _known, ...missingStrikes } = INPUT_OK;
+  assert.equal(evaluatePayoutCycle(FP_ON_DEMAND, missingStrikes).status, 'blocked_contractual_input');
+  assert.equal(evaluatePayoutCycle(FP_ON_DEMAND, { ...INPUT_OK, strikeWarnings: 0 }).status, 'eligible');
 });
 
 test('nome do ciclo não concede elegibilidade: On Demand com entradas faltantes BLOQUEIA', () => {

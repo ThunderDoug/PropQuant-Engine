@@ -1295,7 +1295,7 @@ export function MonteCarloModule({
                   {summary.journeyMode === 'lifecycle' && (
                     <tr>
                       <td className="px-6 py-3.5 font-semibold text-emerald-600 dark:text-emerald-400">
-                        Payouts da Jornada (por evento · bruto ao trader)
+                        Payouts líquidos assumidos pagos (por jornada)
                       </td>
                       <td className="px-4 py-3.5 text-right font-mono tabular-nums text-slate-700 dark:text-slate-200">
                         {summary.avgPayoutsPerRun.toFixed(2)} / jornada
@@ -1307,6 +1307,7 @@ export function MonteCarloModule({
                         {summary.payoutCount > 0
                           ? formatUsd(summary.avgAssumedPaidNetPayoutUsd / Math.max(1, summary.avgPayoutsPerRun), true)
                           : '—'}
+                        <span className="sr-only">{summary.payoutReceiptAssumption}: {summary.cashAccountingDisclosure}</span>
                       </td>
                     </tr>
                   )}
