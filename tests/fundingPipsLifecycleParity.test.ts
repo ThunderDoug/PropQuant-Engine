@@ -7,7 +7,7 @@ import { evaluatePayoutEligibility, getPayoutCycleTradingDays } from '../src/uti
 import type { PropFirmPreset } from '../src/types/quant.ts';
 
 const source = DEFAULT_PROP_FIRMS_2026.find((firm) => firm.id === 'funding-pips-std-100k');
-assert.ok(source);
+if (!source) throw new Error('FundingPips Standard 100K preset missing');
 function configured(profileId: string | undefined, cap: number | null = 10_000): PropFirmPreset {
   return {
     ...source,
