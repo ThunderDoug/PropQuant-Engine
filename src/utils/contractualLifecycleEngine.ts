@@ -535,7 +535,7 @@ export function runContractualLifecycleSimulation(
           // Sai da conta o valor BRUTO: o recebido é o que sobra depois do split e
           // da taxa de transferência.
           const { profitSplitPct, payoutTransferFeeUsd } = account.firm.fundedRules;
-          const splitRatio = (profitSplitPct.value ?? account.firm.profitSplitPct) / 100;
+          const splitRatio = (payoff.payoutSplitPct ?? profitSplitPct.value ?? account.firm.profitSplitPct) / 100;
           const grossDebit = Math.min(
             payoff.grossWithdrawableUsd,
             (requested + (payoutTransferFeeUsd?.value ?? 0)) / splitRatio

@@ -80,6 +80,14 @@ export function evaluateConsistency(
 
 /** Ciclo de saque em pregões: dias corridos viram 5 pregões por semana. */
 export function getPayoutCycleTradingDays(firm: PropFirmPreset): number | null {
+  if (firm.firmId === 'funding-pips') {
+    const profile = FUNDING_PIPS_PAYOUT_CYCLES.find((candidate) => candidate.id === firm.fundedRules.payoutCycleProfileId);
+    if (!profile) return null;
+    // 0 explicitly represents an On Demand profile with no fixed waiting timer;
+    // its separate qualification/consistency rules remain enforced by the evaluator.
+    if (profile.cycle.waitingDays === null) return 0;
+    return profile.cycle.waitingDays;
+  }
   const { payoutCycleDays, payoutCycleUnit } = firm.fundedRules;
   const days = payoutCycleDays.value;
   if (days === null || payoutCycleUnit !== 'calendar_days') return days;

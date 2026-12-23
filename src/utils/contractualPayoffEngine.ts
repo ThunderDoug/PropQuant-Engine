@@ -60,6 +60,8 @@ export interface ContractualPayoffResult {
   payoutStatus: JointAccountOutcome['payoutStatus'];
   grossWithdrawableUsd: number;
   contractualTraderPayoutUsd: number;
+  /** Selected profile's effective trader split, when payout evaluation applies. */
+  payoutSplitPct?: number;
   payoutBlockedReasons: string[];
   retainedAccountProfitUsd: number;
   postPayoutDrawdownRemainingUsd: number | null;
@@ -296,6 +298,7 @@ export function calculateContractualPayoff(
     payoutStatus: scenarioOutcome.payoutStatus,
     grossWithdrawableUsd: payout.grossEligibleWithdrawalUsd,
     contractualTraderPayoutUsd: payable ? payout.netTraderPayoutUsd : 0,
+    payoutSplitPct: payout.profitSplitPct,
     payoutBlockedReasons: blockers,
     retainedAccountProfitUsd: roundCurrency(
       Math.max(0, cumulativeProfit - (payable ? payout.grossEligibleWithdrawalUsd : 0))
