@@ -151,8 +151,8 @@ test('o rótulo curado "Ideal" não aparece mais como avaliação', () => {
   assert.ok(table.includes('Hedge proibido') && table.includes('Hedge não autorizado'));
 });
 
-test('hedge proibido é simulado do mesmo jeito', () => {
-  for (const f of [flex, fpStd, topstep]) {
+test('hedge proibido mantém a mesma simulação fora do gate FP de cap desconhecido', () => {
+  for (const f of [flex, topstep]) {
     const run = (firm: PropFirmPreset) => {
       const arb = inputs(firm);
       return runMonteCarloSimulation(firm, arb, calculateArbitrage(arb).hedgeFactor, { numRuns: 200, seed: 7 });
@@ -162,6 +162,10 @@ test('hedge proibido é simulado do mesmo jeito', () => {
     assert.deepEqual(run({ ...f, firmId: 'mesa-sem-regra' }), own, f.id);
     assert.ok(own.avgMaxBrokerOutlayUsd > 0, f.id);
   }
+  assert.notEqual(getHedgingAssessment(fpStd.firmId).status, 'PERMITTED');
+  const arb = inputs(fpStd);
+  const fpResult = runMonteCarloSimulation(fpStd, arb, calculateArbitrage(arb).hedgeFactor, { numRuns: 200, seed: 7 });
+  assert.equal(fpResult.avgAssumedPaidNetPayoutUsd, 0, 'unknown FP cap is not treated as permission to model uncapped payouts');
 });
 
 test('JSON de simulação e histórico exportam as três avaliações sem autorização implícita', () => {
