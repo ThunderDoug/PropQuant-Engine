@@ -277,13 +277,23 @@ test('Topstep: $500 brutos viram $420, como no exemplo oficial', () => {
   assert.ok(net.breakEvenProfitNeeded > gross.breakEvenProfitNeeded);
 });
 
-test('Funding Pips: ciclo em dias corridos vira pregões, só nela', () => {
+test('Funding Pips: selected cycle timing converts calendar days to sessions; cap remains fail-closed', () => {
   assert.equal(getPayoutCycleTradingDays(fpPro), 5);
   assert.equal(getPayoutCycleTradingDays(fpStd), 10);
-  assert.equal(payout(fpPro, 5000, 0, 4).isContractuallyEligible, false);
-  assert.equal(payout(fpPro, 5000, 0, 5).isContractuallyEligible, true);
-  assert.equal(payout(fpStd, 5000, 0, 9).isContractuallyEligible, false);
-  assert.equal(payout(fpStd, 5000, 0, 10).isContractuallyEligible, true);
+  const withExplicitTestCap = (firm: PropFirmPreset): PropFirmPreset => ({
+    ...firm,
+    fundedRules: {
+      ...firm.fundedRules,
+      maxPayoutUsd: { ...firm.fundedRules.maxPayoutUsd, value: 20_000, status: 'verified' },
+    },
+  });
+  const cappedPro = withExplicitTestCap(fpPro);
+  const cappedStd = withExplicitTestCap(fpStd);
+  assert.equal(payout(cappedPro, 5000, 0, 4).isContractuallyEligible, false);
+  assert.equal(payout(cappedPro, 5000, 0, 5).isContractuallyEligible, true);
+  assert.equal(payout(cappedStd, 5000, 0, 9).isContractuallyEligible, false);
+  assert.equal(payout(cappedStd, 5000, 0, 10).isContractuallyEligible, true);
+  assert.equal(payout(fpPro, 5000, 0, 5).isContractuallyEligible, false, 'uncapped unknown is blocked');
   const others = BASE_CATALOG.filter((f) => f.fundedRules.payoutCycleUnit && f.firmId !== 'funding-pips');
   assert.deepEqual(others.map((f) => f.id), []);
 });
