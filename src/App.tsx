@@ -16,6 +16,7 @@ import { DatasetModule } from './components/DatasetModule';
 import { HistoryModule } from './components/HistoryModule';
 import { DEFAULT_PROP_FIRMS_2026 } from './data/propFirms2026';
 import { BASE_CATALOG } from './data/catalogBase';
+import { getFirmPolicyAlert } from './data/firmPolicies';
 import { buildScenarioEvidence } from './utils/quant/provenance';
 import {
   captureSavedEvidence,
@@ -650,6 +651,7 @@ export default function App() {
             viabilidade: activeFirm.viability,
             statusVerificacao: activeFirm.verificationStatus,
             camposAusentesCriticos: contractValidation?.missingCriticalFields ?? [],
+            politicaDaMesa: getFirmPolicyAlert(activeFirm.firmId) ?? null,
           }
         : null,
       modulo1Arbitragem: {
@@ -821,6 +823,7 @@ export default function App() {
               inputs={arbitrageInputs}
               outputs={arbitrageOutputs}
               contractValidation={contractValidation}
+              firmId={activeFirm?.firmId}
               onChange={setArbitrageInputs}
               onConsultIntent={handleConsultIntent}
             />
@@ -831,6 +834,7 @@ export default function App() {
               inputs={tradeSizingInputs}
               outputs={tradeSizingOutputs}
               hedgeFactor={arbitrageOutputs.hedgeFactor}
+              firmId={activeFirm?.firmId}
               onChange={setTradeSizingInputs}
               onConsultIntent={handleConsultIntent}
             />
@@ -842,6 +846,7 @@ export default function App() {
               outputs={capitalBonusOutputs}
               drawdownUsd={arbitrageInputs.drawdownUsd}
               hedgeFactor={arbitrageOutputs.hedgeFactor}
+              firmId={activeFirm?.firmId}
               onChange={setCapitalBonusInputs}
               onConsultIntent={handleConsultIntent}
             />

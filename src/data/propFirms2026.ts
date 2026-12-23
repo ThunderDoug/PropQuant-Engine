@@ -11,6 +11,25 @@ import {
 
 const EFF_2026 = '2026-11-01';
 
+// Topstep, conferido nas fontes oficiais em 2026-12-22
+// (docs/audit/topstep-2026-12-auditoria.md).
+const TOPSTEP_CHECKED = '2026-12-22';
+const TOPSTEP_SOURCES = [
+  'https://help.topstep.com/en/articles/8284197', // Trading Combine
+  'https://help.topstep.com/en/articles/8284204', // Maximum Loss Limit
+  'https://help.topstep.com/en/articles/8284208', // Consistency Target
+  'https://help.topstep.com/en/articles/8284215', // Express Funded Account
+  'https://help.topstep.com/en/articles/8284233', // Payout Policy
+  'https://help.topstep.com/en/articles/10490293', // Daily Loss Limit
+  'https://help.topstep.com/en/articles/14289835', // Pricing
+  'https://help.topstep.com/en/articles/10296582', // Prohibited Conduct
+];
+/** MLL $50K: trailing EOD que trava no saldo inicial e vale em tempo real. */
+const topstepMll50k = () => ({
+  ...makeDrawdownRule(2000, 'trailing_eod_locked', 'balance', 0, 'verified'),
+  realTimeBreach: true,
+});
+
 export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
   buildFirmPreset({
     id: 'lucid-50k-flex',
@@ -353,7 +372,8 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
     accountSize: 50000,
     effectiveDate: EFF_2026,
     verificationStatus: 'verified',
-    sourceUrls: ['https://topstep.com'],
+    lastVerificationDate: TOPSTEP_CHECKED,
+    sourceUrls: TOPSTEP_SOURCES,
     pricing: {
       currency: 'USD',
       evaluationFee: makeVerified(49, EFF_2026, 'Mensalidade Combine $49'),
@@ -364,26 +384,28 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
     evaluationRules: {
       phase1TargetUsd: makeVerified(3000, EFF_2026),
       phase2TargetUsd: makeVerified(0, EFF_2026),
-      dailyLossLimit: makeDailyLossRule(1000, 'balance_based', 'verified', '17:00', 'America/Chicago'),
-      maxDrawdown: makeDrawdownRule(2000, 'trailing_eod', 'balance', null, 'verified'),
+      dailyLossLimit: makeDailyLossRule(null, 'none', 'verified', '17:00', 'America/Chicago'),
+      maxDrawdown: topstepMll50k(),
       minTradingDays: makeVerified(2, EFF_2026),
       maxTradingDays: makeVerified(null, EFF_2026),
-      consistency: makeConsistencyRule(50, 'best_day_over_net_profit', 'verified'),
-      permittedStrategies: ['Hedge externo de futuros'],
-      newsTradingRestricted: false,
+      consistency: makeConsistencyRule(55, 'best_day_over_net_profit', 'verified'),
+      // Nenhum hedge é listado como permitido sem autorização escrita (ver firmPolicies).
+      permittedStrategies: [],
+      newsTradingRestricted: true,
       weekendHoldingRestricted: true,
     },
     fundedRules: {
-      dailyLossLimit: makeDailyLossRule(1000, 'balance_based', 'verified', '17:00', 'America/Chicago'),
-      maxDrawdown: makeDrawdownRule(2000, 'trailing_eod', 'balance', null, 'verified'),
+      dailyLossLimit: makeDailyLossRule(null, 'none', 'verified', '17:00', 'America/Chicago'),
+      maxDrawdown: { ...topstepMll50k(), lockAfterFirstPayout: true },
+      requireCycleNetProfit: true,
       consistency: makeConsistencyRule(null, 'none', 'verified'),
       profitBufferUsd: makeVerified(0, EFF_2026),
-      minProfitableDays: makeVerified(5, EFF_2026, '5 dias >= $200 na XFA padrão'),
-      minDailyProfitUsd: makeVerified(200, EFF_2026),
+      minProfitableDays: makeVerified(5, EFF_2026, 'XFA Standard: 5 dias vencedores, não consecutivos'),
+      minDailyProfitUsd: makeVerified(150, EFF_2026),
       minWithdrawalUsd: makeVerified(125, EFF_2026),
-      maxPayoutUsd: makeVerified(5000, EFF_2026),
+      maxPayoutUsd: makeVerified(2000, EFF_2026),
       maxWithdrawalPct: makeVerified(50, EFF_2026),
-      payoutFrequency: '5 dias vencedores >= $200',
+      payoutFrequency: 'XFA Standard: 5 dias vencedores >= $150',
       payoutCycleDays: makeVerified(5, EFF_2026),
       profitSplitPct: makeVerified(90, EFF_2026),
       refundOnFirstPayout: makeVerified(false, EFF_2026),
@@ -391,9 +413,9 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
     viability: 'Moderada',
     positionLimits: { maxMiniLots: 5, maxMicroLots: 50, notes: 'Combine $50K: 5 mini / 50 micro (pool 10:1); XFA/Pro escalam 2–5 minis por saldo' },
     rulesSummary:
-      'Meta de $3.000, perda diária de $1.000, Trailing EOD de $2.000 e regra de consistência de 50% (nenhum dia > 50% da meta).',
+      'Meta de $3.000 (melhor dia até 55% do lucro; se passar, a meta sobe) e MLL de $2.000 em trailing EOD que trava no saldo inicial, sem DLL obrigatório. XFA Standard: payout após 5 dias vencedores >= $150, até 50% do saldo, máx. $2.000.',
     operationalAlert:
-      'Trailing EOD ajusta o limite no fechamento do dia, consistência de 50% impede aprovação em dia único e XFA cobra ativação de $149.',
+      'O MLL é verificado em tempo real (conta o P&L aberto) e passa a $0 após o 1º payout; a XFA cobra ativação de $149.',
   }),
 
   buildFirmPreset({
@@ -568,6 +590,8 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
     accountSize: 50000,
     effectiveDate: EFF_2026,
     verificationStatus: 'unverified',
+    lastVerificationDate: TOPSTEP_CHECKED,
+    sourceUrls: TOPSTEP_SOURCES,
     pricing: {
       currency: 'USD',
       evaluationFee: makeVerified(49, EFF_2026, 'Combine $49'),
@@ -578,36 +602,38 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
     evaluationRules: {
       phase1TargetUsd: makeVerified(3000, EFF_2026),
       phase2TargetUsd: makeVerified(0, EFF_2026),
-      dailyLossLimit: makeDailyLossRule(null, 'none', 'unverified'),
-      maxDrawdown: makeDrawdownRule(2000, 'trailing_eod', 'balance', null, 'verified'),
-      minTradingDays: makeVerified(3, EFF_2026),
+      dailyLossLimit: makeDailyLossRule(null, 'none', 'verified', '17:00', 'America/Chicago'),
+      maxDrawdown: topstepMll50k(),
+      minTradingDays: makeVerified(2, EFF_2026),
       maxTradingDays: makeVerified(null, EFF_2026),
-      consistency: makeConsistencyRule(55, 'best_day_over_target', 'unverified'),
-      permittedStrategies: ['Hedge externo'],
-      newsTradingRestricted: false,
+      // 'unverified': as fontes divergem entre "abaixo de 55%" e "até 55%".
+      consistency: makeConsistencyRule(55, 'best_day_over_net_profit', 'unverified'),
+      permittedStrategies: [],
+      newsTradingRestricted: true,
       weekendHoldingRestricted: true,
     },
     fundedRules: {
-      dailyLossLimit: makeDailyLossRule(null, 'none', 'unverified'),
-      maxDrawdown: makeDrawdownRule(2000, 'trailing_eod', 'balance', null, 'verified'),
+      dailyLossLimit: makeDailyLossRule(null, 'none', 'verified', '17:00', 'America/Chicago'),
+      maxDrawdown: { ...topstepMll50k(), lockAfterFirstPayout: true },
+      requireCycleNetProfit: true,
       consistency: makeConsistencyRule(40, 'best_day_over_net_profit', 'verified'),
       profitBufferUsd: makeVerified(0, EFF_2026),
-      minProfitableDays: makeVerified(5, EFF_2026),
+      minProfitableDays: makeVerified(3, EFF_2026, 'XFA Consistency: >= 3 dias operados (40% já implica 3 dias vencedores)'),
       minDailyProfitUsd: makeVerified(0, EFF_2026),
       minWithdrawalUsd: makeVerified(125, EFF_2026),
       maxPayoutUsd: makeVerified(3000, EFF_2026),
       maxWithdrawalPct: makeVerified(50, EFF_2026),
-      payoutFrequency: 'Ciclo XFA Consistency',
-      payoutCycleDays: makeVerified(5, EFF_2026),
+      payoutFrequency: 'XFA Consistency: >= 3 dias operados e melhor dia <= 40%',
+      payoutCycleDays: makeVerified(3, EFF_2026),
       profitSplitPct: makeVerified(90, EFF_2026),
       refundOnFirstPayout: makeVerified(false, EFF_2026),
     },
     viability: 'Moderada',
     positionLimits: { maxMiniLots: 5, maxMicroLots: 50, notes: 'Mesmo teto do Combine $50K; XFA escala 2–5 minis por saldo' },
     rulesSummary:
-      'Rank #3 (Nota 81). Avaliação $49 + Ativação XFA $149 (custo total $198 se aprovado). Meta $3.000, DD $2.000 EOD Trailing, consistência 55% do alvo na eval e 40% na XFA funded. Payout até 50% do saldo (cap $3.000, mín. $125).',
+      'Rank #3 (Nota 81). Avaliação $49 + Ativação XFA $149 (custo total $198 se aprovado). Meta $3.000 (melhor dia até 55% do lucro; se passar, a meta sobe), MLL $2.000 em trailing EOD que trava no saldo inicial. XFA Consistency: melhor dia até 40% do lucro do ciclo; payout até 50% do saldo (cap $3.000, mín. $125).',
     operationalAlert:
-      'Regras atuais do Combine devem ser confirmadas separadamente do regulamento XFA Consistency; ativação $149 incide na transição para Funded.',
+      'XFA Consistency: payout exige >= 3 dias operados e melhor dia <= 40% do lucro do ciclo. O MLL é verificado em tempo real e passa a $0 após o 1º payout; ativação $149 na transição para Funded.',
   }),
 
   buildFirmPreset({

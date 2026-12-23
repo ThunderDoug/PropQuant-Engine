@@ -55,6 +55,7 @@ import {
 } from '../utils/pathDependentPortfolioMonteCarloEngine';
 import { runPortfolioSurvivalAnalysis } from '../utils/portfolioSurvivalEngine';
 import { formatFactor, formatUsd } from '../utils/quantEngine';
+import { findHedgingPolicy, getPolicyBadges } from '../data/firmPolicies';
 import {
   buildAccountContractBadge,
   buildPhase11KpiDisplay,
@@ -73,6 +74,7 @@ import {
   type UnifiedPortfolioAccount,
   type UnifiedPortfolioScenario,
 } from '../utils/unifiedPortfolioSimulationEngine';
+import { HedgeUnauthorizedTag } from './HedgeUnauthorizedTag';
 
 export interface PortfolioQuantSummarySnapshot {
   accountCount: number;
@@ -1365,6 +1367,12 @@ export function PortfolioQuantModule({
                     )}
                   </div>
 
+                  {getPolicyBadges(acc.firm.firmId).length > 0 && (
+                    <p className="text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                      {getPolicyBadges(acc.firm.firmId).join(' · ')}
+                    </p>
+                  )}
+
                   <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
                     <label className="col-span-2 sm:col-span-2 space-y-1">
                       <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">
@@ -1379,7 +1387,7 @@ export function PortfolioQuantModule({
                       >
                         {firms.map((preset) => (
                           <option key={preset.id} value={preset.id}>
-                            {preset.name} — {preset.model}
+                            {[`${preset.name} — ${preset.model}`, ...getPolicyBadges(preset.firmId)].join(' · ')}
                           </option>
                         ))}
                       </select>
@@ -2485,6 +2493,10 @@ export function PortfolioQuantModule({
                 <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
                   Busca exaustiva na grade discreta de multiplicadores por conta sobre a matriz conjunta.
                 </p>
+                <HedgeUnauthorizedTag
+                  firmId={resolvedAccounts.find((a) => findHedgingPolicy(a.firm.firmId))?.firm.firmId}
+                  className="mt-2"
+                />
               </div>
               {phase8Result.data?.status === 'optimal' && (
                 <button

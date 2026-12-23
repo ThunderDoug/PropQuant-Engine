@@ -9,6 +9,7 @@
  *  - Nenhum valor hipotético é gravado em campo de regra contratual verificada.
  *  - O export NUNCA altera o catálogo nem a versão vigente.
  */
+import { isHedgeUnauthorized } from '../data/firmPolicies';
 import type { SavedSimulation } from '../types/quant';
 import { CURRENT_CATALOG_VERSION } from './catalogStorage';
 import {
@@ -24,6 +25,8 @@ export const SIMULATION_DATA_CLASSIFICATION = 'simulacao_usuario_nao_contratual'
 export interface ClassifiedSimulation extends SavedSimulation {
   /** Classificação canônica — uma simulação de usuário nunca é preset contratual. */
   dataClassification: typeof SIMULATION_DATA_CLASSIFICATION;
+  /** Presente quando a firma não autoriza hedge: os números continuam, marcados. */
+  hedgeSemAutorizacao?: true;
 }
 
 /** Anota cada simulação com sua classificação (aditivo — campos originais intactos). */
@@ -31,6 +34,7 @@ export function classifySimulations(simulations: SavedSimulation[]): ClassifiedS
   return simulations.map((sim) => ({
     ...sim,
     dataClassification: SIMULATION_DATA_CLASSIFICATION,
+    ...(isHedgeUnauthorized(sim.firmName) ? { hedgeSemAutorizacao: true as const } : {}),
   }));
 }
 

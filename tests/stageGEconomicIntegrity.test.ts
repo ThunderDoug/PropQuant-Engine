@@ -179,10 +179,14 @@ test('G2 · saque não reancora o HWM: piso pós-saque usa o HWM real (correçã
   // Legado (hwm=phaseEquity) daria floor 50k; correção dá 53k — o saque
   // reduz equity, mas o piso continua ancorado no pico da fase.
   const steps = Array.from({ length: 10 }, () => ({ netMesaPnlUsd: 2000 }));
-  const trailingPreset = DEFAULT_PROP_FIRMS_2026.find(
-    (p) => p.id === 'topstep-50k' && p.fundedRules.maxDrawdown.methodology === 'trailing_eod'
-  );
-  assert.ok(trailingPreset, 'preset trailing_eod de referência ausente');
+  // O preset real trava no saldo inicial; o exemplo precisa de trailing sem trava.
+  const trailingPreset = structuredClone(DEFAULT_PROP_FIRMS_2026.find((p) => p.id === 'topstep-50k')!);
+  trailingPreset.fundedRules.maxDrawdown = {
+    ...trailingPreset.fundedRules.maxDrawdown,
+    methodology: 'trailing_eod',
+    lockOffsetUsd: null,
+    lockAfterFirstPayout: false,
+  };
 
   const withHwm = evaluatePayoutEligibility(
     52_000,

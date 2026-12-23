@@ -47,6 +47,7 @@ import type { DailySimulationStep } from '../types/quant';
 import { STORAGE_KEYS } from './catalogStorage';
 import { sha256Hex } from './dataset/sha256';
 import { sanitizeCsvCell } from './security';
+import { isHedgeUnauthorized } from '../data/firmPolicies';
 
 /** Versão da aplicação — testada contra package.json (tests/history.test.ts). */
 export const APP_VERSION = '1.0.0';
@@ -757,6 +758,7 @@ export function buildHistoryCsv(records: HistoryRecord[]): string {
   const header = [
     'id', 'type', 'categories', 'timestampUtc', 'status', 'metadataQuality',
     'firm', 'plan', 'sessionId', 'dataset', 'fingerprint', 'resultUsd', 'rerunOf', 'appVersion',
+    'hedgeSemAutorizacao',
   ];
   const lines = [csvRow(header)];
   for (const record of records) {
@@ -781,6 +783,7 @@ export function buildHistoryCsv(records: HistoryRecord[]): string {
         recordResultUsd(record),
         record.rerunOf ?? '',
         record.version.app,
+        isHedgeUnauthorized(str(['firmName']) ?? str(['firm'])) ? 'sim' : '',
       ]),
     );
   }
@@ -794,7 +797,11 @@ export function buildHistoryJson(records: HistoryRecord[], exportedAt = new Date
     version: HISTORY_SCHEMA_VERSION,
     exportedAt,
     appVersion: APP_VERSION,
-    records,
+    records: records.map((record) =>
+      isHedgeUnauthorized(record.snapshot.firmName)
+        ? { ...record, hedgeSemAutorizacao: true }
+        : record,
+    ),
   });
   return JSON.stringify(payload, null, 2);
 }

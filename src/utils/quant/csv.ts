@@ -1,4 +1,5 @@
 // Extraído de utils/quantEngine.ts pela B-12 — movimento puro (sem mudança de lógica).
+import { isHedgeUnauthorized } from '../../data/firmPolicies.ts';
 import type { SavedSimulation } from '../../types/quant.ts';
 import { SIMULATION_DATA_CLASSIFICATION } from '../contractualExports.ts';
 import { sanitizeCsvCell } from '../security.ts';
@@ -33,6 +34,7 @@ export function exportSimulationsToCsv(simulations: SavedSimulation[]): string {
     'Evidencia_Label',
     'Evidencia_Gaps',
     'Ultima_Verificacao_Evidencia',
+    'Hedge_Sem_Autorizacao',
   ];
 
   const rows = simulations.map((sim) => [
@@ -63,6 +65,7 @@ export function exportSimulationsToCsv(simulations: SavedSimulation[]): string {
     sanitizeCsvCell(sim.evidenceSnapshot?.label ?? ''),
     sanitizeCsvCell((sim.evidenceSnapshot?.gapIds ?? []).join('|')),
     sanitizeCsvCell(sim.evidenceSnapshot?.lastVerifiedDate ?? ''),
+    sanitizeCsvCell(isHedgeUnauthorized(sim.firmName) ? 'sim' : ''),
   ]);
 
   return [headers.map((h) => sanitizeCsvCell(h)).join(','), ...rows.map((r) => r.join(','))].join('\n');

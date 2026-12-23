@@ -28,6 +28,8 @@ import {
   makeUserAssumed,
   validateFirmContract,
 } from '../utils/contractual';
+import { firmIdFromName, getPolicyBadges } from '../data/firmPolicies';
+import { mergeFormEdit } from '../utils/presetEdit';
 import { exportSimulationsToCsv, formatFactor, formatLot, formatUsd } from '../utils/quantEngine';
 import { deriveEvidenceBadge } from '../utils/quant/savedScenarioEvidence';
 import { safeAppendHistoryRecord } from '../utils/history';
@@ -45,6 +47,7 @@ import {
   ScenarioClassificationPanel,
   UncertaintyRegisterPanel,
 } from './contractual';
+import { HedgeUnauthorizedTag } from './HedgeUnauthorizedTag';
 
 interface PropFirmsModuleProps {
   firms: PropFirmPreset[];
@@ -124,7 +127,7 @@ function createEmptyForm(): FirmFormState {
   };
 }
 
-function presetToForm(firm: PropFirmPreset): FirmFormState {
+export function presetToForm(firm: PropFirmPreset): FirmFormState {
   return {
     id: firm.id,
     isCustom: Boolean(firm.isCustom),
@@ -166,8 +169,42 @@ function presetToForm(firm: PropFirmPreset): FirmFormState {
   };
 }
 
-function formToPreset(form: FirmFormState): PropFirmPreset {
+/**
+ * Sem `previous`, cria o preset a partir do formulário. Ao editar, só o que o
+ * usuário mudou é aplicado sobre o preset original (ver `mergeFormEdit`).
+ */
+export function formToPreset(form: FirmFormState, previous?: PropFirmPreset): PropFirmPreset {
   const today = new Date().toISOString().slice(0, 10);
+  const edited = buildFromForm(form, today, previous);
+  if (!previous) return edited;
+  return mergeFormEdit(previous, buildFromForm(presetToForm(previous), today, previous), edited);
+}
+
+function buildFromForm(form: FirmFormState, today: string, previous?: PropFirmPreset): PropFirmPreset {
+  // Campos que o formulário deriva de outro: se no preset original eram
+  // independentes, ficam como estavam.
+  const ownResetFee =
+    previous && previous.pricing.resetFee.value !== previous.pricing.evaluationFee.value
+      ? previous.pricing.resetFee
+      : undefined;
+  // Em plano por assinatura a taxa é a própria mensalidade, então uma acompanha a outra.
+  const feeIsSubscription =
+    previous !== undefined &&
+    (previous.pricing.monthlySubscription.value ?? 0) > 0 &&
+    previous.pricing.monthlySubscription.value === previous.pricing.evaluationFee.value;
+  const ownPayoutCycle =
+    previous &&
+    previous.fundedRules.payoutCycleDays.value !== previous.fundedRules.minProfitableDays.value
+      ? previous.fundedRules.payoutCycleDays
+      : undefined;
+  const ownFundedDailyLoss =
+    previous &&
+    (previous.fundedRules.dailyLossLimit.methodology !==
+      previous.evaluationRules.dailyLossLimit.methodology ||
+      previous.fundedRules.dailyLossLimit.amountUsd.value !==
+        previous.evaluationRules.dailyLossLimit.amountUsd.value)
+      ? previous.fundedRules.dailyLossLimit
+      : undefined;
   const parseOptionalPositive = (raw: string): number | null => {
     const trimmed = raw.trim();
     if (!trimmed) return null;
@@ -191,7 +228,7 @@ function formToPreset(form: FirmFormState): PropFirmPreset {
 
   return buildFirmPreset({
     id: form.id,
-    firmId: form.name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+    firmId: firmIdFromName(form.name),
     planId: form.id,
     name: form.name.trim(),
     model: form.model.trim(),
@@ -206,8 +243,14 @@ function formToPreset(form: FirmFormState): PropFirmPreset {
       currency: 'USD',
       evaluationFee: makeUserAssumed(Math.max(0, form.evaluationFeeUsd), 'Definido pelo usuário', today),
       activationFee: makeUserAssumed(Math.max(0, form.activationFeeUsd), 'Definido pelo usuário', today),
-      resetFee: makeUserAssumed(Math.max(0, form.evaluationFeeUsd), 'Estimado igual à taxa', today),
-      monthlySubscription: makeUserAssumed(0, 'Definido pelo usuário', today),
+      resetFee:
+        ownResetFee ??
+        makeUserAssumed(Math.max(0, form.evaluationFeeUsd), 'Estimado igual à taxa', today),
+      monthlySubscription: makeUserAssumed(
+        feeIsSubscription ? Math.max(0, form.evaluationFeeUsd) : 0,
+        'Definido pelo usuário',
+        today
+      ),
     },
     evaluationRules: {
       phase1TargetUsd: makeUserAssumed(Math.max(0, form.phase1TargetUsd), undefined, today),
@@ -236,14 +279,16 @@ function formToPreset(form: FirmFormState): PropFirmPreset {
       weekendHoldingRestricted: null,
     },
     fundedRules: {
-      dailyLossLimit: makeDailyLossRule(
-        form.dailyLossLimitUsd > 0 ? form.dailyLossLimitUsd : null,
-        form.dailyLossLimitUsd > 0 ? 'balance_based' : 'none',
-        'user_assumed',
-        '17:00',
-        'America/New_York',
-        today
-      ),
+      dailyLossLimit:
+        ownFundedDailyLoss ??
+        makeDailyLossRule(
+          form.dailyLossLimitUsd > 0 ? form.dailyLossLimitUsd : null,
+          form.dailyLossLimitUsd > 0 ? 'balance_based' : 'none',
+          'user_assumed',
+          '17:00',
+          'America/New_York',
+          today
+        ),
       maxDrawdown: makeDrawdownRule(
         Math.max(100, form.fundedMaxDrawdownUsd),
         form.fundedDrawdownMethod,
@@ -260,7 +305,8 @@ function formToPreset(form: FirmFormState): PropFirmPreset {
       maxPayoutUsd: makeUserAssumed(maxPayout, undefined, today),
       maxWithdrawalPct: makeUserAssumed(100, undefined, today),
       payoutFrequency: 'Definido pelo usuário',
-      payoutCycleDays: makeUserAssumed(Math.max(1, form.minProfitableDays), undefined, today),
+      payoutCycleDays:
+        ownPayoutCycle ?? makeUserAssumed(Math.max(1, form.minProfitableDays), undefined, today),
       profitSplitPct: makeUserAssumed(Math.max(1, Math.min(100, form.profitSplitPct)), undefined, today),
       refundOnFirstPayout: makeUserAssumed(form.refundOnFirstPayout, undefined, today),
     },
@@ -321,7 +367,7 @@ export function PropFirmsModule({
   const handleSubmitEdit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingFirm || !editingFirm.name.trim()) return;
-    onSaveFirm(formToPreset(editingFirm));
+    onSaveFirm(formToPreset(editingFirm, firms.find((f) => f.id === editingFirm.id)));
     setEditingFirm(null);
   };
 
@@ -558,6 +604,14 @@ export function PropFirmsModule({
                           {/* Stage H · G8 — compatibilidade econômica do preset
                               (fonte única: assessEconomicCompatibility). */}
                           <EconomicCompatibilityBadge preset={firm} />
+                          {getPolicyBadges(firm.firmId).map((text) => (
+                            <span
+                              key={text}
+                              className="rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-300"
+                            >
+                              {text}
+                            </span>
+                          ))}
                         </div>
                         <div className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
                           {firm.model} · {firm.category} · {firm.evaluationType}
@@ -802,6 +856,7 @@ export function PropFirmsModule({
                     <td className="px-6 py-3">
                       <div className="font-medium text-slate-900 dark:text-slate-100">
                         {sim.firmName} — {sim.firmModel}
+                        <HedgeUnauthorizedTag firmId={firmIdFromName(sim.firmName)} className="ml-1.5" />
                       </div>
                       <div className="text-xs text-slate-500 dark:text-slate-400">
                         {new Date(sim.createdAt).toLocaleString('pt-BR')} · Bônus {sim.bonusPct}%

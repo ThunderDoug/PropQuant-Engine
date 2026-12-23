@@ -32,6 +32,7 @@ import {
   RandomSimulationOptions,
 } from '../utils/quantEngine';
 import { validateFirmContract } from '../utils/contractual';
+import { HedgeUnauthorizedTag } from './HedgeUnauthorizedTag';
 
 interface DailySimulationModuleProps {
   firm: PropFirmPreset;
@@ -508,6 +509,7 @@ export function DailySimulationModule({
           <div className="text-xs text-slate-500 dark:text-slate-400">
             Hedge Acumulado na Corretora
           </div>
+          <HedgeUnauthorizedTag firmId={firm.firmId} className="mt-1" />
           <div
             className={`mt-1.5 font-mono text-xl font-bold tabular-nums ${
               summary.brokerCumulativePnlUsd >= 0
@@ -1002,6 +1004,7 @@ export function DailySimulationModule({
                           : 'Desligado'}
                       </span>
                     </div>
+                    <HedgeUnauthorizedTag firmId={firm.firmId} />
                   </div>
                 )}
                 <div className="flex items-center justify-between text-slate-500 dark:text-slate-400">
@@ -1060,6 +1063,7 @@ export function DailySimulationModule({
                 <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
                   Curva de P&L na fase atual da mesa comparada ao hedge acumulado e transição automática para Funded
                 </p>
+                <HedgeUnauthorizedTag firmId={firm.firmId} className="mt-2" />
               </div>
               <div className="flex flex-wrap items-center gap-4 text-xs text-slate-500 dark:text-slate-400">
                 <span className="inline-flex items-center gap-1.5">
@@ -1687,6 +1691,7 @@ export function DailySimulationModule({
                     )}
                   </button>
                 </div>
+                <HedgeUnauthorizedTag firmId={firm.firmId} className="mt-1" />
                 <div className="mt-2 font-mono text-2xl font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
                   {hedgeDuringFunded ? formatLot(funded101Outputs.brokerHedgeLot) : '0.00'}
                 </div>
@@ -1711,6 +1716,7 @@ export function DailySimulationModule({
             </div>
 
             <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+              <HedgeUnauthorizedTag firmId={firm.firmId} className="justify-self-start md:col-span-2" />
               {/* Dia Normal */}
               <div className="rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-[#111827]">
                 <div className="flex items-baseline justify-between">

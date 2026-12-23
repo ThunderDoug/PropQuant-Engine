@@ -7,12 +7,14 @@ import {
   MarginCalculationBasis,
 } from '../types/quant';
 import { formatFactor, formatUsd } from '../utils/quantEngine';
+import { HedgeUnauthorizedTag } from './HedgeUnauthorizedTag';
 
 interface CapitalBonusModuleProps {
   inputs: CapitalBonusInputs;
   outputs: CapitalBonusOutputs;
   drawdownUsd: number;
   hedgeFactor: number;
+  firmId?: string;
   onChange: (next: CapitalBonusInputs) => void;
   onConsultIntent: (intent: ConsultIntent, prompt: string) => void;
 }
@@ -22,6 +24,7 @@ export function CapitalBonusModule({
   outputs,
   drawdownUsd,
   hedgeFactor,
+  firmId,
   onChange,
   onConsultIntent,
 }: CapitalBonusModuleProps) {
@@ -244,6 +247,7 @@ export function CapitalBonusModule({
               <div className="text-xs text-slate-500 dark:text-slate-400">
                 Depósito Real Exigido
               </div>
+              <HedgeUnauthorizedTag firmId={firmId} className="mt-1" />
               <div className="mt-2 font-mono text-2xl font-bold text-emerald-600 dark:text-emerald-400">
                 {formatUsd(outputs.realDepositUsd)}
               </div>
@@ -271,6 +275,7 @@ export function CapitalBonusModule({
               <h3 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
                 Comparativo de Eficiência de Capital por Modalidade
               </h3>
+              <HedgeUnauthorizedTag firmId={firmId} className="mt-2" />
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
