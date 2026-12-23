@@ -238,7 +238,8 @@ test('composição: pagamento exige motor ELEGÍVEL E ciclo ELEGÍVEL (camada do
   // não alterada por esta tarefa; o fail-closed 'missing' está provado em
   // fundingPipsEconomic.test.tsx §E5). A camada de ciclo é que impõe as
   // condições On Demand que o motor NÃO conhece (35% + 7 dias qualificados).
-  const firm = fp('funding-pips-pro-100k');
+  const source = fp('funding-pips-pro-100k');
+  const firm = { ...source, fundedRules: { ...source.fundedRules, maxPayoutUsd: { ...source.fundedRules.maxPayoutUsd, value: 10000, status: 'verified' as const } } };
   const eligibility = evaluatePayoutEligibility(
     firm.accountSize + 3500,
     INPUT_OK.fundedStepsNetUsd.map((netMesaPnlUsd) => ({ netMesaPnlUsd })),

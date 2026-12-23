@@ -314,14 +314,9 @@ test('MC: taxa de reembolso do 4º payout reflete o contrato (refundOnPayoutNumb
   assert.ok(s.avgGrossPayoutsReceivedUsd >= 0);
 });
 
-test('MC decomposição anti-monotonicidade: prop-side ↑ mas consolidado ↓ — mecanismo decomposto', () => {
-  // FENÔMENO REAL (não defeito do estimador): no modo include_dd o fator de
-  // hedge F=1,0549 supera o split 0,80 — cada dólar de lucro no lado da mesa
-  // rende 0,80 (só em payouts elegíveis, com gates de ciclo/mínimo) mas liquida
-  // 1,0549 de perda no espelho TODO DIA; breach terminal ainda lança fora
-  // ganhos não sacados. Resultado: win rate maior ⇒ mais payouts (canal
-  // monotônico) porém líquido consolidado PIOR. Decomposição validada nos
-  // dois canais abaixo (CRN por run, seed fixa ⇒ determinístico).
+test('MC fail-closed: teto FP desconhecido impede receipts assumidos no modo lifecycle', () => {
+  // Sem teto contratual publicado, o motor não presume payout ilimitado.
+  // Este teste não faz afirmação de calibração nem reconstrói a análise econômica histórica.
   const opts = {
     numRuns: 300,
     maxDays: 50,
@@ -333,25 +328,10 @@ test('MC decomposição anti-monotonicidade: prop-side ↑ mas consolidado ↓ �
   const low = runMonteCarloSimulation(std100k, arbMc, mcF, { ...opts, winRatePct: 40 });
   const high = runMonteCarloSimulation(std100k, arbMc, mcF, { ...opts, winRatePct: 70 });
 
-  // Canal 1 — lado da mesa: métricas de payout são monotônicas em win rate
-  assert.ok(
-    high.payoutSuccessRatePct > low.payoutSuccessRatePct,
-    `payoutRate: ${high.payoutSuccessRatePct} > ${low.payoutSuccessRatePct}`
-  );
-  assert.ok(high.avgPayoutsPerRun > low.avgPayoutsPerRun, 'payouts por run crescem com win rate');
-
-  // Canal 2 — consolidado (mesa + espelho − taxas): ANTI-monotônico por construção
-  assert.ok(
-    high.expectedNetUsd < low.expectedNetUsd,
-    `consolidado deve piorar com WR alto no modo include_dd (${high.expectedNetUsd} vs ${low.expectedNetUsd})`
-  );
-  // O gap é maior que a assimetria de payouts: os ganhos não sacados somem no
-  // stop enquanto o espelho já liquidou — mecanismo registrado no doc de
-  // compatibilidade econômica §decomposição.
-  assert.ok(
-    low.expectedNetUsd - high.expectedNetUsd > 1000,
-    'gap anti-monotônico material (não ruído)'
-  );
+  assert.equal(low.payoutSuccessRatePct, 0, 'cap desconhecido bloqueia receipts no WR baixo');
+  assert.equal(high.payoutSuccessRatePct, 0, 'cap desconhecido bloqueia receipts no WR alto');
+  assert.equal(low.avgAssumedPaidNetPayoutUsd, 0);
+  assert.equal(high.avgAssumedPaidNetPayoutUsd, 0);
 });
 
 test('MC convergência: SEM e largura do IC95 caem com N (funding-pips-std-100k)', () => {
