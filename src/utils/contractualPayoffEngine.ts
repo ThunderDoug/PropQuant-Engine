@@ -8,6 +8,7 @@
 
 import type { PayoutCycleHistory, PropFirmPreset } from '../types/quant.ts';
 import {
+  allowsUncoveredPayout,
   evaluateConsistency,
   evaluatePayoutEligibility,
   roundCurrency,
@@ -19,6 +20,25 @@ export type ContractualPayoffPhase =
   | 'evaluation_phase_1'
   | 'evaluation_phase_2'
   | 'funded';
+
+/**
+ * Dados da regra operacional "só sacar após cobrir hedge + taxas" (na diária e no
+ * Monte Carlo: `requireHedgeCoverageForPayout`). Não é regra contratual. Os
+ * campos são opcionais porque o chamador pode não ter o dado; faltando um deles,
+ * ou sendo inválido, o saque é bloqueado e nada é presumido.
+ */
+export interface HedgeCoverageInput {
+  /** Hedge continua ativo na Funded. */
+  hedgeDuringFunded?: boolean;
+  /** P&L acumulado do hedge na corretora, já com custos de execução. */
+  brokerPnlToDateUsd?: number;
+  /** Taxas pagas até aqui (avaliação, assinatura e ativação). */
+  feesPaidToDateUsd?: number;
+  /** Reembolso de taxa já recebido, mais o que este saque liberaria. */
+  feeRefundIfPaidUsd?: number;
+  /** Maior marca da conta, incluindo este pregão: define o piso após o saque. */
+  highWaterMarkUsd?: number;
+}
 
 export interface ContractualAccountState {
   phase: ContractualPayoffPhase;
@@ -34,6 +54,8 @@ export interface ContractualAccountState {
   payoutCycleHistory?: PayoutCycleHistory;
   /** Meta operacional de lucro para pedir o saque; não é regra contratual. */
   payoutTargetUsd?: number;
+  /** Presente = cobertura de hedge + taxas exigida para sacar; ausente = regra desligada. */
+  hedgeCoverage?: HedgeCoverageInput;
   /** Number of elapsed trading days in the current evaluation phase. */
   priorTradingDays?: number;
   /** Optional override for the phase target when modeling a custom plan. */
@@ -96,6 +118,18 @@ export interface JointContractualPayoffSummary {
 
 function finiteNonNegative(value: number): boolean {
   return Number.isFinite(value) && value >= 0;
+}
+
+/** Nomes dos dados de cobertura que faltam ou não são utilizáveis. */
+function missingHedgeCoverageInputs(coverage: HedgeCoverageInput): string[] {
+  const usable: Record<keyof HedgeCoverageInput, boolean> = {
+    hedgeDuringFunded: typeof coverage.hedgeDuringFunded === 'boolean',
+    brokerPnlToDateUsd: Number.isFinite(coverage.brokerPnlToDateUsd),
+    feesPaidToDateUsd: finiteNonNegative(coverage.feesPaidToDateUsd ?? NaN),
+    feeRefundIfPaidUsd: finiteNonNegative(coverage.feeRefundIfPaidUsd ?? NaN),
+    highWaterMarkUsd: Number.isFinite(coverage.highWaterMarkUsd),
+  };
+  return Object.entries(usable).filter(([, ok]) => !ok).map(([name]) => name);
 }
 
 function blockedResult(
@@ -256,17 +290,23 @@ export function calculateContractualPayoff(
     ...(accountState.priorDailyPnlUsd ?? []).map((netMesaPnlUsd) => ({ netMesaPnlUsd })),
     { netMesaPnlUsd: scenarioOutcome.grossPnlUsd },
   ];
+  const coverage = accountState.hedgeCoverage;
+  const missingCoverageInputs = coverage ? missingHedgeCoverageInputs(coverage) : [];
+  const requireHedgeCoverage = coverage !== undefined && missingCoverageInputs.length === 0;
   const payout = evaluatePayoutEligibility(
     roundCurrency(firm.accountSize + cumulativeProfit),
     fundedSteps,
     firm,
     undefined,
     accountState.payoutTargetUsd,
-    (accountState.payoutsReceivedUsd ?? 0) > 0 || accountState.payoutCycleHistory
+    (accountState.payoutsReceivedUsd ?? 0) > 0 || accountState.payoutCycleHistory || requireHedgeCoverage
       ? {
-          brokerCumulativePnlUsd: 0,
-          feesPaidCumulativeUsd: 0,
-          feeRefundUsd: 0,
+          // Sem a regra de cobertura estes valores não decidem nada.
+          brokerCumulativePnlUsd: requireHedgeCoverage ? coverage.brokerPnlToDateUsd! : 0,
+          feesPaidCumulativeUsd: requireHedgeCoverage ? coverage.feesPaidToDateUsd! : 0,
+          feeRefundUsd: requireHedgeCoverage ? coverage.feeRefundIfPaidUsd! : 0,
+          requireHedgeCoverage,
+          highWaterMarkUsd: requireHedgeCoverage ? coverage.highWaterMarkUsd : undefined,
           payoutsReceivedCumulativeUsd: accountState.payoutsReceivedUsd,
           payoutsCompletedCount: accountState.payoutsCompletedCount,
           payoutCycleStrikeWarnings: accountState.payoutCycleHistory?.strikeWarnings,
@@ -280,12 +320,22 @@ export function calculateContractualPayoff(
     scenarioOutcome.payoutStatus === 'pending' ||
     scenarioOutcome.payoutStatus === 'approved';
 
-  const blockers = [...payout.blockedReasons];
+  // A cobertura é operacional: bloqueia o pagamento, não muda `payoutContractuallyEligible`.
+  const uncoveredPayoutAllowed = allowsUncoveredPayout(
+    payout,
+    requireHedgeCoverage,
+    coverage?.hedgeDuringFunded ?? false
+  );
+  const blockers = uncoveredPayoutAllowed ? [] : [...payout.blockedReasons];
   if (!scenarioAllowsPayout) {
     blockers.push(`Scenario payout status "${scenarioOutcome.payoutStatus}" does not permit a payout.`);
   }
 
-  const payable = payout.isContractuallyEligible && scenarioAllowsPayout;
+  if (missingCoverageInputs.length > 0) {
+    blockers.push(`Hedge coverage is required but its inputs are missing or invalid: ${missingCoverageInputs.join(', ')}.`);
+  }
+
+  const payable = blockers.length === 0;
   return {
     firmId: firm.firmId,
     firmName: firm.name,

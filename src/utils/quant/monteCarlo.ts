@@ -14,6 +14,7 @@ import {
 } from './daily';
 import { ContractIncompleteError } from './errors';
 import {
+  allowsUncoveredPayout,
   evaluateConsistency,
   evaluatePayoutEligibility,
   getFundedContractMinDays,
@@ -790,11 +791,7 @@ export function runMonteCarloSimulation(
               status = 'Aprovado para Saque';
             }
           } else if (
-            requireHedgeCoverageForPayout &&
-            eligibility.isContractuallyEligible &&
-            !eligibility.coversHedgeAndFees &&
-            (hedgeDuringFunded || eligibility.isSinglePayoutCappedBelowBreakEven) &&
-            eligibility.postPayoutDrawdownRemainingUsd >= 50
+            allowsUncoveredPayout(eligibility, requireHedgeCoverageForPayout, hedgeDuringFunded)
           ) {
             bookPayout();
             startNextPayoutCycle();

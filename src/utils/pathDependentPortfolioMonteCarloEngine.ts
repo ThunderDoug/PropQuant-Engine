@@ -20,7 +20,9 @@ import {
   type JointScenarioTemplate,
 } from './jointScenarioEngine.ts';
 
-export interface PathDependentPortfolioAccount extends LifecycleAccountConfig {
+/** Sem a regra de cobertura de hedge: os cenários sorteados não trazem P&L de corretora nem taxas. */
+export interface PathDependentPortfolioAccount
+  extends Omit<LifecycleAccountConfig, 'requireHedgeCoverageForPayout' | 'hedgeDuringFunded'> {
   /** Non-negative multiplier applied to signed daily P&L and intraday excursions. */
   hedgeRatio: number;
   /** Explicit upfront cash commitment, such as evaluation or activation fees. */

@@ -3,6 +3,7 @@ import { validateFirmContract } from '../contractual.ts';
 import { ContractIncompleteError } from './errors';
 import { computePhaseDrawdownFloor } from './drawdown';
 import {
+  allowsUncoveredPayout,
   evaluateConsistency,
   evaluatePayoutEligibility,
   getFundedContractMinDays,
@@ -674,11 +675,7 @@ export function runDailySimulation(
           // dias/consistência/janela em cada payout (704-710). Paridade
           // verificada nos testes stageG.
         } else if (
-          requireHedgeCoverageForPayout &&
-          eligibility.isContractuallyEligible &&
-          !eligibility.coversHedgeAndFees &&
-          (hedgeDuringFunded || eligibility.isSinglePayoutCappedBelowBreakEven) &&
-          eligibility.postPayoutDrawdownRemainingUsd >= 50
+          allowsUncoveredPayout(eligibility, requireHedgeCoverageForPayout, hedgeDuringFunded)
         ) {
           // Executa saque intermediário do ciclo atual para abater o custo do hedge (reduzindo F no ciclo seguinte)
           // e mantém a conta Funded operando até o saldo consolidado ficar estritamente positivo (> $0).

@@ -20,7 +20,7 @@ These existed in R2 and were not changed.
 1. **Qualifying days after a payout.** The lifecycle resets them only when the preset has `requireCycleNetProfit` or a Funding Pips profile. The Monte Carlo always resets them. Over 60 presets and 100 random paths each, the first payout day matched on every preset that runs. Later payout days differed on 18 presets, so lifecycle and Monte Carlo totals over several payouts are not interchangeable for them:
    `lucid-50k-flex`, `apex-50k`, `apex-50k-eod-pa`, `apex-25k-eod`, `tradeify-select-flex-50k`, `tradeify-select-flex-25k`, `alpha-futures-zero-50k`, `fff-premier-plus-eod-50k`, `fff-prime-50k`, `bulenox-momentum-50k`, `bulenox-momentum-25k`, `uprofit-day-eod-50k`, `uprofit-25k-eod`, `fundednext-futures-flex-50k`, `fundednext-futures-flex-25k`, `ftmo-1step-50k-cfd`, `fxify-futures-expert-50k`, `elite-trader-1step-50k`.
    Which behavior is right depends on each firm's terms and was not decided here.
-2. **Daily and lifecycle** also differ at or before the first payout for `ftmo-1step-50k-cfd` (72 of 100 paths) and `fxify-futures-expert-50k` (7 of 100). The cause was not investigated.
+2. **Daily and lifecycle** also differ at or before the first payout for `ftmo-1step-50k-cfd` (72 of 100 paths) and `fxify-futures-expert-50k` (7 of 100). Investigated later: only Daily had been given the hedge-coverage rule. The lifecycle now accepts it, and with the same inputs the first payouts match. See `daily-lifecycle-first-payout-parity.md`.
 3. **`blue-guardian-50k`** cannot run in the lifecycle: its `payoutCycleDays` is missing, and the engine refuses it.
 
 ## B · On Demand and Striking warnings

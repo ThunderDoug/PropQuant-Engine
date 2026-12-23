@@ -44,8 +44,20 @@ export interface LifecycleAccountConfig {
   initialPayoutsCompletedCount?: number;
   /** Histórico do ciclo de saque (On Demand). Ausente = desconhecido = bloqueado. */
   payoutCycleHistory?: PayoutCycleHistory;
-  /** Meta operacional de lucro para pedir o saque; ausente = sem meta. */
+  /**
+   * Meta operacional de lucro para pedir o saque; ausente = sem meta. A diária e o
+   * Monte Carlo sempre têm meta (`payoutGrossProfitUsd`, no mínimo US$ 100): para
+   * comparar os motores, informe aqui o mesmo valor.
+   */
   payoutTargetUsd?: number;
+  /**
+   * Regra operacional "só sacar após cobrir hedge + taxas", como na diária e no
+   * Monte Carlo. Ausente = desligada. Ligada, exige `hedgeDuringFunded` e os dados
+   * de hedge do dia; sem eles o saque fica bloqueado.
+   */
+  requireHedgeCoverageForPayout?: boolean;
+  /** Hedge continua ativo na Funded; só é lido com a regra acima ligada. */
+  hedgeDuringFunded?: boolean;
 }
 
 export interface LifecycleScenarioAccount {
@@ -64,6 +76,14 @@ export interface LifecycleScenarioAccount {
   realizedPayoutUsd?: number;
   /** Striking System warnings on record at the end of this day (running total, not the increment). */
   strikeWarningsToDate?: number;
+  /**
+   * Broker hedge P&L, fees paid and fee refund at the end of this day (running
+   * totals, not the increment). Read only when `requireHedgeCoverageForPayout` is on.
+   */
+  brokerPnlToDateUsd?: number;
+  feesPaidToDateUsd?: number;
+  /** Refund already received plus the one a payout today would release. */
+  feeRefundIfPaidUsd?: number;
 }
 
 export interface LifecycleScenario {
@@ -515,6 +535,13 @@ export function runContractualLifecycleSimulation(
         ? `${violation};max_drawdown_breached`
         : 'max_drawdown_breached';
 
+      const highWaterMarkUsd = Math.max(
+        state.highWaterMarkUsd,
+        intradayDrawdown
+          ? (dailyRules.drawdown.basis === 'equity' ? openingEquity : openingBalance) + peakPnl
+          : closingValue
+      );
+
       state.payoutCycleHistory = withStrikeWarnings(state.payoutCycleHistory, path.strikeWarningsToDate);
       const nextCumulative = state.cumulativeProfitUsd + dailyPnl;
       const payoff = calculateContractualPayoff({
@@ -529,6 +556,15 @@ export function runContractualLifecycleSimulation(
           payoutTargetUsd: account.payoutTargetUsd,
           payoutCycleHistory: account.firm.fundedRules.payoutCycleProfileId
             ? state.payoutCycleHistory
+            : undefined,
+          hedgeCoverage: account.requireHedgeCoverageForPayout
+            ? {
+                hedgeDuringFunded: account.hedgeDuringFunded,
+                brokerPnlToDateUsd: path.brokerPnlToDateUsd,
+                feesPaidToDateUsd: path.feesPaidToDateUsd,
+                feeRefundIfPaidUsd: path.feeRefundIfPaidUsd,
+                highWaterMarkUsd,
+              }
             : undefined,
         } satisfies ContractualAccountState,
         scenarioOutcome: { ...outcome, grossPnlUsd: dailyPnl, accountStatus: violation ? 'breached' : outcome.accountStatus },
@@ -548,12 +584,7 @@ export function runContractualLifecycleSimulation(
         state.status = outcome.accountStatus === 'restricted' || outcome.accountStatus === 'terminated' ? outcome.accountStatus : 'breached';
         transitions.push({ scenarioId: scenario.scenarioId, accountId: id, from: state.phase, to: state.status, reason: violation });
       } else {
-        const highWaterMarkBasis = dailyRules.drawdown.methodology.includes('intraday')
-          ? (dailyRules.drawdown.basis === 'equity'
-            ? openingEquity + peakPnl
-            : openingBalance + peakPnl)
-          : (dailyRules.drawdown.basis === 'equity' ? state.equityUsd : state.balanceUsd);
-        state.highWaterMarkUsd = Math.max(state.highWaterMarkUsd, highWaterMarkBasis);
+        state.highWaterMarkUsd = highWaterMarkUsd;
         state.payoutCycleElapsedDays += 1;
       }
 

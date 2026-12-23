@@ -495,6 +495,27 @@ export function evaluatePayoutEligibility(
   };
 }
 
+/** Espaço mínimo até o piso para sacar sem cobertura e a conta seguir operando. */
+const MIN_ROOM_AFTER_UNCOVERED_PAYOUT_USD = 50;
+
+/**
+ * Regra operacional (não contratual) da diária, do Monte Carlo e do lifecycle:
+ * com cobertura exigida e ainda não atingida, um saque permitido pelo contrato
+ * só sai para abater o custo do hedge e se a conta continuar com espaço até o piso.
+ */
+export function allowsUncoveredPayout(
+  eligibility: PayoutEligibilityResult,
+  requireHedgeCoverage: boolean,
+  hedgeDuringFunded: boolean
+): boolean {
+  return (
+    requireHedgeCoverage &&
+    eligibility.isContractuallyEligible &&
+    !eligibility.coversHedgeAndFees &&
+    (hedgeDuringFunded || eligibility.isSinglePayoutCappedBelowBreakEven) &&
+    eligibility.postPayoutDrawdownRemainingUsd >= MIN_ROOM_AFTER_UNCOVERED_PAYOUT_USD
+  );
+}
 
 export interface Funded101StageConfig {
   enabled: boolean;
