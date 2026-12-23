@@ -4,6 +4,8 @@ Scope: `ftmo-1step-50k-cfd` and `fxify-futures-expert-50k`. Base: `4b390243989c4
 
 All paths, fees and hedges below are synthetic. Matching engines means they apply the same rules to the same inputs. It does not verify the firms' contracts.
 
+> **Update, engine `r10`.** Both presets now have a different floor after a payout (`post-payout-drawdown-contractual-verification.md`). With it, a payout always leaves more than $50 of room, so the coverage rule no longer blocks one on these paths and the 72 and 7 become 0. The numbers below describe the previous floor, which the tests keep in a fixture.
+
 ## Result
 
 The two engines were not given the same inputs. The R3 comparison ran Daily with "only withdraw after covering hedge + fees" switched on and a $1,000,000 fee. The lifecycle had no way to receive that rule. It now has one, and with the same inputs the first payout matches on every path tested.

@@ -30,6 +30,7 @@ import {
 } from '../utils/history';
 import { formatUsd } from '../utils/quantEngine';
 import { payoutCashFromRecord } from '../utils/payoutCash';
+import { getScenarioComparisonNotice } from '../utils/quant/savedScenarioEvidence';
 import { HedgeStatusTag } from './HedgeStatusTag';
 import { PayoutCashPanel } from './PayoutCashPanel';
 import { firmIdFromName } from '../data/firmPolicies';
@@ -219,6 +220,8 @@ export function HistoryModule({
   };
 
   const scenarioSelected = selectedRecords.filter((r) => r.type === 'scenario_save').slice(0, 2);
+  const [scenarioA, scenarioB] = scenarioSelected;
+  const comparisonNotice = scenarioA && scenarioB ? getScenarioComparisonNotice(scenarioA, scenarioB) : null;
 
   const jumpToRecord = (id: string) => {
     // Localiza o registro e ajusta a página para exibi-lo.
@@ -467,6 +470,11 @@ export function HistoryModule({
           <h3 className="mb-2 text-sm font-semibold text-slate-800 dark:text-slate-100">
             Comparação de cenários — {scenarioSelected[0].id} vs {scenarioSelected[1].id}
           </h3>
+          {comparisonNotice && (
+            <p role="alert" className="mb-2 text-xs font-semibold text-amber-700 dark:text-amber-300">
+              {comparisonNotice}
+            </p>
+          )}
           <div className="max-h-64 overflow-auto rounded-lg border border-slate-200 bg-white p-3 dark:border-slate-700 dark:bg-[#0B0F17]">
             {(() => {
               const volatile = /^(scenarioId|scenarioName|createdAt)\b/;

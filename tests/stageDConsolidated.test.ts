@@ -442,9 +442,9 @@ test('D7 · isolamento cross-program: namespaces, facetas distintas, nada herdad
 // Objetivo 8 (guarda) — Stage D NÃO é release: versão permanece
 // ---------------------------------------------------------------------------
 
-test('D8 · guarda de release: CURRENT_CATALOG_VERSION inalterado (v4 não liberado)', () => {
-  assert.equal(CURRENT_CATALOG_VERSION, '2026-nov-contractual-v4');
-  // Stage D não tocou em catalogStorage/App — a versão segue sem release.
+test('D8 · guarda de release: CURRENT_CATALOG_VERSION é a v5 da correção do piso pós-saque; o registro da Stage C segue na v4', () => {
+  assert.equal(CURRENT_CATALOG_VERSION, '2026-nov-contractual-v5');
+  // Stage D não tocou em catalogStorage/App; o relatório dela é histórico.
   const stageC = JSON.parse(readFileSync('docs/audit/lucid-stage-c-coverage.json', 'utf8'));
   assert.equal(stageC.currentCatalogVersion, '2026-nov-contractual-v4');
 });

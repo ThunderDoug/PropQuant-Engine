@@ -2,6 +2,10 @@
  * Monte Carlo: a conta que o próprio saque deixa no piso de drawdown, ou abaixo
  * dele, está encerrada. Não opera mais, não conta dias e não recebe de novo.
  *
+ * Os presets usam as regras da r9 (fixtures/fundedRulesBeforeFloorCorrection.ts):
+ * é com elas que o motor tem de repetir as saídas congeladas. As regras atuais
+ * estão em tests/postPayoutFloor.test.ts.
+ *
  * Caminhos, taxas e regras alteradas são sintéticos. Regra, causa e limites em
  * docs/audit/monte-carlo-post-payout-terminal-state.md.
  */
@@ -16,6 +20,7 @@ import {
 } from '../src/utils/contractualLifecycleEngine.ts';
 import { aggregateMonteCarloRuns, type MonteCarloOptions, type MonteCarloRunOutcome } from '../src/utils/quant/monteCarlo.ts';
 import { computePhaseDrawdownFloor, isClosedByPayout, runMonteCarloSimulation } from '../src/utils/quantEngine.ts';
+import { withR9FundedRules } from './fixtures/fundedRulesBeforeFloorCorrection.ts';
 import { PAID_AGAIN_AFTER_CLOSURE, RUNS_BEFORE_CLOSURE } from './fixtures/monteCarloBeforePayoutClosure.ts';
 
 const FTMO = 'ftmo-1step-50k-cfd';
@@ -27,12 +32,12 @@ const sum = (values: number[]) => values.reduce((total, value) => total + value,
 const grossDebits = (ledger: MonteCarloRunLedger) => cents(sum(ledger.payouts.map((p) => p.grossAccountDebitUsd)));
 const netReceipts = (ledger: MonteCarloRunLedger) => cents(sum(ledger.payouts.map((p) => p.netReceiptUsd)));
 
-/** O preset já na conta funded, com regras trocadas só onde o teste pede. */
+/** O preset da r9 já na conta funded, com regras trocadas só onde o teste pede. */
 function funded(
   id: string,
   rules: { drawdownUsd?: number; maxPayoutCount?: number; lockAfterFirstPayout?: boolean } = {},
 ): PropFirmPreset {
-  const preset = structuredClone(BASE_CATALOG.find((f) => f.id === id)!);
+  const preset = withR9FundedRules(BASE_CATALOG.find((f) => f.id === id)!);
   preset.evaluationType = 'Instant';
   if (rules.drawdownUsd !== undefined) preset.fundedRules.maxDrawdown.amountUsd.value = rules.drawdownUsd;
   if (rules.maxPayoutCount !== undefined) {

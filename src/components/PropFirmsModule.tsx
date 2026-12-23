@@ -29,8 +29,8 @@ import {
 } from '../utils/contractual';
 import { firmIdFromName, getPolicyBadges } from '../data/firmPolicies';
 import { mergeFormEdit } from '../utils/presetEdit';
-import { exportSimulationsToCsv, formatFactor, formatLot, formatUsd } from '../utils/quantEngine';
-import { deriveEvidenceBadge } from '../utils/quant/savedScenarioEvidence';
+import { describeFundedFloorRule, exportSimulationsToCsv, formatFactor, formatLot, formatUsd } from '../utils/quantEngine';
+import { deriveEvidenceBadge, getEngineMismatchNotice } from '../utils/quant/savedScenarioEvidence';
 import { safeAppendHistoryRecord } from '../utils/history';
 // Stage F · transparência contratual (camada de apresentação + painéis + exports)
 import { presentPresetContractStatus, presentationBadge, type PresentationStatus } from '../utils/contractualPresentation';
@@ -583,6 +583,7 @@ export function PropFirmsModule({
                   const ddSwitchesInFunded =
                     firm.evaluationRules.maxDrawdown.methodology !==
                     firm.fundedRules.maxDrawdown.methodology;
+                  const fundedFloorRule = describeFundedFloorRule(firm);
                   return (
                     <tr
                       key={firm.id}
@@ -646,6 +647,11 @@ export function PropFirmsModule({
                         {ddSwitchesInFunded && (
                           <div className="text-[10px] text-amber-600 dark:text-amber-400">
                             Muda na Funded
+                          </div>
+                        )}
+                        {fundedFloorRule && (
+                          <div className="mt-0.5 max-w-44 whitespace-normal text-[10px] text-slate-500 dark:text-slate-400">
+                            Funded: {fundedFloorRule}
                           </div>
                         )}
                       </td>
@@ -873,6 +879,11 @@ export function PropFirmsModule({
                           </span>
                         );
                       })()}
+                      {sim.keyOutputs && getEngineMismatchNotice(sim.engineVersion) && (
+                        <div className="mt-1 text-[10px] text-amber-700 dark:text-amber-300">
+                          {getEngineMismatchNotice(sim.engineVersion)}
+                        </div>
+                      )}
                     </td>
                     <td className="px-4 py-3 text-right font-mono text-slate-800 dark:text-slate-200">
                       {formatFactor(sim.hedgeFactor)}x
@@ -1117,9 +1128,9 @@ export function PropFirmsModule({
                 >
                   <option value="static">Estático</option>
                   <option value="trailing_eod">Trailing EOD</option>
-                  <option value="trailing_eod_locked">Trailing EOD (Lock +$100)</option>
+                  <option value="trailing_eod_locked">Trailing EOD com trava (padrão +$100)</option>
                   <option value="trailing_intraday">Trailing Intradiário</option>
-                  <option value="trailing_intraday_locked">Trailing Intradiário (Lock +$100)</option>
+                  <option value="trailing_intraday_locked">Trailing Intradiário com trava (padrão +$100)</option>
                 </select>
               </div>
 
@@ -1154,9 +1165,9 @@ export function PropFirmsModule({
                 >
                   <option value="static">Estático</option>
                   <option value="trailing_eod">Trailing EOD</option>
-                  <option value="trailing_eod_locked">Trailing EOD (Lock +$100)</option>
+                  <option value="trailing_eod_locked">Trailing EOD com trava (padrão +$100)</option>
                   <option value="trailing_intraday">Trailing Intradiário</option>
-                  <option value="trailing_intraday_locked">Trailing Intradiário (Lock +$100)</option>
+                  <option value="trailing_intraday_locked">Trailing Intradiário com trava (padrão +$100)</option>
                 </select>
               </div>
 

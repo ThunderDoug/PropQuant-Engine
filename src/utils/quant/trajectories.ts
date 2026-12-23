@@ -3,7 +3,7 @@ import { calculateArbitrage } from './arbitrage';
 import { runDailySimulation } from './daily';
 import { createSeededPrng } from './prng';
 import { formatUsd } from './format';
-import { getPayoutCycleTradingDays, type Funded101StageConfig } from './eligibility';
+import { getPayoutCycleTradingDays, getWithdrawalPct, type Funded101StageConfig } from './eligibility';
 import type {
   ArbitrageInputs,
   DailyTradeEntry,
@@ -127,10 +127,7 @@ export function generateApprovalTrajectory(
   );
   const bufferUsd = firm.fundedRules.profitBufferUsd.value ?? 0;
   const minW = firm.fundedRules.minWithdrawalUsd.value ?? 100;
-  const maxWPct =
-    firm.fundedRules.maxWithdrawalPct.value && firm.fundedRules.maxWithdrawalPct.value > 0
-      ? firm.fundedRules.maxWithdrawalPct.value
-      : 100;
+  const maxWPct = getWithdrawalPct(firm, 0) || 100;
   // B-04: lucro mínimo para 1º saque segue a base contratual do teto.
   const withdrawalPctBase: WithdrawalPctBase =
     firm.fundedRules.maxWithdrawalPctBase?.value ?? 'profit_above_buffer';

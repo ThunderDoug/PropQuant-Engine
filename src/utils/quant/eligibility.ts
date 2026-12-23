@@ -1,5 +1,5 @@
 // Extraído de utils/quantEngine.ts pela B-12 — movimento puro (sem mudança de lógica).
-import { computePhaseDrawdownFloor } from './drawdown';
+import { computePhaseDrawdownFloor, peakAfterPayout } from './drawdown';
 import { formatUsd, roundCurrency, roundTo } from './format';
 import { FUNDING_PIPS_PAYOUT_CYCLES } from '../../data/fundingPipsPayoutCycles.ts';
 import { evaluatePayoutCycle } from './payoutCycle.ts';
@@ -103,10 +103,29 @@ export function getPayoutCapUsd(firm: PropFirmPreset, payoutsCompleted: number):
   return (tier?.capUsd ?? firm.fundedRules.maxPayoutUsd).value;
 }
 
-/** Verdadeiro quando a conta simulada já fez o último saque publicado. */
-export const hasReachedPayoutLimit = (firm: PropFirmPreset, payoutsCompleted: number): boolean => {
-  const limit = firm.fundedRules.maxPayoutCount?.value;
-  return limit != null && payoutsCompleted >= limit;
+/** Percentual máximo do próximo saque; `null` = sem limite percentual publicado. */
+export function getWithdrawalPct(firm: PropFirmPreset, payoutsCompleted: number): number | null {
+  const next = payoutsCompleted + 1;
+  const tier = (firm.fundedRules.withdrawalPctSchedule ?? [])
+    .filter((t) => t.fromPayout <= next)
+    .sort((a, b) => b.fromPayout - a.fromPayout)[0];
+  return (tier?.pct ?? firm.fundedRules.maxWithdrawalPct).value;
+}
+
+/**
+ * Verdadeiro quando a conta simulada já fez o último saque publicado: pelo número
+ * de saques ou pela soma bruta deles (`maxTotalPayoutsUsd`).
+ */
+export const hasReachedPayoutLimit = (
+  firm: PropFirmPreset,
+  payoutsCompleted: number,
+  grossPaidUsd = 0
+): boolean => {
+  const { maxPayoutCount, maxTotalPayoutsUsd } = firm.fundedRules;
+  return (
+    (maxPayoutCount?.value != null && payoutsCompleted >= maxPayoutCount.value) ||
+    (maxTotalPayoutsUsd?.value != null && grossPaidUsd >= maxTotalPayoutsUsd.value - 1e-8)
+  );
 };
 
 /** Contratos permitidos para o lucro atual da conta funded. */
@@ -347,12 +366,26 @@ export function evaluatePayoutEligibility(
       `Limite de ${rules.maxPayoutCount!.value} saques da conta simulada atingido: a mesa passa a avaliar a conta Live.`
     );
   }
-  const payoutCapUsd = getPayoutCapUsd(firm, payoutsCompleted);
+  const totalPayoutsCapUsd = rules.maxTotalPayoutsUsd?.value ?? null;
+  // Sem saque anterior a soma é zero; com saque, só a informada pelo motor.
+  const grossPaidUsd =
+    hedgeContext?.payoutsGrossDebitedCumulativeUsd ?? (payoutsCompleted === 0 ? 0 : null);
+  let payoutCapUsd = getPayoutCapUsd(firm, payoutsCompleted);
+  if (totalPayoutsCapUsd !== null) {
+    const remainingUsd =
+      grossPaidUsd === null ? 0 : roundCurrency(Math.max(0, totalPayoutsCapUsd - grossPaidUsd));
+    if (grossPaidUsd === null) {
+      blockedReasons.push('Soma bruta dos saques anteriores não informada: o teto total da conta não pode ser verificado.');
+    } else if (remainingUsd === 0) {
+      blockedReasons.push(
+        `Teto total de ${formatUsd(totalPayoutsCapUsd)} em saques da conta atingido: a mesa passa a avaliar a conta Live.`
+      );
+    }
+    payoutCapUsd = Math.min(payoutCapUsd ?? remainingUsd, remainingUsd);
+  }
   const withdrawableAboveBufferUsd = roundCurrency(Math.max(0, currentProfitUsd - requiredBufferUsd));
-  const maxPct =
-    rules.maxWithdrawalPct.value !== null && rules.maxWithdrawalPct.value > 0
-      ? Math.min(100, rules.maxWithdrawalPct.value)
-      : 100;
+  const publishedPct = getWithdrawalPct(firm, payoutsCompleted);
+  const maxPct = publishedPct !== null && publishedPct > 0 ? Math.min(100, publishedPct) : 100;
   // B-04/Q-09: base contratual do teto percentual. Default documentado
   // 'profit_above_buffer' quando ausente — validateFirmContract avisa quando a
   // base importa (buffer > 0) e não está verificada. Nunca premissa silenciosa.
@@ -364,7 +397,7 @@ export function evaluatePayoutEligibility(
       : withdrawableAboveBufferUsd;
   let grossEligibleWithdrawalUsd = roundCurrency(withdrawalBaseAmountUsd * (maxPct / 100));
 
-  if (payoutCapUsd !== null && payoutCapUsd > 0) {
+  if (payoutCapUsd !== null && (payoutCapUsd > 0 || totalPayoutsCapUsd !== null)) {
     grossEligibleWithdrawalUsd = roundCurrency(
       Math.min(grossEligibleWithdrawalUsd, payoutCapUsd)
     );
@@ -394,16 +427,18 @@ export function evaluatePayoutEligibility(
   const retainedBalanceUsd = roundCurrency(
     firm.accountSize + Math.max(0, currentProfitUsd - grossEligibleWithdrawalUsd)
   );
-  // Stage G (G2) · piso pós-saque usa o HWM REAL da fase quando informado:
-  // o saque reduz o equity corrente mas NUNCA reancora o piso trailing.
+  // Stage G (G2) · piso pós-saque usa o HWM REAL da fase quando informado: o
+  // saque reduz o equity corrente e só reancora o piso com `resetAfterPayout`.
   // Sem o campo, fallback legado phaseEquity (chamadores antigos bit-idênticos).
   const phaseHighWaterMark = hedgeContext?.highWaterMarkUsd ?? phaseEquity;
   const postPayoutFloor = computePhaseDrawdownFloor(
     firm.accountSize,
     rules.maxDrawdown.amountUsd.value ?? firm.maxDrawdownUsd,
     rules.maxDrawdown,
-    phaseHighWaterMark,
-    true
+    peakAfterPayout(firm.accountSize, rules.maxDrawdown, phaseHighWaterMark),
+    true,
+    // O saldo desta chamada também é um fechamento.
+    Math.max(phaseEquity, hedgeContext?.highestCloseUsd ?? phaseEquity)
   );
   const postPayoutDrawdownRemainingUsd = roundCurrency(Math.max(0, retainedBalanceUsd - postPayoutFloor));
 

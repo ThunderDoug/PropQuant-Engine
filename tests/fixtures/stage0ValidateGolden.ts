@@ -7,7 +7,9 @@
  *
  * Gerado em Stage 0 (não editar manualmente). As 5 entradas da Funding Pips foram
  * regeradas em 2026-12-22, quando a central de ajuda oficial confirmou daily
- * loss, ciclos, split e mínimo de saque; as outras 44 são as originais.
+ * loss, ciclos, split e mínimo de saque. Em 2026-12-23, com a verificação do piso
+ * pós-saque, a FXIFY Expert perdeu o aviso da base do teto (página oficial lida) e
+ * a Bulenox Momentum 25K ganhou o do DD da conta Master (sem fonte oficial lida).
  */
 export interface Stage0ValidateGoldenEntry {
   id: string;
@@ -479,9 +481,7 @@ export const STAGE0_VALIDATE_GOLDEN: readonly Stage0ValidateGoldenEntry[] = [
     "model": "Expert 50K (Nov/2026)",
     "isCompleteForSimulation": true,
     "missingCriticalFields": [],
-    "unverifiedWarnings": [
-      "Base do teto de saque não verificada — o motor usa o lucro acima do buffer; confirme se o firmante aplica o percentual sobre o lucro total"
-    ],
+    "unverifiedWarnings": [],
     "userAssumedFields": [],
     "verificationStatus": "unverified",
     "viability": "Moderada",
@@ -821,6 +821,7 @@ export const STAGE0_VALIDATE_GOLDEN: readonly Stage0ValidateGoldenEntry[] = [
     "missingCriticalFields": [],
     "unverifiedWarnings": [
       "Taxa de Ativação Funded pendente de verificação oficial",
+      "Drawdown Máximo (Funded) pendente de verificação oficial",
       "Buffer de Lucro (Funded) pendente de verificação oficial"
     ],
     "userAssumedFields": [],

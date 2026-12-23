@@ -171,6 +171,13 @@ export interface DrawdownRule {
   /** Após o 1º saque o piso salta para o nível de trava (inicial + lockOffsetUsd)
    *  — ex.: XFA Topstep, MLL = $0. */
   lockAfterFirstPayout?: boolean;
+  /** Cada saque recomeça o piso: o pico volta ao saldo inicial (piso = inicial − DD)
+   *  e o trailing sobe de novo a partir dali — ex.: FTMO 1-Step. */
+  resetAfterPayout?: boolean;
+  /** O que aciona a trava de um método `_locked`. Ausente = o mesmo pico que move o
+   *  piso. 'realized_profit' = lucro realizado (saldo de fechamento) de DD +
+   *  lockOffsetUsd; até lá o piso segue o pico flutuante sem teto — ex.: Elite. */
+  lockTrigger?: 'realized_profit';
 }
 
 export interface ConsistencyRule {
@@ -226,6 +233,11 @@ export interface FundedAccountRules {
   cycleProfitGoalUsd?: CycleProfitGoal;
   /** Tetos por número do saque; sem faixa aplicável vale `maxPayoutUsd`. */
   payoutCapSchedule?: PayoutCapTier[];
+  /** Percentual máximo por número do saque; sem faixa aplicável vale `maxWithdrawalPct`. */
+  withdrawalPctSchedule?: WithdrawalPctTier[];
+  /** Soma dos saques BRUTOS que a conta pode fazer na vida; atingida, a conta vai para
+   *  revisão. Ausente = nenhum total publicado. Não substitui o teto por saque. */
+  maxTotalPayoutsUsd?: ContractualValue<number>;
   /** Último saque da conta simulada (depois dele, revisão para conta Live).
    *  Ausente = nenhum limite publicado, o que NÃO garante saques ilimitados. */
   maxPayoutCount?: ContractualValue<number>;
@@ -243,6 +255,12 @@ export interface PayoutCapTier {
   /** Primeiro saque (1 = o primeiro) a que o teto se aplica. */
   fromPayout: number;
   capUsd: ContractualValue<number>;
+}
+
+export interface WithdrawalPctTier {
+  /** Primeiro saque (1 = o primeiro) a que o percentual se aplica. */
+  fromPayout: number;
+  pct: ContractualValue<number>;
 }
 
 export interface ScalingPlan {
@@ -552,17 +570,21 @@ export interface PayoutHedgeContext {
   payoutsReceivedCumulativeUsd?: number;
   /** Saques já concluídos: define teto por número e limite de saques. */
   payoutsCompletedCount?: number;
+  /** Soma BRUTA já sacada da conta: consome `maxTotalPayoutsUsd`. */
+  payoutsGrossDebitedCumulativeUsd?: number;
   requireHedgeCoverage?: boolean;
   hedgeDuringFunded?: boolean;
   effectiveFundedHedgeFactor?: number;
   minActiveDaysOverride?: number;
   /**
    * Stage G · HWM real da fase ao calcular o piso pós-saque. Um saque reduz o
-   * equity corrente mas NUNCA reancora o piso trailing (drawdown G2): sem este
-   * campo o cálculo cai no legado `phaseEquity` (subestima o piso quando
+   * equity corrente e só reancora o piso trailing quando o contrato diz isso
+   * (`resetAfterPayout`): sem este campo o cálculo cai no legado `phaseEquity` (subestima o piso quando
    * equity < hwm). Caller ausente mantém o fallback legado.
    */
   highWaterMarkUsd?: number;
+  /** Maior saldo de fechamento da fase: só decide a trava 'realized_profit'. */
+  highestCloseUsd?: number;
   payoutCycleBestDayBeforeCycleUsd?: number;
   payoutCycleStrikeWarnings?: number;
 }

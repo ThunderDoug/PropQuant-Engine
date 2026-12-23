@@ -3,7 +3,7 @@ import { validateFirmContract } from '../contractual.ts';
 import { createSeededPrng } from './prng';
 import { quantile as getQuantile, studentTCi95 } from './statistics';
 import { formatUsd, isFiniteNonNegative, roundCurrency, roundTo } from './format';
-import { computePhaseDrawdownFloor, isClosedByPayout } from './drawdown';
+import { computePhaseDrawdownFloor, isClosedByPayout, peakAfterPayout } from './drawdown';
 import {
   capDailyLossAtLimit,
   computeIntradayWorstEquity,
@@ -463,6 +463,7 @@ export function runMonteCarloSimulation(
     let terminalReason: MonteCarloTerminalReason | null = null;
     let phaseEquity = firm.accountSize;
     let phaseHighWaterMark = firm.accountSize;
+    let phaseHighestCloseUsd = firm.accountSize;
     let daysInPhase = 0;
     let phasePositiveDays: number[] = [];
     let fundedSteps: Array<{ netMesaPnlUsd: number }> = [];
@@ -520,7 +521,8 @@ export function runMonteCarloSimulation(
         activeDdLimit,
         activeDdRule,
         phaseHighWaterMark,
-        hasPaidOut
+        hasPaidOut,
+        phaseHighestCloseUsd
       );
       const remainingToFloorBefore = Math.max(10, phaseEquity - floorBefore);
       const effectiveLiquidationLoss =
@@ -658,7 +660,8 @@ export function runMonteCarloSimulation(
         activeDdLimit,
         activeDdRule,
         effectiveHwm,
-        hasPaidOut
+        hasPaidOut,
+        phaseHighestCloseUsd // o fechamento de hoje só aciona a trava a partir de amanhã
       );
       const phasePnl = nextEquity - firm.accountSize;
 
@@ -726,6 +729,7 @@ export function runMonteCarloSimulation(
       } else {
         phaseEquity = nextEquity;
         phaseHighWaterMark = effectiveHwm;
+        phaseHighestCloseUsd = Math.max(phaseHighestCloseUsd, nextEquity);
 
         if (!isFunded) {
           const evalConsistency = evaluateConsistency(
@@ -744,6 +748,7 @@ export function runMonteCarloSimulation(
             }
             phaseEquity = firm.accountSize;
             phaseHighWaterMark = firm.accountSize;
+            phaseHighestCloseUsd = firm.accountSize;
             daysInPhase = 0;
             phasePositiveDays = [];
             fundedSteps = [];
@@ -763,11 +768,13 @@ export function runMonteCarloSimulation(
               feeRefundUsd: totalFeeRefundIfPayoutToday,
               payoutsReceivedCumulativeUsd: payoutsReceivedTotalUsd,
               payoutsCompletedCount: payoutsCount,
+              payoutsGrossDebitedCumulativeUsd: payoutsGrossDebitedTotalUsd,
               requireHedgeCoverage: requireHedgeCoverageForPayout,
               hedgeDuringFunded,
               effectiveFundedHedgeFactor: appliedHedgeFactor,
               minActiveDaysOverride: hasExplicitFundedActiveDays ? fundedActiveDaysTarget : undefined,
               highWaterMarkUsd: phaseHighWaterMark,
+              highestCloseUsd: phaseHighestCloseUsd,
               payoutCycleStrikeWarnings: cycleHistory.strikeWarnings,
               payoutCycleBestDayBeforeCycleUsd: cycleHistory.bestDayBeforeCycleUsd,
             }
@@ -778,6 +785,7 @@ export function runMonteCarloSimulation(
             payoutsGrossDebitedTotalUsd += eligibility.grossEligibleWithdrawalUsd;
             feeRefundReceivedUsd = totalFeeRefundIfPayoutToday;
             phaseEquity = eligibility.retainedBalanceUsd;
+            phaseHighWaterMark = peakAfterPayout(firm.accountSize, activeDdRule, phaseHighWaterMark);
             payoutOccurredToday = true;
             payouts.push({
               day,
@@ -809,7 +817,7 @@ export function runMonteCarloSimulation(
             startNextPayoutCycle();
           }
           if (payoutOccurredToday && status === 'Em Andamento') {
-            if (journeyMode === 'lifecycle' && hasReachedPayoutLimit(firm, payoutsCount)) {
+            if (journeyMode === 'lifecycle' && hasReachedPayoutLimit(firm, payoutsCount, payoutsGrossDebitedTotalUsd)) {
               // Último saque publicado: a conta simulada acaba aqui. A conta Live não
               // é modelada, então nada é ganho nem perdido depois disso.
               status = 'Jornada Concluída';
@@ -819,7 +827,9 @@ export function runMonteCarloSimulation(
               // operaria no dia seguinte e poderia até receber de novo.
               isClosedByPayout(
                 phaseEquity,
-                computePhaseDrawdownFloor(firm.accountSize, activeDdLimit, activeDdRule, phaseHighWaterMark, true)
+                computePhaseDrawdownFloor(
+                  firm.accountSize, activeDdLimit, activeDdRule, phaseHighWaterMark, true, phaseHighestCloseUsd
+                )
               )
             ) {
               status = 'Reprovado (Stop)';

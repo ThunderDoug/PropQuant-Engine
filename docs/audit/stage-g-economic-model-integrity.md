@@ -44,7 +44,7 @@ no teste G6.
 | `static → accountSize−dd`; `trailing → hwm−dd`; `_locked → min(accountSize+lock, hwm−dd)` | teste G2 unitário (inclui `safeDd=max(1,dd)` e monotonia no HWM) | **PASS** |
 | Threshold exato: `equity == floor` breacha; +$0.01 não; −$0.01 breacha | teste G2 (`evaluateFloorBreach`) | **PASS** |
 | Cruzamento de piso com saldo acima (excursão intradiária só em metodologias intraday) | teste G2 (matriz por metodologia) | **PASS** |
-| **Suspeita: saque reseta o HWM?** — NÃO. Nenhum motor reancora `phaseHighWaterMark` em payout (reset existe **só** na transição eval→Funded, `daily.ts:491` / `monteCarlo.ts:675`, que é o âncoro correto da nova fase). MC rearma apenas contadores (`monteCarlo.ts:704-710`). | auditoria de código + teste G2 (MC/eligibility) | **PASS** |
+| **Suspeita: saque reseta o HWM?** — NÃO. Nenhum motor reancora `phaseHighWaterMark` em payout (reset existe **só** na transição eval→Funded, `daily.ts:491` / `monteCarlo.ts:675`, que é o âncoro correto da nova fase). MC rearma apenas contadores (`monteCarlo.ts:704-710`). **Atualização (r10):** vale para todos os presets, menos `ftmo-1step-50k-cfd`: a FTMO publica que cada saque recomeça o limite (`resetAfterPayout`; ver `post-payout-drawdown-contractual-verification.md`). | auditoria de código + teste G2 (MC/eligibility) | **PASS** |
 | **Defect: `postPayoutFloor` usava `phaseEquity` como HWM** — floor pós-saque subestimado em `hwm − equity` quando equity < pico (afeta `postPayoutDrawdownRemainingUsd`, gate do saque intermediário e exibição). Correção: campo opcional `hwm` via `PayoutHedgeContext.highWaterMarkUsd` (fallback legado preservado). | `eligibility.ts` (âncora), `daily.ts`/`monteCarlo.ts` (passam `phaseHighWaterMark`); teste G2 “saque não reancora” (delta de floor = 3k exato) | **FIXED** |
 
 ## G3 · Daily Loss Limit
@@ -183,7 +183,8 @@ Investigação independente (não forçar monotonicidade):
    min(realizado, abertura−pior equity). Definição das próprias metodologias
    (`DailyLossMethodology`); nenhum valor de contrato alterado.
 3. **Âncora do HWM (G2):** piso trailing usa o pico da fase; saque reduz só
-   o equity. Definição de trailing/locked (`drawdown.ts`).
+   o equity, salvo com `resetAfterPayout` (r10, só FTMO 1-Step). Definição de
+   trailing/locked (`drawdown.ts`).
 
 ## G14 · Validação completa
 

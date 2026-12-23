@@ -1,7 +1,7 @@
 // Extraído de utils/quantEngine.ts pela B-12 — movimento puro (sem mudança de lógica).
 import { validateFirmContract } from '../contractual.ts';
 import { ContractIncompleteError } from './errors';
-import { computePhaseDrawdownFloor } from './drawdown';
+import { computePhaseDrawdownFloor, peakAfterPayout } from './drawdown';
 import {
   allowsUncoveredPayout,
   evaluateConsistency,
@@ -275,6 +275,7 @@ export function runDailySimulation(
   let status: JourneyStatus = 'Em Andamento';
   let phaseEquity = firm.accountSize;
   let phaseHighWaterMark = firm.accountSize;
+  let phaseHighestCloseUsd = firm.accountSize;
   let daysInPhase = 0;
   let phasePositiveDays: number[] = [];
   let fundedPhaseSteps: Array<{ netMesaPnlUsd: number }> = [];
@@ -359,7 +360,8 @@ export function runDailySimulation(
       activeRules.ddLimit,
       activeRules.ddRule,
       phaseHighWaterMark,
-      hasPaidOut
+      hasPaidOut,
+      phaseHighestCloseUsd
     );
     const remainingToFloorBefore = Math.max(1, roundCurrency(phaseEquity - floorBefore));
     const effectiveLiquidationLoss =
@@ -467,7 +469,8 @@ export function runDailySimulation(
       activeRules.ddLimit,
       activeRules.ddRule,
       effectiveHwm,
-      hasPaidOut
+      hasPaidOut,
+      phaseHighestCloseUsd // o fechamento de hoje só aciona a trava a partir de amanhã
     );
     const drawdownRemaining = roundCurrency(Math.max(0, nextEquity - floorUsd));
     const phasePnl = roundCurrency(nextEquity - firm.accountSize);
@@ -548,6 +551,7 @@ export function runDailySimulation(
     } else {
       phaseEquity = nextEquity;
       phaseHighWaterMark = effectiveHwm;
+      phaseHighestCloseUsd = Math.max(phaseHighestCloseUsd, nextEquity);
 
       if (activePhase === 'Fase 1' || activePhase === 'Fase 2') {
         const metTarget = phasePnl >= activeRules.targetUsd;
@@ -606,6 +610,7 @@ export function runDailySimulation(
           stepLifecycleState = lifecycleState;
           phaseEquity = firm.accountSize;
           phaseHighWaterMark = firm.accountSize;
+          phaseHighestCloseUsd = firm.accountSize;
           daysInPhase = 0;
           phasePositiveDays = [];
           fundedPhaseSteps = [];
@@ -627,11 +632,13 @@ export function runDailySimulation(
             feeRefundUsd: totalFeeRefundIfPayoutToday,
             payoutsReceivedCumulativeUsd: payoutsReceivedTotalUsd,
             payoutsCompletedCount: payoutsCount,
+            payoutsGrossDebitedCumulativeUsd: payoutsGrossDebitedTotalUsd,
             requireHedgeCoverage: requireHedgeCoverageForPayout,
             hedgeDuringFunded,
             effectiveFundedHedgeFactor: appliedHedgeFactor,
             minActiveDaysOverride: funded101?.enabled ? fundedMinDaysTarget : undefined,
             highWaterMarkUsd: phaseHighWaterMark,
+            highestCloseUsd: phaseHighestCloseUsd,
             payoutCycleStrikeWarnings: cycleHistory.strikeWarnings,
             payoutCycleBestDayBeforeCycleUsd: cycleHistory.bestDayBeforeCycleUsd,
           }
@@ -651,6 +658,7 @@ export function runDailySimulation(
           );
           stepPayoutNumber = payoutsCount;
           phaseEquity = eligibility.retainedBalanceUsd;
+          phaseHighWaterMark = peakAfterPayout(firm.accountSize, activeRules.ddRule, phaseHighWaterMark);
           status = 'Aprovado para Saque';
           transitions.push({
             dayIndex: i + 1,
@@ -663,7 +671,7 @@ export function runDailySimulation(
           stepLifecycleState = 'payout_eligible';
           // O último saque publicado encerra a conta simulada; uma eventual
           // conta Live é outra fase e não é fabricada pelo motor.
-          if (hasReachedPayoutLimit(firm, payoutsCount)) {
+          if (hasReachedPayoutLimit(firm, payoutsCount, payoutsGrossDebitedTotalUsd)) {
             status = 'Limite de Saques Atingido';
             lifecycleState = 'payout_approved';
             stepLifecycleState = 'payout_approved';
@@ -691,6 +699,7 @@ export function runDailySimulation(
           );
           stepPayoutNumber = payoutsCount;
           phaseEquity = eligibility.retainedBalanceUsd;
+          phaseHighWaterMark = peakAfterPayout(firm.accountSize, activeRules.ddRule, phaseHighWaterMark);
           daysInPhase = 0;
           phasePositiveDays = [];
           cycleHistory = afterPayoutCycle(cycleHistory, fundedPhaseSteps.map((s) => s.netMesaPnlUsd));
@@ -713,7 +722,7 @@ export function runDailySimulation(
           );
           lifecycleState = 'funded_trading';
           stepLifecycleState = 'payout_approved';
-          if (hasReachedPayoutLimit(firm, payoutsCount)) {
+          if (hasReachedPayoutLimit(firm, payoutsCount, payoutsGrossDebitedTotalUsd)) {
             status = 'Limite de Saques Atingido';
             lifecycleState = 'payout_approved';
             stepLifecycleState = 'payout_approved';
@@ -782,13 +791,15 @@ export function runDailySimulation(
           feesPaidCumulativeUsd,
           feeRefundUsd: totalFeeRefundIfPayoutToday,
           payoutsReceivedCumulativeUsd: payoutsReceivedTotalUsd,
-            payoutsCompletedCount: payoutsCount,
+          payoutsCompletedCount: payoutsCount,
+          payoutsGrossDebitedCumulativeUsd: payoutsGrossDebitedTotalUsd,
           requireHedgeCoverage: requireHedgeCoverageForPayout,
           hedgeDuringFunded,
           effectiveFundedHedgeFactor:
             lastFundedAppliedHedgeFactor ?? (hedgeDuringFunded ? hedgeFactor : 0),
           minActiveDaysOverride: funded101?.enabled ? fundedMinDaysTarget : undefined,
           highWaterMarkUsd: phaseHighWaterMark,
+          highestCloseUsd: phaseHighestCloseUsd,
           payoutCycleStrikeWarnings: cycleHistory.strikeWarnings,
           payoutCycleBestDayBeforeCycleUsd: cycleHistory.bestDayBeforeCycleUsd,
         }

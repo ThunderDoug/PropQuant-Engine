@@ -311,7 +311,7 @@ test('E5a · modelo de status: enum de código intacto (sem extensão silenciosa
   assert.ok(register.rules.some((r) => /ilimitado/.test(r)));
 });
 
-test('E5b · regressão cross-program:6 programas (4 Lucid + 2 FP),61 evidências,60 presets, Daily0, v4 sem release', () => {
+test('E5b · regressão cross-program:6 programas (4 Lucid + 2 FP),61 evidências,60 presets, Daily0, v5 sem release', () => {
   // 11/9/11/12 = Lucid (Stage C+E); 7/7 = Funding Pips (reconciliação 2026-12-21).
   assert.deepEqual(PROP_FIRM_PROGRAMS.map((p) => p.evidence.length), [12, 10, 11, 12, 8, 8]);
   const allIds = new Set(PROP_FIRM_PROGRAMS.flatMap((p) => p.evidence.map((e) => e.id)));
@@ -319,8 +319,8 @@ test('E5b · regressão cross-program:6 programas (4 Lucid + 2 FP),61 evidência
   assert.equal(BASE_CATALOG.length, 60);
   assert.equal(LUCID_DAILY_PRESETS.length, 0);
   assert.equal(LUCID_PRO_PRESETS.length + LUCID_FLEX_PRESETS.length + LUCID_DIRECT_PRESETS.length, 11);
-  // Versão inalterada — Stage E NÃO release.
-  assert.equal(CURRENT_CATALOG_VERSION, '2026-nov-contractual-v4');
+  // v5 = correção do piso pós-saque; Stage E não mudou a versão.
+  assert.equal(CURRENT_CATALOG_VERSION, '2026-nov-contractual-v5');
   // Daily permanece conflict; Direct verified; nada promovido silenciosamente.
   assert.equal(LUCID_DAILY_PROGRAM.verificationStatus, 'conflict');
   assert.equal(LUCID_DIRECT_PROGRAM.verificationStatus, 'verified');

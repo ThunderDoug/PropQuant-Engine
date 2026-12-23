@@ -13,6 +13,8 @@ import {
   captureSavedEvidence,
   deriveEvidenceBadge,
   ENGINE_VERSION,
+  getEngineMismatchNotice,
+  getScenarioComparisonNotice,
   migrateSavedSimulations,
   normalizeSavedSimulation,
 } from '../src/utils/quant/savedScenarioEvidence';
@@ -142,5 +144,23 @@ describe('R6 · SavedSimulation evidence preservation (Workstream C)', () => {
     const imported = JSON.parse(JSON.stringify(cloned)) as SavedSimulation;
     assert.deepEqual(imported.datasetRef ?? null, record.datasetRef ?? null);
     assert.equal(imported.registryVersion, PROVENANCE_REGISTRY_VERSION);
+  });
+
+  it('T5 · resultado de outro motor fica identificado e não é apresentado como comparável', () => {
+    assert.equal(ENGINE_VERSION, 'r10-2026-12-23');
+    // A migração não toca na versão gravada: o registro da r9 continua da r9.
+    const r9 = { ...LEGACY_RECORD, ...captureSavedEvidence({}), engineVersion: 'r9-2026-12-23' };
+    assert.equal(migrateSavedSimulations([r9])[0]!.engineVersion, 'r9-2026-12-23');
+
+    assert.equal(getEngineMismatchNotice(ENGINE_VERSION), null);
+    assert.match(getEngineMismatchNotice('r9-2026-12-23')!, /r9-2026-12-23 × r10-2026-12-23.*não são comparáveis/);
+    assert.match(getEngineMismatchNotice(undefined)!, /sem versão/);
+
+    const saved = (engineVersion?: string | null) => ({ snapshot: { evidence: { engineVersion } } });
+    assert.equal(getScenarioComparisonNotice(saved(ENGINE_VERSION), saved(ENGINE_VERSION)), null);
+    assert.equal(getScenarioComparisonNotice(saved('r9-2026-12-23'), saved('r9-2026-12-23')), null);
+    assert.match(getScenarioComparisonNotice(saved('r9-2026-12-23'), saved(ENGINE_VERSION))!, /não são comparáveis/);
+    // Dois registros sem versão podem ser de motores diferentes: também avisa.
+    assert.match(getScenarioComparisonNotice(saved(null), { snapshot: {} })!, /sem versão × sem versão/);
   });
 });

@@ -209,7 +209,7 @@ test('UI F4a · ScenarioClassificationPanel:5 hipotéticos marcados, C proibido,
 
 test('UI F3a · ContractualTransparencySummary: contagens distintas + versão sem release', () => {
   const html = renderToStaticMarkup(<ContractualTransparencySummary />);
-  assert.ok(html.includes('v2026-nov-contractual-v4 · sem release'));
+  assert.ok(html.includes('v2026-nov-contractual-v5 · sem release'));
   assert.ok(html.includes('Presets com status verificado'));
   assert.ok(html.includes('Parcialmente verificados (lacunas listadas)'));
   assert.ok(html.includes('Com conflito contratual não resolvido (Daily)'));

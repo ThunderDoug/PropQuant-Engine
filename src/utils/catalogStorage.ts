@@ -22,10 +22,10 @@ export const STORAGE_KEYS = {
   historyCorruptBackup: 'propquant_history_v1_corrupt',
 } as const;
 
-// Stage C consumiu a v4 (presets LucidPro entram no catálogo base);
-// a próxima migração de catálogo (Stage D) usará v5. A v4 não foi liberada, e
-// -v4 difere de -v3 e do -v3.1 da Topstep: quem tem um deles salvo é migrado.
-export const CURRENT_CATALOG_VERSION = '2026-nov-contractual-v4';
+// Stage C consumiu a v4 (presets LucidPro entram no catálogo base). A v5 troca as
+// regras de piso, saque e DD de 10 presets oficiais; sem ela, quem já salvou a v4
+// (prévias) seguiria com as regras antigas. Nem a v4 nem a v5 foram liberadas.
+export const CURRENT_CATALOG_VERSION = '2026-nov-contractual-v5';
 
 export interface CatalogMigrationResult {
   firms: PropFirmPreset[];

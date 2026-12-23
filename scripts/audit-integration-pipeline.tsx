@@ -4,7 +4,7 @@
  *   node_modules/.bin/tsx scripts/audit-integration-pipeline.ts
  *
  * Camadas auditadas:
- *  1 dados (catálogo60 + golden49 + v4 + registro13 + evidência)
+ *  1 dados (catálogo60 + golden49 + v5 + registro13 + evidência)
  *  2 contrato (validateFirmContract fail-closed em todos os presets)
  *  3 compatibilidade econômica (invariante consistency por preset)
  *  4 incerteza (propagação consistente; sem fonte duplicada)
@@ -61,7 +61,7 @@ const production: PropFirmPreset[] = (() => {
 
 if (BASE_CATALOG.length !== 60) note(`BASE_CATALOG = ${BASE_CATALOG.length} (esperado60)`);
 if (DEFAULT_PROP_FIRMS_2026.length !== 49) note(`DEFAULT_PROP_FIRMS_2026 = ${DEFAULT_PROP_FIRMS_2026.length} (esperado49)`);
-if (CURRENT_CATALOG_VERSION !== '2026-nov-contractual-v4') note(`versão catálogo = ${CURRENT_CATALOG_VERSION}`);
+if (CURRENT_CATALOG_VERSION !== '2026-nov-contractual-v5') note(`versão catálogo = ${CURRENT_CATALOG_VERSION}`);
 if (UNCERTAINTY_REGISTER.entries.length !== 26) note(`registro Stage E+FP = ${UNCERTAINTY_REGISTER.entries.length} (esperado26: 13 Lucid + 13 FP — reconciliação 2026-12-21)`);
 if (production.length !== 60) note(`consolidado = ${production.length} ids únicos (esperado60)`);
 
@@ -191,7 +191,7 @@ const compatStats = { simulation_compatible: 0, compatible_with_limitations: 0, 
 for (const r of reports.values()) compatStats[r.overall] += 1;
 
 console.log('── audit-integration-pipeline (Stage H G9) ─────────────────────');
-console.log(`presets produção: ${production.length} | registro E: ${UNCERTAINTY_REGISTER.entries.length} | v4: ${CURRENT_CATALOG_VERSION}`);
+console.log(`presets produção: ${production.length} | registro E: ${UNCERTAINTY_REGISTER.entries.length} | versão: ${CURRENT_CATALOG_VERSION}`);
 console.log(`compatibilidade: ${JSON.stringify(compatStats)}`);
 console.log(`estágios lifecycle: ${INTEGRATION_STAGES.length} (${INTEGRATION_LIFECYCLE_VERSION})`);
 console.log(`geração sintética: ok=${syntheticGen.ok} collision=${syntheticGen.productionCollision}`);

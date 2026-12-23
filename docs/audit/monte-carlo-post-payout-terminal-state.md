@@ -4,6 +4,8 @@ Base: `897ffabe367ab14c494ed7e4af3ccc0b7c789a21`. Branch: `arena/44f79cb6-propqu
 
 This is a technical correction: the Monte Carlo now obeys the drawdown rule already written in each preset at the moment of a payout. It does not verify that the preset describes the firm's contract. For the two presets that motivated the work it probably does not (see "Contract evidence").
 
+> **Update, engine `r10`.** The FTMO and FXIFY floors, and seven others, were later checked against official pages and corrected: see `post-payout-drawdown-contractual-verification.md`. The rule in this document still applies, but with the corrected presets no payout closes an account in the setup below. The numbers here describe the `r9` presets, which the tests keep in a fixture.
+
 ## Defect and cause
 
 A payout debits its gross amount from the account, while the drawdown floor stays tied to the account's peak. The debit can therefore leave the account at or below its floor.
@@ -87,7 +89,7 @@ In the default `shared_stream` mode all runs draw from one random sequence. When
 
 `tests/payoutCashPersistence.test.tsx` checks the new line on the screen. The digests are tied to the current presets: a deliberate preset change will fail them and print the new value. The lifecycle comparison stops at the first payout, because the two engines count later cycles differently on 18 presets (`r3-final-acceptance.md`).
 
-## Contract evidence (not applied)
+## Contract evidence (not applied in `r9`; applied in `r10`)
 
 Both presets keep the peak-based floor after a payout. Pages read on 2026-12-23 say otherwise:
 
@@ -102,7 +104,7 @@ With floors set that way in the same setup, no account is closed by a payout on 
 
 Open points:
 
-1. The floor after a payout for `ftmo-1step-50k-cfd` and `fxify-futures-expert-50k`. The other 10 affected presets were not checked against their sources.
+1. Settled in `r10` for 9 of the 12 affected presets. `bulenox-momentum-25k`, `bulenox-momentum-50k` and `uprofit-25k-eod` still have no official source for this floor.
 2. Equity exactly at the floor. FTMO says equity cannot drop *below* the limit; Futureify says *to or below*. The engines apply "at or below" to every preset, during trading and after payouts.
 
 Passing tests and CI do not settle either point.

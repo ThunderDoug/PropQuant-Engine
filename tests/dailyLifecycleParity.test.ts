@@ -3,6 +3,9 @@
  * `ftmo-1step-50k-cfd` e `fxify-futures-expert-50k`. Cada motor escolhe o dia
  * sozinho; o caminho é cortado nesse dia para comparar o estado final.
  *
+ * Com `r9Rules`, os presets usam o piso que só seguia o pico (regra da r9): é o
+ * único caso em que o saque pode encerrar a conta ou deixá-la sem folga.
+ *
  * Todos os caminhos, taxas e hedges são sintéticos. A origem das diferenças está
  * em docs/audit/daily-lifecycle-first-payout-parity.md.
  */
@@ -20,7 +23,13 @@ import {
   runPathDependentPortfolioMonteCarlo,
   type PathDependentPortfolioAccount,
 } from '../src/utils/pathDependentPortfolioMonteCarloEngine.ts';
-import { runDailySimulation, runMonteCarloSimulation } from '../src/utils/quantEngine.ts';
+import {
+  computePhaseDrawdownFloor,
+  peakAfterPayout,
+  runDailySimulation,
+  runMonteCarloSimulation,
+} from '../src/utils/quantEngine.ts';
+import { withR9FundedRules } from './fixtures/fundedRulesBeforeFloorCorrection.ts';
 
 const FTMO = 'ftmo-1step-50k-cfd';
 const FXIFY = 'fxify-futures-expert-50k';
@@ -29,6 +38,7 @@ const OPENING_CASH = 1_000;
 /** Entradas comuns aos dois motores. */
 interface Inputs {
   preset: string;
+  r9Rules?: boolean;
   targetUsd?: number;
   requireHedgeCoverage?: boolean;
   hedgeDuringFunded?: boolean;
@@ -52,21 +62,21 @@ interface FirstPayout {
 const cents = (value: number) => Math.round(value * 100) / 100;
 const days = (count: number, pnl: number): number[] => Array<number>(count).fill(pnl);
 
-function fundedPreset(id: string): PropFirmPreset {
+function fundedPreset({ preset: id, r9Rules }: Inputs): PropFirmPreset {
   const preset = BASE_CATALOG.find((f) => f.id === id);
   assert.ok(preset, id);
-  return { ...preset, evaluationType: 'Instant' };
+  return { ...(r9Rules ? withR9FundedRules(preset) : preset), evaluationType: 'Instant' };
 }
 
 const arbitrage = (input: Inputs): ArbitrageInputs => ({
   hedgeFactorMode: 'fee_only',
-  drawdownUsd: fundedPreset(input.preset).maxDrawdownUsd,
+  drawdownUsd: fundedPreset(input).maxDrawdownUsd,
   evaluationFeeUsd: input.feesUsd ?? 0,
   activationFeeUsd: 0,
   additionalProfitUsd: 0,
   totalTargetUsd: 0,
   payoutGrossProfitUsd: input.targetUsd ?? 100,
-  profitSplitPct: fundedPreset(input.preset).fundedRules.profitSplitPct.value!,
+  profitSplitPct: fundedPreset(input).fundedRules.profitSplitPct.value!,
   refundOnFirstPayout: false,
 });
 
@@ -83,7 +93,7 @@ const netPnl = (e: DailyTradeEntry) => cents(e.mesaPnlUsd - (e.commissionAndFees
 const runDaily = (input: Inputs, path: Day[]) =>
   runDailySimulation(
     entries(path),
-    fundedPreset(input.preset),
+    fundedPreset(input),
     arbitrage(input),
     input.hedgeFactor ?? 0,
     input.hedgeDuringFunded ?? true,
@@ -95,17 +105,21 @@ const runDaily = (input: Inputs, path: Day[]) =>
 function dailyFirstPayout(input: Inputs, path: Day[]): FirstPayout {
   const paidAt = runDaily(input, path).steps.findIndex((s) => s.payoutExecutedUsd !== undefined);
   const summary = runDaily(input, paidAt < 0 ? path : path.slice(0, paidAt + 1));
-  const last = summary.steps.at(-1)!;
+  // O passo da diária traz o piso do pregão; o de depois do saque é refeito aqui.
+  const firm = fundedPreset(input);
+  const rule = firm.fundedRules.maxDrawdown;
+  const peak = Math.max(firm.accountSize, ...summary.steps.map((s) => s.mesaPhaseEquityUsd));
+  const floorUsd = computePhaseDrawdownFloor(
+    firm.accountSize, rule.amountUsd.value!, rule, peakAfterPayout(firm.accountSize, rule, peak), paidAt >= 0,
+  );
   return {
     day: paidAt < 0 ? null : paidAt + 1,
     grossDebitUsd: cents(summary.payoutsGrossDebitedTotalUsd),
     netReceiptUsd: cents(summary.payoutsReceivedTotalUsd),
     endingEquityUsd: cents(summary.endingTradingEquityUsd),
     endingCashUsd: cents(OPENING_CASH + summary.finalNetOutcomeUsd),
-    // 'Aprovado para Saque' só diz que o saque saiu. Se a conta sobrevive a ele
-    // está na equity final contra o piso, que a diária também publica.
-    accountClosed:
-      summary.status === 'Reprovado (Stop)' || summary.endingTradingEquityUsd <= last.drawdownFloorUsd,
+    // 'Aprovado para Saque' só diz que o saque saiu, não se a conta sobrevive a ele.
+    accountClosed: summary.status === 'Reprovado (Stop)' || summary.endingTradingEquityUsd <= floorUsd,
   };
 }
 
@@ -117,7 +131,7 @@ function runLifecycle(input: Inputs, path: Day[], receiptOnLastDayUsd?: number, 
   return runContractualLifecycleSimulation({
     accounts: [{
       accountId: 'A',
-      firm: fundedPreset(input.preset),
+      firm: fundedPreset(input),
       initialPhase: 'funded',
       payoutTargetUsd: input.targetUsd,
       requireHedgeCoverageForPayout: input.requireHedgeCoverage,
@@ -260,15 +274,24 @@ test('cobertura ligada e atingida: o saque sai igual ao da regra desligada', () 
   }
 });
 
+test('cobertura ligada e não atingida: com o piso atual, o saque sempre deixa folga', () => {
+  // FTMO: o piso volta a 45.000, e sobram 5.000. FXIFY: trava em 50.000, e sobra o
+  // buffer de 1.000 mais o que não pode sair.
+  for (const [preset, endingEquityUsd] of [[FTMO, 50_000], [FXIFY, 52_840]] as const) {
+    const paid = assertSame({ preset, requireHedgeCoverage: true, feesUsd: 1_000_000 }, days(14, 400));
+    assert.deepEqual([paid.day, paid.endingEquityUsd, paid.accountClosed], [14, endingEquityUsd, false]);
+  }
+});
+
 test('cobertura ligada e não atingida: só saca se restarem US$ 50 até o piso', () => {
-  // O pico de US$ P põe o piso em 50.000 + P − DD, e o saque não o abaixa.
+  // Regra da r9: o pico de US$ P põe o piso em 50.000 + P − DD, e o saque não o abaixa.
   // FTMO retira tudo: sobram 5.000 − P. FXIFY retém: sobram 3.100 − 0,6 × P.
   const boundary = {
     [FTMO]: { pays: [...days(13, 350), 400], blocks: [...days(13, 350), 401] },
     [FXIFY]: { pays: [...days(13, 360), 400], blocks: [...days(13, 360), 410] },
   };
   for (const preset of PRESETS) {
-    const uncovered = { preset, requireHedgeCoverage: true, feesUsd: 1_000_000 };
+    const uncovered = { preset, r9Rules: true, requireHedgeCoverage: true, feesUsd: 1_000_000 };
     const paid = assertSame(uncovered, boundary[preset].pays);
     assert.equal(paid.day, 14);
     assert.equal(paid.accountClosed, false);
@@ -307,7 +330,7 @@ test('o path-dependent não tem dados de hedge: a regra forçada ali bloqueia o 
   const payoutProbability = (preset: string, forced: object) =>
     runPathDependentPortfolioMonteCarlo({
       accounts: [{
-        accountId: 'A', firm: fundedPreset(preset), initialPhase: 'funded', hedgeRatio: 1, ...forced,
+        accountId: 'A', firm: fundedPreset({ preset }), initialPhase: 'funded', hedgeRatio: 1, ...forced,
       } as PathDependentPortfolioAccount],
       scenarios: [{
         scenarioId: 'd', probability: 1, marketEvent: 'x',
@@ -325,7 +348,7 @@ test('o path-dependent não tem dados de hedge: a regra forçada ali bloqueia o 
 test('a cobertura não muda a elegibilidade contratual e informa o motivo do bloqueio', () => {
   const payoff = (hedgeCoverage: Parameters<typeof calculateContractualPayoff>[0]['accountState']['hedgeCoverage']) =>
     calculateContractualPayoff({
-      firm: fundedPreset(FTMO),
+      firm: fundedPreset({ preset: FTMO, r9Rules: true }), // o piso atual da FTMO sempre deixa folga
       accountState: { phase: 'funded', cumulativeProfitUsd: 3900, priorDailyPnlUsd: days(13, 300), hedgeCoverage },
       scenarioOutcome: { grossPnlUsd: 300, outcomeType: 'win', accountStatus: 'active', payoutStatus: 'eligible' },
     });
@@ -373,9 +396,10 @@ test('perda diária e drawdown encerram a conta antes do saque nos dois motores'
   // Drawdown: parar US$ 1 acima do piso permite sacar no próximo dia bom; tocar nele encerra.
   const drops = {
     [FTMO]: (lastLoss: number) => [...days(13, 450), -1400, -1400, -1400, lastLoss, 450],
-    [FXIFY]: (lastLoss: number) => [...days(13, 300), lastLoss, 300],
+    // Pico de 51.300: o piso está em 48.800, ainda abaixo da trava de 50.000.
+    [FXIFY]: (lastLoss: number) => [...days(13, 100), lastLoss, ...days(10, 250)],
   };
-  for (const [preset, atFloor, equityUsd] of [[FTMO, -800, 50_850], [FXIFY, -2500, 51_400]] as const) {
+  for (const [preset, atFloor, equityUsd] of [[FTMO, -800, 50_850], [FXIFY, -2500, 48_800]] as const) {
     for (const requireHedgeCoverage of [false, true]) {
       const input = { preset, requireHedgeCoverage };
       const closed = assertBlocked(input, drops[preset](atFloor));
@@ -402,28 +426,37 @@ test('consistência, buffer e saque mínimo continuam bloqueando', () => {
   }
 });
 
+test('saque que deixaria a conta no piso pela regra da r9: com o piso atual ela segue', () => {
+  const ftmo = assertSame({ preset: FTMO }, days(14, 400));
+  assert.deepEqual([ftmo.grossDebitUsd, ftmo.endingEquityUsd, ftmo.accountClosed], [5600, 50_000, false]);
+  const fxify = assertSame({ preset: FXIFY }, days(14, 400));
+  assert.deepEqual([fxify.grossDebitUsd, fxify.endingEquityUsd, fxify.accountClosed], [2760, 52_840, false]);
+});
+
 test('saque que deixa a conta no piso: os dois pagam, e a conta fecha', () => {
-  // US$ 5.600 de pico põem o piso da FTMO em 50.600; retirar tudo deixa 50.000.
-  assert.deepEqual(assertSame({ preset: FTMO }, days(14, 400)), {
+  // Regra da r9: US$ 5.600 de pico põem o piso da FTMO em 50.600; retirar tudo deixa 50.000.
+  assert.deepEqual(assertSame({ preset: FTMO, r9Rules: true }, days(14, 400)), {
     day: 14, grossDebitUsd: 5600, netReceiptUsd: 5040, endingEquityUsd: 50_000, endingCashUsd: 6040, accountClosed: true,
   });
-  assert.deepEqual(assertSame({ preset: FXIFY }, days(14, 400)), {
+  assert.deepEqual(assertSame({ preset: FXIFY, r9Rules: true }, days(14, 400)), {
     day: 14, grossDebitUsd: 2760, netReceiptUsd: 2484, endingEquityUsd: 52_840, endingCashUsd: 3484, accountClosed: true,
   });
   // A diária chama isso de saque aprovado e para ali; o lifecycle, de conta encerrada.
-  assert.equal(runDaily({ preset: FTMO }, days(14, 400)).status, 'Aprovado para Saque');
-  assert.equal(runLifecycle({ preset: FTMO }, days(14, 400), 5040).terminalAccounts.A!.status, 'breached');
+  assert.equal(runDaily({ preset: FTMO, r9Rules: true }, days(14, 400)).status, 'Aprovado para Saque');
+  assert.equal(runLifecycle({ preset: FTMO, r9Rules: true }, days(14, 400), 5040).terminalAccounts.A!.status, 'breached');
 });
 
 /**
- * 100 caminhos sorteados com a configuração do teste de matriz. Reproduz as
- * contagens 72 e 7 do R3 quando só a diária recebe a regra de cobertura; os
- * caminhos originais daquela contagem não foram guardados.
+ * 100 caminhos sorteados com a configuração do teste de matriz. Com as regras da
+ * r9 e a cobertura só na diária, dá as mesmas contagens 72 e 7 do R3 (os caminhos
+ * originais daquela contagem não foram guardados). Com as regras atuais a
+ * cobertura nunca impede o saque, e a diferença é zero.
  */
 test('caminhos sorteados: as diferenças vêm da cobertura e somem com entradas iguais', () => {
-  for (const [preset, expected] of [[FTMO, 72], [FXIFY, 7]] as const) {
-    const firm = fundedPreset(preset);
-    const paths = runMonteCarloSimulation(firm, arbitrage({ preset }), 0, {
+  for (const [preset, r9Rules, expected] of [[FTMO, true, 72], [FXIFY, true, 7], [FTMO, false, 0], [FXIFY, false, 0]] as const) {
+    const rules = { preset, r9Rules };
+    const firm = fundedPreset(rules);
+    const paths = runMonteCarloSimulation(firm, arbitrage(rules), 0, {
       numRuns: 100,
       maxDays: 45,
       seed: 7,
@@ -437,7 +470,7 @@ test('caminhos sorteados: as diferenças vêm da cobertura e somem com entradas 
       collectRunLedgers: true,
     }).runLedgers!.map((ledger) => ledger.dailyPnlUsd);
 
-    const uncovered = { preset, requireHedgeCoverage: true, feesUsd: 1_000_000 };
+    const uncovered = { ...rules, requireHedgeCoverage: true, feesUsd: 1_000_000 };
     const different = paths.filter((path) => {
       const daily = dailyFirstPayout(uncovered, path);
       const lifecycle = lifecycleFirstPayout(uncovered, path, { requireHedgeCoverageForPayout: false });
@@ -461,9 +494,9 @@ test('caminhos sorteados: as diferenças vêm da cobertura e somem com entradas 
       return paid;
     };
     const paidUncovered = same(uncovered);
-    const paidCovered = same({ preset });
-    assert.ok(paidUncovered > 0 && paidUncovered < paidCovered && paidCovered < 100, `${paidUncovered} · ${paidCovered}`);
+    const paidCovered = same(rules);
+    assert.ok(paidUncovered > 0 && paidCovered < 100 && (r9Rules ? paidUncovered < paidCovered : paidUncovered === paidCovered), `${paidUncovered} · ${paidCovered}`);
     // Hedge que às vezes cobre e às vezes não.
-    same({ preset, requireHedgeCoverage: true, feesUsd: 800, hedgeFactor: 0.4 });
+    same({ ...rules, requireHedgeCoverage: true, feesUsd: 800, hedgeFactor: 0.4 });
   }
 });

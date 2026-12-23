@@ -25,7 +25,7 @@ import {
   payoutCashFromRecord,
   PORTFOLIO_CASH_DISCLOSURE,
 } from '../src/utils/payoutCash.ts';
-import { captureSavedEvidence, restoreSavedSimulations } from '../src/utils/quant/savedScenarioEvidence.ts';
+import { captureSavedEvidence, ENGINE_VERSION, restoreSavedSimulations } from '../src/utils/quant/savedScenarioEvidence.ts';
 import {
   calculateArbitrage,
   calculateFundedMethod101,
@@ -284,8 +284,9 @@ test('tela Monte Carlo mostra as quatro grandezas e o aviso', () => {
 test('tela Monte Carlo separa as contas que o próprio saque encerrou', () => {
   const note = /(\d+) de (\d+) porque o próprio saque levou a conta ao piso/;
   assert.doesNotMatch(monteCarloScreen(firm, arb), note);
-  // Drawdown pequeno e saque de todo o lucro: receber encerra a conta.
+  // Drawdown pequeno, sem trava, e saque de todo o lucro: receber encerra a conta.
   const strict = structuredClone(BASE_CATALOG.find((f) => f.id === 'fff-prime-50k')!);
+  strict.fundedRules.maxDrawdown.methodology = 'trailing_eod';
   const shown = note.exec(monteCarloScreen(strict, { ...arb, drawdownUsd: strict.maxDrawdownUsd, payoutGrossProfitUsd: 4000 }));
   assert.ok(shown);
   assert.ok(Number(shown[1]) > 0 && Number(shown[1]) <= Number(shown[2]));
@@ -333,6 +334,11 @@ test('tela de cenários salvos: valores do Monte Carlo ou "não registrado"', ()
     assert.ok(old.includes(text), text);
   }
   assert.ok(!html([savedNow]).includes('não registrado'));
+  // Só o cenário com resultado de Monte Carlo de outro motor leva o aviso.
+  const notice = 'não são comparáveis';
+  assert.ok(html([{ ...savedNow, engineVersion: 'r9-2026-12-23' }]).includes(notice));
+  assert.ok(!html([{ ...savedNow, engineVersion: ENGINE_VERSION }]).includes(notice));
+  assert.ok(!old.includes(notice));
 });
 
 test('detalhe do histórico: painel nos registros de execução, "não registrado" nos antigos', () => {

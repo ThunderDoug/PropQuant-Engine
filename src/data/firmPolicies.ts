@@ -461,8 +461,6 @@ export function withoutUnauthorizedHedge(firm: PropFirmPreset): PropFirmPreset {
 export function getEditedPresetNotice(
   firm: Pick<PropFirmPreset, 'firmId' | 'isCustom' | 'verificationStatus'>
 ): string | undefined {
-  if (!findHedgingPolicy(firm.firmId) || firm.isCustom || firm.verificationStatus !== 'user_assumed') {
-    return undefined;
-  }
+  if (firm.isCustom || firm.verificationStatus !== 'user_assumed') return undefined;
   return 'Preset oficial editado por você: atualizações do catálogo não são aplicadas a ele. Confira os valores com as regras atuais.';
 }

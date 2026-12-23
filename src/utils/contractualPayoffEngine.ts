@@ -38,6 +38,8 @@ export interface HedgeCoverageInput {
   feeRefundIfPaidUsd?: number;
   /** Maior marca da conta, incluindo este pregão: define o piso após o saque. */
   highWaterMarkUsd?: number;
+  /** Maior saldo de fechamento até aqui; ausente = o saldo deste pregão. */
+  highestCloseUsd?: number;
 }
 
 export interface ContractualAccountState {
@@ -50,6 +52,8 @@ export interface ContractualAccountState {
   payoutsReceivedUsd?: number;
   /** Saques já concluídos (teto por número e limite de saques). */
   payoutsCompletedCount?: number;
+  /** Soma bruta já debitada por saques; exigida se a conta tem teto total e já sacou. */
+  payoutsGrossDebitedUsd?: number;
   /** Histórico declarado do ciclo de saque (On Demand); ausente = desconhecido. */
   payoutCycleHistory?: PayoutCycleHistory;
   /** Meta operacional de lucro para pedir o saque; não é regra contratual. */
@@ -122,7 +126,7 @@ function finiteNonNegative(value: number): boolean {
 
 /** Nomes dos dados de cobertura que faltam ou não são utilizáveis. */
 function missingHedgeCoverageInputs(coverage: HedgeCoverageInput): string[] {
-  const usable: Record<keyof HedgeCoverageInput, boolean> = {
+  const usable: Record<Exclude<keyof HedgeCoverageInput, 'highestCloseUsd'>, boolean> = {
     hedgeDuringFunded: typeof coverage.hedgeDuringFunded === 'boolean',
     brokerPnlToDateUsd: Number.isFinite(coverage.brokerPnlToDateUsd),
     feesPaidToDateUsd: finiteNonNegative(coverage.feesPaidToDateUsd ?? NaN),
@@ -299,7 +303,8 @@ export function calculateContractualPayoff(
     firm,
     undefined,
     accountState.payoutTargetUsd,
-    (accountState.payoutsReceivedUsd ?? 0) > 0 || accountState.payoutCycleHistory || requireHedgeCoverage
+    (accountState.payoutsReceivedUsd ?? 0) > 0 || accountState.payoutCycleHistory || requireHedgeCoverage ||
+    firm.fundedRules.maxTotalPayoutsUsd
       ? {
           // Sem a regra de cobertura estes valores não decidem nada.
           brokerCumulativePnlUsd: requireHedgeCoverage ? coverage.brokerPnlToDateUsd! : 0,
@@ -307,8 +312,10 @@ export function calculateContractualPayoff(
           feeRefundUsd: requireHedgeCoverage ? coverage.feeRefundIfPaidUsd! : 0,
           requireHedgeCoverage,
           highWaterMarkUsd: requireHedgeCoverage ? coverage.highWaterMarkUsd : undefined,
+          highestCloseUsd: requireHedgeCoverage ? coverage.highestCloseUsd : undefined,
           payoutsReceivedCumulativeUsd: accountState.payoutsReceivedUsd,
           payoutsCompletedCount: accountState.payoutsCompletedCount,
+          payoutsGrossDebitedCumulativeUsd: accountState.payoutsGrossDebitedUsd,
           payoutCycleStrikeWarnings: accountState.payoutCycleHistory?.strikeWarnings,
           payoutCycleBestDayBeforeCycleUsd: accountState.payoutCycleHistory?.bestDayBeforeCycleUsd,
         }

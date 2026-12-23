@@ -6,6 +6,7 @@
  * Migração de cenários antigos: campos ausentes ⇒ `evidenceStatus =
  * 'unknown_legacy'` — NUNCA se infere verificação a partir dos valores.
  */
+import type { HistoryRecord } from '../../types/history';
 import type { MonteCarloSummary, SavedSimulation } from '../../types/quant';
 import { STORAGE_KEYS } from '../catalogStorage';
 import {
@@ -16,8 +17,23 @@ import {
 
 // Resultados de versões diferentes não são comparáveis: a r8 bloqueia saques da
 // Funding Pips sem teto conhecido e debita o bruto da conta; a r9 encerra, no
-// Monte Carlo, a conta que o próprio saque deixa no piso ou abaixo dele.
-export const ENGINE_VERSION = 'r9-2026-12-23';
+// Monte Carlo, a conta que o próprio saque deixa no piso ou abaixo dele; a r10
+// recomeça ou trava o piso da funded como diz o contrato em 9 presets (e corrige
+// valores em outros campos de alguns): post-payout-drawdown-contractual-verification.md.
+export const ENGINE_VERSION = 'r10-2026-12-23';
+
+/** Aviso quando os resultados vêm de versões diferentes do motor; `null` = mesma versão. */
+export function getEngineMismatchNotice(a?: string | null, b: string | null | undefined = ENGINE_VERSION): string | null {
+  if (a && a === b) return null;
+  return `Motor ${a ?? 'sem versão'} × ${b ?? 'sem versão'}: as regras podem ser outras, então os resultados não são comparáveis.`;
+}
+
+/** O mesmo aviso para dois cenários salvos no histórico. */
+export function getScenarioComparisonNotice(a: Pick<HistoryRecord, 'snapshot'>, b: Pick<HistoryRecord, 'snapshot'>): string | null {
+  const engine = ({ snapshot }: Pick<HistoryRecord, 'snapshot'>) =>
+    (snapshot.evidence as { engineVersion?: string | null } | undefined)?.engineVersion ?? null;
+  return getEngineMismatchNotice(engine(a), engine(b));
+}
 
 export interface McContextSnapshot {
   numRuns: number;

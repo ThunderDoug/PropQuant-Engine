@@ -108,11 +108,11 @@ describe('B-07 · MonteCarlo displayModel (puro)', () => {
   });
 
   it('flags de contrato (unverifiedWarnings) viram os avisos corretos', () => {
-    // Fxify Expert: warning real (base do teto não verificada — B-04/Q-09).
-    const fxify = DEFAULT_PROP_FIRMS_2026.find((f) => f.id === 'fxify-futures-expert-50k');
-    assert.ok(fxify);
-    const validation = validateFirmContract(fxify);
-    assert.ok(validation.unverifiedWarnings.length > 0, 'fxify deve ter warnings');
+    // UProfit DAY: warning real (SafetyNet sem confirmação para a DAY 2.0).
+    const uprofit = DEFAULT_PROP_FIRMS_2026.find((f) => f.id === 'uprofit-day-eod-50k');
+    assert.ok(uprofit);
+    const validation = validateFirmContract(uprofit);
+    assert.ok(validation.unverifiedWarnings.length > 0, 'uprofit deve ter warnings');
 
     const disp = buildContractWarningDisplay(validation.unverifiedWarnings);
     assert.equal(disp.show, true);
@@ -188,17 +188,17 @@ describe('B-07 · Arbitrage notices (flags de contrato → banners)', () => {
     assert.ok(missing.missing.message.includes('Daily Loss na Avaliação'));
     assert.ok(missing.missing.message.includes('Revise os valores manualmente'));
 
-    // Contrato completo mas com warnings (fxify, B-04) → banner de estimativas.
-    const fxify = DEFAULT_PROP_FIRMS_2026.find((f) => f.id === 'fxify-futures-expert-50k');
-    assert.ok(fxify);
-    const unverified = buildArbitrageContractNotices(validateFirmContract(fxify));
+    // Contrato completo mas com warnings (uprofit, SafetyNet) → banner de estimativas.
+    const uprofit = DEFAULT_PROP_FIRMS_2026.find((f) => f.id === 'uprofit-day-eod-50k');
+    assert.ok(uprofit);
+    const unverified = buildArbitrageContractNotices(validateFirmContract(uprofit));
     assert.equal(unverified.unverified.show, true);
     assert.ok(
       unverified.unverified.message.endsWith(
         'confirme as regras no site do firmante antes de operar.'
       )
     );
-    assert.equal(unverified.missing.show, false, 'fxify não tem campos críticos ausentes');
+    assert.equal(unverified.missing.show, false, 'uprofit não tem campos críticos ausentes');
   });
 
   it('B-13: aviso de hedge perfeito é sempre exibido (Q-06)', () => {
