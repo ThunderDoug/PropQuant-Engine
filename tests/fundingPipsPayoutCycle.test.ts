@@ -276,6 +276,7 @@ test('paridade de contagem: dias qualificados do ciclo = semântica do motor (>=
     balanceUsd: 100000,
     fundedStepsNetUsd: steps,
     payoutsCount: 0,
+    strikeWarnings: 0,
   });
   assert.equal(r.qualifyingDaysObserved, engineCount, 'contagem idêntica ao motor');
   assert.equal(engineCount, 3, '500, 500.01 e 500 contam; 499.99/0/-10 não');
