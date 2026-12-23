@@ -72,7 +72,7 @@ test('terminated account has no eligible receipt in either deterministic executi
   const opening = firm.accountSize + 2000;
   const lifecycle = runContractualLifecycleSimulation({
     accounts: [{ accountId: 'FP', firm, initialPhase: 'funded', initialBalanceUsd: opening, initialEquityUsd: opening, initialCumulativeProfitUsd: 2000, initialPayoutCycleElapsedDays: 4, initialPriorDailyPnlUsd: [500, 500, 500, 500], initialPriorTradingDays: 4 }],
-    scenarios: [{ scenarioId: 'terminated-before-receipt', accounts: { FP: { outcome: { grossPnlUsd: 500, outcomeType: 'win', accountStatus: 'terminated', payoutStatus: 'approved' }, path: { dailyPnlUsd: 500, sessionId: 'd' } } }],
+    scenarios: [{ scenarioId: 'terminated-before-receipt', accounts: { FP: { outcome: { grossPnlUsd: 500, outcomeType: 'win', accountStatus: 'terminated', payoutStatus: 'approved' }, path: { dailyPnlUsd: 500, sessionId: 'd' } } } }],
   });
   const monteCarlo = runPathDependentPortfolioMonteCarlo({
     accounts: [{ accountId: 'FP', firm, initialPhase: 'funded', initialBalanceUsd: opening, initialEquityUsd: opening, initialCumulativeProfitUsd: 2000, initialPayoutCycleElapsedDays: 4, initialPriorDailyPnlUsd: [500, 500, 500, 500], initialPriorTradingDays: 4, hedgeRatio: 1 }],
