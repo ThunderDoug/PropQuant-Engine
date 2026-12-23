@@ -52,7 +52,7 @@ test('FundingPips runtime gate requires profile selection and preserves the ordi
   assert.equal(weeklyResult.profitSplitPct, 60);
   assert.equal(weeklyResult.isEligible, false, 'null/unverified FundingPips cap is unknown, never uncapped permission');
   assert.match(weeklyResult.blockedReasons.join(' '), /reward cap is unpublished\/unknown/);
-  const cappedForTest = { ...weekly, fundedRules: { ...weekly.fundedRules, maxPayoutUsd: { value: 5000, status: 'verified' as const } } };
+  const cappedForTest = { ...weekly, fundedRules: { ...weekly.fundedRules, maxPayoutUsd: { ...weekly.fundedRules.maxPayoutUsd, value: 5000, status: 'verified' as const } } };
   assert.equal(evaluatePayoutEligibility(base.accountSize + 5000, steps.slice(0, 5), cappedForTest).payoutCycleStatus, 'eligible');
   assert.equal(evaluatePayoutEligibility(base.accountSize + 5000, steps.slice(0, 5), base).payoutCycleStatus, 'not_eligible');
   const ordinaryBlocked = evaluatePayoutEligibility(base.accountSize + 5000, steps.slice(0, 5), weekly, 80, 6000);
