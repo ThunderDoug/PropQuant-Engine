@@ -172,7 +172,8 @@ test('DLL: resetTime/timezone oficiais (00:00 da plataforma = 17:00 de Nova York
 test('payout: sequência correta — lucro → mínimo → split (hand-checked)', () => {
   // std-100k: lucro 2.000, buffer 0, sem caps → bruto 2.000; split 80% → 1.600
   const steps = Array.from({ length: 14 }, () => ({ netMesaPnlUsd: 200 }));
-  const r = evaluatePayoutEligibility(102000, steps, std100k);
+  const cappedForCalculation = { ...std100k, fundedRules: { ...std100k.fundedRules, maxPayoutUsd: { ...std100k.fundedRules.maxPayoutUsd, value: 5000, status: 'verified' as const } } };
+  const r = evaluatePayoutEligibility(102000, steps, cappedForCalculation);
   assert.equal(r.currentProfitUsd, 2000);
   assert.equal(r.grossEligibleWithdrawalUsd, 2000, 'bruto antes do split');
   assert.equal(r.netTraderPayoutUsd, 1600, '2.000 × 0,80 = 1.600');
@@ -196,13 +197,12 @@ test('payout: ciclo mínimo (14d no Bi-Weekly) bloqueia cedo — fail closed', (
   assert.ok(r.blockedReasons.some((b) => /Ciclo mínimo/i.test(b)), r.blockedReasons.join('; '));
 });
 
-test('payout: caps unverified-null não bloqueiam a conta, mas a incerteza fica registrada no preset', () => {
-  // Semântica do motor (documentada em funding-pips-economic-compatibility.md):
-  // só status 'missing' bloqueia; null unverified = sem teto NA MATEMÁTICA, com
-  // a incerteza preservada no campo (nunca promovido a "ilimitado verificado").
+test('payout: teto unverified-null é desconhecido e bloqueia certificação, não significa ilimitado', () => {
+  // Ausência de teto nominal publicado não é autorização para saque sem limite.
   const steps = Array.from({ length: 14 }, () => ({ netMesaPnlUsd: 100 }));
   const r = evaluatePayoutEligibility(101400, steps, std100k);
-  assert.equal(r.isContractuallyEligible, true, r.blockedReasons.join('; '));
+  assert.equal(r.isContractuallyEligible, false, r.blockedReasons.join('; '));
+  assert.ok(r.blockedReasons.some((reason) => /reward cap is unpublished\/unknown/.test(reason)));
   assert.equal(std100k.fundedRules.maxPayoutUsd.status, 'unverified');
   assert.equal(std100k.fundedRules.maxPayoutUsd.value, null);
   assert.equal(std100k.fundedRules.maxWithdrawalPct.status, 'unverified');
