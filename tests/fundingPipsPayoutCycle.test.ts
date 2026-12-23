@@ -169,10 +169,22 @@ test('On Demand: a consistência não reinicia no saque; os 7 dias reiniciam', (
   assert.equal(evaluatePayoutCycle(FP_ON_DEMAND, { ...hot, netProfitUsd: 5715 }).status, 'eligible');
 });
 
+test('On Demand após um saque: sem o melhor dia dos ciclos anteriores, bloqueia', () => {
+  const after = { ...INPUT_OK, payoutsCount: 1 };
+  assert.equal(evaluatePayoutCycle(FP_ON_DEMAND, after).status, 'blocked_contractual_input');
+  for (const bestDayBeforeCycleUsd of [NaN, -1, null as unknown as number]) {
+    assert.equal(evaluatePayoutCycle(FP_ON_DEMAND, { ...after, bestDayBeforeCycleUsd }).status, 'blocked_contractual_input');
+  }
+  assert.equal(evaluatePayoutCycle(FP_ON_DEMAND, { ...after, bestDayBeforeCycleUsd: 0 }).status, 'eligible');
+  // Weekly e Bi-Weekly não têm consistência: o dado não faz falta.
+  assert.equal(evaluatePayoutCycle(FP_PRO_WEEKLY, after).status, 'eligible');
+});
+
 test('Striking System: 50%, 20% e conta encerrada no 3º aviso', () => {
   const at = (strikeWarnings: number) => evaluatePayoutCycle(FP_ON_DEMAND, { ...INPUT_OK, strikeWarnings });
   assert.equal(at(1).maxRequestUsd, 1750);
   assert.equal(at(2).maxRequestUsd, 700);
+  assert.deepEqual([0, 1, 2].map((n) => at(n).effectiveSplitPct), [100, 50, 20]);
   assert.equal(at(3).status, 'not_eligible');
   assert.match(at(3).reason, /encerrada/);
   assert.equal(at(1.5).status, 'blocked_contractual_input');
@@ -193,7 +205,7 @@ test('pedido mínimo de 1% da conta é medido no valor bruto', () => {
 // ---------------------------------------------------------------------------
 
 test('ciclos independentes: nenhum depende do número do saque', () => {
-  const steps = { ...INPUT_OK, fundedStepsNetUsd: Array(10).fill(500), netProfitUsd: 5000 };
+  const steps = { ...INPUT_OK, fundedStepsNetUsd: Array(10).fill(500), netProfitUsd: 5000, bestDayBeforeCycleUsd: 500 };
   for (const profile of FUNDING_PIPS_PAYOUT_CYCLES) {
     for (const payoutsCount of [0, 1, 2, 5]) {
       assert.equal(evaluatePayoutCycle(profile, { ...steps, payoutsCount }).status, 'eligible', `${profile.id} #${payoutsCount + 1}`);

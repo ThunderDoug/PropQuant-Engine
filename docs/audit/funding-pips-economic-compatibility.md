@@ -153,4 +153,8 @@ simulações com parâmetros estilizados do próprio motor.
 
 ## R2 cap-safety scope note (2026-12-23)
 
-FundingPips reward caps remain unpublished and represented as `null`/`unverified`, not unlimited. R2 fails payout eligibility closed for unknown caps, so current simulated payout receipts are not generated for those configurations. Previously committed convergence/CRN outputs (including the unresolved Pro 100K R-4 pair) are retained as historical results under the former modeled assumptions; they are not reproduced or presented as current R2 outputs, and this change is not an economic recalibration. The exact account-size cap question remains open for Standard 10K/25K/100K and Pro 10K/100K.
+FundingPips reward caps remain unpublished and represented as `null`/`unverified`, not unlimited. R2 fails payout eligibility closed for unknown caps, so current simulated payout receipts are not generated for those configurations. Previously committed convergence/CRN outputs (including the Pro 100K pair, explained in R3) are retained as historical results under the former modeled assumptions; they are not reproduced or presented as current R2 outputs, and this change is not an economic recalibration. The exact account-size cap question remains open for Standard 10K/25K/100K and Pro 10K/100K.
+
+## R3 · Pro 100K do §8.4 (2026-12-23)
+
+Os números do §8.4 (−13.526 / 43.441) estão certos para as entradas do próprio Pro (drawdown 6.000, taxa 349, meta 12.000). A repetição que deu −21.390,04 / 59.871 aplicou as entradas do Standard (10.000 / 399 / 13.000) ao preset Pro. Tabela e teste de regressão em `unified-economic-validation.md`.

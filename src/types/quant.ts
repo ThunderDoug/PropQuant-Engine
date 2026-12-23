@@ -534,6 +534,17 @@ export interface PhaseTransitionEvent {
   preconditionsMet: boolean;
 }
 
+/**
+ * Histórico do ciclo de saque da conta Master, declarado por quem configura a
+ * simulação. Campo ausente = desconhecido: o On Demand continua bloqueado.
+ */
+export interface PayoutCycleHistory {
+  /** Avisos do Striking System já registrados pela mesa quando a Funded começa. */
+  strikeWarnings?: number;
+  /** Melhor dia dos ciclos anteriores; exigido quando a conta já fez saques. */
+  bestDayBeforeCycleUsd?: number;
+}
+
 export interface PayoutHedgeContext {
   brokerCumulativePnlUsd: number;
   feesPaidCumulativeUsd: number;
@@ -611,6 +622,8 @@ export interface DailyTradeEntry {
    */
   openingFloatingPnlUsd?: number;
   commissionAndFeesUsd?: number;
+  /** Total de avisos do Striking System no fim do dia (não o incremento). */
+  strikeWarningsToDate?: number;
   note?: string;
 }
 
@@ -635,7 +648,10 @@ export interface DailySimulationStep {
   feesPaidCumulativeUsd: number;
   combinedNetCashflowUsd: number;
   phaseAdvancedTo?: JourneyPhase;
+  /** Recebimento líquido do trader. */
   payoutExecutedUsd?: number;
+  /** Débito bruto que o saque tirou da conta da mesa. */
+  payoutGrossDebitUsd?: number;
   payoutNumber?: number;
   violationReason?: string;
   /** Daily loss soft breach (conta sobreviveu ao estouro do limite no dia). */
@@ -666,7 +682,12 @@ export interface DailySimulationSummary {
   feesPaidTotalUsd: number;
   brokerCumulativePnlUsd: number;
   payoutsCount: number;
+  /** Recebimentos líquidos do trader (caixa externo). */
   payoutsReceivedTotalUsd: number;
+  /** Débitos brutos na conta da mesa correspondentes a esses recebimentos. */
+  payoutsGrossDebitedTotalUsd: number;
+  /** Equity de trading da conta da mesa no fim, já sem os débitos brutos. */
+  endingTradingEquityUsd: number;
   payoutReceiptAssumption: 'assumed_paid_on_eligibility';
   cashAccountingDisclosure: string;
   finalNetOutcomeUsd: number;
@@ -749,6 +770,14 @@ export interface MonteCarloPercentilePoint {
   p90: number;
 }
 
+/** O que um run fez, dia a dia: permite reproduzi-lo em outro motor. */
+export interface MonteCarloRunLedger {
+  status: JourneyStatus;
+  dailyPnlUsd: number[];
+  payouts: { day: number; grossAccountDebitUsd: number; netReceiptUsd: number }[];
+  endingTradingEquityUsd: number;
+}
+
 export interface MonteCarloSummary {
   numRuns: number;
   seedUsed: number;
@@ -787,6 +816,10 @@ export interface MonteCarloSummary {
   avgAssumedPaidNetPayoutUsd: number;
   /** @deprecated Compatibility alias; payload is net, not gross. */
   avgGrossPayoutsReceivedUsd: number;
+  /** Mean gross amount debited from the prop account per run for those receipts. */
+  avgGrossAccountDebitUsd: number;
+  /** Mean trading equity of the prop account at the end of each run (open or closed). */
+  avgEndingTradingEquityUsd: number;
   payoutReceiptAssumption: 'assumed_paid_on_eligibility';
   cashAccountingDisclosure: string;
   /** Runs que completaram o horizonte sem breach (lifecycle; 0 em first_payout). */
@@ -867,4 +900,6 @@ export interface MonteCarloSummary {
    * `collectRunNets: true` (análises/estatística); nunca em goldens.
    */
   runNets?: number[];
+  /** Caminho e livro de saques de cada run; só com `collectRunLedgers: true`. */
+  runLedgers?: MonteCarloRunLedger[];
 }

@@ -21,7 +21,11 @@
  *   ANALÍTICA/CONFIGURÁVEL do ciclo — a composição "pagamento requer motor
  *   elegível E ciclo elegível" é testada em fundingPipsPayoutCycle.test.ts.
  */
-import type { ConsistencyMethodology, VerificationStatus } from '../../types/quant.ts';
+import type {
+  ConsistencyMethodology,
+  PayoutCycleHistory,
+  VerificationStatus,
+} from '../../types/quant.ts';
 import { evaluateConsistency } from './eligibility.ts';
 
 export type PayoutCycleKind = 'weekly' | 'bi_weekly' | 'on_demand';
@@ -50,7 +54,7 @@ export interface PayoutCycleProfile {
     splitPct: number;
     /**
      * Teto ($) VERIFICADO por saque. `null` = nunca inferido — ausência
-     * preservada, sem teto aplicado e sem permissividade implícita.
+     * preservada: desconhecido, não ilimitado (a elegibilidade bloqueia o saque).
      */
     maxPayoutUsd: number | null;
     /**
@@ -123,8 +127,10 @@ export interface PayoutCycleEvaluation {
   /** Dias qualificados observados e o threshold em USD. */
   qualifyingDaysObserved: number;
   qualifyingThresholdUsd: number | null;
-  /** Valor máximo passível de pedido neste ciclo (USD) ou null. */
+  /** Valor LÍQUIDO máximo passível de pedido neste ciclo (USD) ou null. */
   maxRequestUsd: number | null;
+  /** Split após os avisos do Striking System; o débito bruto é líquido ÷ split. */
+  effectiveSplitPct?: number;
   /** Rótulos de não-verificação — nunca promovem. */
   verificationWarnings: string[];
 }
@@ -181,8 +187,16 @@ export function evaluatePayoutCycle(
   }
 
   // — Striking System — avisos informados pelo chamador ---------------------
-  if (profile.striking && input.strikeWarnings === undefined) {
+  if (profile.striking && input.strikeWarnings == null) {
     return blocked('contagem de avisos do Striking System ausente (fail closed)', limit);
+  }
+  // A consistência do On Demand não reinicia no saque: sem o melhor dia dos
+  // ciclos anteriores, ela não pode ser certificada.
+  if (limit != null && input.payoutsCount > 0 && input.bestDayBeforeCycleUsd == null) {
+    return blocked('melhor dia dos ciclos anteriores ausente (fail closed)', limit);
+  }
+  if (input.bestDayBeforeCycleUsd != null && !(finite(input.bestDayBeforeCycleUsd) && input.bestDayBeforeCycleUsd >= 0)) {
+    return blocked('melhor dia dos ciclos anteriores inválido (fail closed)', limit);
   }
   const strikes = input.strikeWarnings ?? 0;
   if (!Number.isInteger(strikes) || strikes < 0) {
@@ -336,9 +350,10 @@ export function evaluatePayoutCycle(
   }
 
   // — Teto de pedido (valor) + split ---------------------------------------
+  const effectiveSplitPct = wd.splitPct * strikeFactor;
   let maxRequestUsd: number | null = null;
   if (input.netProfitUsd > 0) {
-    maxRequestUsd = (input.netProfitUsd * wd.splitPct * strikeFactor) / 100;
+    maxRequestUsd = (input.netProfitUsd * effectiveSplitPct) / 100;
     if (wd.maxPayoutUsd != null && finite(wd.maxPayoutUsd)) {
       maxRequestUsd = Math.min(maxRequestUsd, wd.maxPayoutUsd);
     }
@@ -369,7 +384,7 @@ export function evaluatePayoutCycle(
     );
   }
   if (wd.maxPayoutUsd == null) {
-    warnings.push('teto de saque não verificado — nenhum teto aplicado (ausência preservada)');
+    warnings.push('teto de saque não verificado — desconhecido, não ilimitado; sem teto verificado no preset o saque fica bloqueado');
   }
 
   return {
@@ -380,6 +395,38 @@ export function evaluatePayoutCycle(
     qualifyingDaysObserved,
     qualifyingThresholdUsd,
     maxRequestUsd,
+    effectiveSplitPct,
     verificationWarnings: warnings,
+  };
+}
+
+/**
+ * Atualiza o total de avisos. Ele não reinicia entre ciclos, então um total
+ * menor que o conhecido é inválido: vira NaN, que o avaliador bloqueia.
+ */
+export function withStrikeWarnings(
+  history: PayoutCycleHistory,
+  strikeWarningsToDate: number | undefined,
+): PayoutCycleHistory {
+  if (strikeWarningsToDate == null) return history;
+  const known = history.strikeWarnings;
+  return {
+    ...history,
+    strikeWarnings: known != null && !(strikeWarningsToDate >= known) ? NaN : strikeWarningsToDate,
+  };
+}
+
+/**
+ * Fecha um ciclo de saque: os dias qualificados reiniciam, o melhor dia não.
+ * Um histórico anterior desconhecido continua desconhecido.
+ */
+export function afterPayoutCycle(
+  history: PayoutCycleHistory,
+  cycleDaysNetUsd: number[],
+): PayoutCycleHistory {
+  const best = history.bestDayBeforeCycleUsd;
+  return {
+    ...history,
+    bestDayBeforeCycleUsd: best == null ? undefined : Math.max(best, ...cycleDaysNetUsd),
   };
 }

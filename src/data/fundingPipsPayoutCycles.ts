@@ -80,6 +80,7 @@ export const FP_ON_DEMAND: PayoutCycleProfile = {
   striking: { triggerPctOfBalance: 1, splitFactorByWarning: [0.5, 0.2], breachAtWarning: 3 },
   unmodeledConditions: [
     'Striking System: aviso a cada trade idea com perda de 1% da conta; informe o número de avisos (o motor não observa trades)',
+    'Tabela de 3 avisos só para ciclos escolhidos depois de 7/12/2026; contas anteriores usam outra tabela, não modelada',
   ],
   verification: VERIFIED,
 };

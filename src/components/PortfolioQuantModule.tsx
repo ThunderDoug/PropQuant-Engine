@@ -74,6 +74,7 @@ import {
   type UnifiedPortfolioAccount,
   type UnifiedPortfolioScenario,
 } from '../utils/unifiedPortfolioSimulationEngine';
+import { PORTFOLIO_CASH_DISCLOSURE } from '../utils/payoutCash';
 import { HedgeStatusTag } from './HedgeStatusTag';
 import { FirmRatingsList } from './FirmRatingsList';
 
@@ -84,8 +85,12 @@ export interface PortfolioQuantSummarySnapshot {
   portfolioSurvivalProbabilityPct: number | null;
   externalCapitalP95Usd: number | null;
   expectedContractualPayoutOpportunityUsd: number | null;
+  /** Débito bruto médio nas contas das mesas e recebimento líquido correspondente. */
+  expectedGrossAccountDebitUsd: number | null;
   expectedRealizedPayoutUsd: number | null;
+  /** Caixa externo, não equity de trading. */
   endingCashMedianUsd: number | null;
+  avisoSaquesECaixa: string;
   paretoFrontierCount: number;
 }
 
@@ -964,7 +969,9 @@ export function PortfolioQuantModule({
         ? Number(mc.expectedContractualPayoutOpportunityUsd.toFixed(2))
         : null,
       expectedRealizedPayoutUsd: mc ? Number(mc.expectedRealizedPayoutUsd.toFixed(2)) : null,
+      expectedGrossAccountDebitUsd: mc ? Number(mc.expectedGrossAccountDebitUsd.toFixed(2)) : null,
       endingCashMedianUsd: mc ? Number(mc.endingCashBalanceP50Usd.toFixed(2)) : null,
+      avisoSaquesECaixa: PORTFOLIO_CASH_DISCLOSURE,
       paretoFrontierCount: phase4And6Results.data?.pareto?.frontierCount ?? 0,
     });
   }, [onSummaryChange, resolvedAccounts, scenarios.length, phase11Result.data, phase4And6Results.data]);
@@ -1761,7 +1768,7 @@ export function PortfolioQuantModule({
             </table>
           </div>
           <p className="mt-3 text-[11px] text-slate-500 dark:text-slate-400">
-            Campos por conta: linha 1 = P&amp;L bruto ($) e status da conta; linha 2 = status contratual de saque, saída de caixa explícita ($) e entrada realizada em caixa ($).
+            Campos por conta: linha 1 = P&amp;L bruto ($) e status da conta; linha 2 = status contratual de saque, saída de caixa explícita ($) e entrada em caixa externo ($), que não é saque e não debita a conta da mesa.
           </p>
         </div>
       </section>
@@ -1958,7 +1965,7 @@ export function PortfolioQuantModule({
 
                 <div className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-[#0F1624]">
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Caixa Final Mediano (P50)
+                    Caixa Externo Final Mediano (P50)
                   </p>
                   <p
                     className={`mt-1.5 font-mono text-2xl font-bold tabular-nums ${
@@ -1985,11 +1992,34 @@ export function PortfolioQuantModule({
                   <p className="mt-1 text-slate-500 dark:text-slate-400">
                     Maior saque disponível no período. Soma no período (pago todo
                     dia): <span className="font-mono">{phase11Kpi!.payoutOpportunityCumulative}</span> ·
-                    Oportunidade: {phase11Kpi!.opportunityProbability} · Realizado:{' '}
-                    {phase11Kpi!.realizedPayout}
+                    Oportunidade: {phase11Kpi!.opportunityProbability}
                   </p>
                 </div>
               </div>
+
+              <section
+                aria-label="Saques e caixa do portfólio"
+                className="rounded-xl border border-slate-200 bg-white p-4 text-xs dark:border-slate-800 dark:bg-[#0F1624]"
+              >
+                <dl className="grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-2 lg:grid-cols-4">
+                  {(
+                    [
+                      ['P&L de trading nas mesas, antes dos saques (média)', phase11Kpi!.tradingPnl],
+                      ['Débito bruto nas contas das mesas (média)', phase11Kpi!.grossAccountDebit],
+                      ['Recebimento líquido de saques (média)', phase11Kpi!.realizedPayout],
+                      ['Caixa externo final (P50)', phase11Kpi!.endingCashP50],
+                    ] as const
+                  ).map(([label, value]) => (
+                    <div key={label}>
+                      <dt className="text-slate-500 dark:text-slate-400">{label}</dt>
+                      <dd className="font-mono text-sm font-semibold tabular-nums text-slate-900 dark:text-slate-100">
+                        {value}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+                <p className="mt-2 leading-relaxed text-slate-500 dark:text-slate-400">{PORTFOLIO_CASH_DISCLOSURE}</p>
+              </section>
 
               {phase11Kpi && (
                 <p className="-mt-2 text-[11px] text-slate-500 dark:text-slate-400">

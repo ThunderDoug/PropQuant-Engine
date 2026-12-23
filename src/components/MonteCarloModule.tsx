@@ -19,7 +19,9 @@ import { buildContractWarningDisplay, buildMonteCarloKpiDisplay } from './monteC
 import { buildScenarioEvidence } from '../utils/quant/provenance';
 import { APP_VERSION, historyConfigHash, safeAppendHistoryRecord } from '../utils/history';
 import { ENGINE_VERSION } from '../utils/quant/savedScenarioEvidence';
+import { payoutCashFromMonteCarlo } from '../utils/payoutCash';
 import { HedgeStatusTag } from './HedgeStatusTag';
+import { PayoutCashPanel } from './PayoutCashPanel';
 
 interface MonteCarloModuleProps {
   firm: PropFirmPreset;
@@ -232,7 +234,8 @@ export function MonteCarloModule({
           payoutSuccessRatePct: summary.payoutSuccessRatePct,
           stopOutRatePct: summary.stopOutRatePct,
           avgAssumedPaidNetPayoutUsd: summary.avgAssumedPaidNetPayoutUsd,
-          avgGrossPayoutsReceivedUsd: summary.avgGrossPayoutsReceivedUsd,
+          avgGrossAccountDebitUsd: summary.avgGrossAccountDebitUsd,
+          avgEndingTradingEquityUsd: summary.avgEndingTradingEquityUsd,
           payoutReceiptAssumption: summary.payoutReceiptAssumption,
           cashAccountingDisclosure: summary.cashAccountingDisclosure,
           avgPayoutsPerRun: summary.avgPayoutsPerRun,
@@ -612,6 +615,8 @@ export function MonteCarloModule({
           </div>
         </div>
       </div>
+
+      <PayoutCashPanel figures={payoutCashFromMonteCarlo(summary)} />
 
       {/* Main Grid: Parameters (4 cols) + Visual Analytics (8 cols) */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
@@ -1307,7 +1312,6 @@ export function MonteCarloModule({
                         {summary.payoutCount > 0
                           ? formatUsd(summary.avgAssumedPaidNetPayoutUsd / Math.max(1, summary.avgPayoutsPerRun), true)
                           : '—'}
-                        <span className="sr-only">{summary.payoutReceiptAssumption}: {summary.cashAccountingDisclosure}</span>
                       </td>
                     </tr>
                   )}

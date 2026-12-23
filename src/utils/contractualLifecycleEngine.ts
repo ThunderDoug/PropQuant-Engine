@@ -6,9 +6,16 @@
  * and explicit realized withdrawals across a chronological scenario path.
  */
 
-import type { PropFirmPreset, DrawdownMethodology, JourneyPhase, SoftBreachEvent } from '../types/quant.ts';
+import type {
+  PropFirmPreset,
+  DrawdownMethodology,
+  JourneyPhase,
+  PayoutCycleHistory,
+  SoftBreachEvent,
+} from '../types/quant.ts';
 import { capDailyLossAtLimit, evaluateDailyBreach, resolveDailyLossLimitUsd } from './quant/daily.ts';
 import { getPayoutCycleTradingDays } from './quant/eligibility.ts';
+import { afterPayoutCycle, withStrikeWarnings } from './quant/payoutCycle.ts';
 import {
   calculateContractualPayoff,
   type ContractualAccountState,
@@ -35,6 +42,10 @@ export interface LifecycleAccountConfig {
   initialPriorTradingDays?: number;
   /** Número de saques já realizados antes do início desta janela. */
   initialPayoutsCompletedCount?: number;
+  /** Histórico do ciclo de saque (On Demand). Ausente = desconhecido = bloqueado. */
+  payoutCycleHistory?: PayoutCycleHistory;
+  /** Meta operacional de lucro para pedir o saque; ausente = sem meta. */
+  payoutTargetUsd?: number;
 }
 
 export interface LifecycleScenarioAccount {
@@ -49,8 +60,10 @@ export interface LifecycleScenarioAccount {
    * Generate it using the contract's resetTime and timezone.
    */
   sessionId: string;
-  /** Explicit cash already received by the trader and withdrawn from account equity. */
+  /** Net cash already received by the trader; the account is debited by the matching gross amount. */
   realizedPayoutUsd?: number;
+  /** Striking System warnings on record at the end of this day (running total, not the increment). */
+  strikeWarningsToDate?: number;
 }
 
 export interface LifecycleScenario {
@@ -88,7 +101,10 @@ export interface LifecycleScenarioSnapshot {
   cumulativePortfolioPnlUsd: number;
   activeAccountCount: number;
   accountStatuses: Record<string, LifecycleStatus>;
+  /** Net trader receipts. */
   realizedPayoutUsd: number;
+  /** Gross amounts debited from the prop accounts for those receipts. */
+  grossAccountDebitUsd: number;
   /** Soma diária do payout disponível no cenário (cumulativa). */
   contractualPayoutOpportunityUsd: number;
   /** Maior payout disponível em um único dia do cenário (pico). B-08. */
@@ -120,6 +136,7 @@ export interface LifecycleStepResult {
   phasePassed: boolean;
   contractualPayoutOpportunityUsd: number;
   realizedPayoutUsd: number;
+  grossAccountDebitUsd: number;
   violationReason: string | null;
 }
 
@@ -139,8 +156,10 @@ export interface ContractualLifecycleResult {
     cumulativeProfitUsd: number;
     payoutCycleElapsedDays: number;
     realizedPayoutTotalUsd: number;
+    grossAccountDebitTotalUsd: number;
   }>;
   totalRealizedPayoutUsd: number;
+  totalGrossAccountDebitUsd: number;
   /** Soma (legado) — alias de `cumulativeContractualPayoutOpportunityUsd`. */
   totalContractualPayoutOpportunityUsd: number;
   /** Soma diária ao longo do replay (cenário "pago todo dia"). B-08. */
@@ -165,7 +184,9 @@ interface RuntimeAccount {
   priorDailyPnlUsd: number[];
   priorTradingDays: number;
   realizedPayoutTotalUsd: number;
+  grossAccountDebitTotalUsd: number;
   payoutsCompletedCount: number;
+  payoutCycleHistory: PayoutCycleHistory;
   /** Dias processados (indice p/ janela de soft breach de daily loss). */
   processedDays: number;
   /** Dias em que houve soft breach de daily loss (conta sobreviveu). */
@@ -301,6 +322,7 @@ function validate(config: ContractualLifecycleConfig): void {
     if (!Number.isInteger(account.initialPayoutCycleElapsedDays ?? 0) || (account.initialPayoutCycleElapsedDays ?? 0) < 0) errors.push('Invalid initial payout-cycle day count for ' + account.accountId + '.');
     if (!Number.isInteger(account.initialPriorTradingDays ?? 0) || (account.initialPriorTradingDays ?? 0) < 0) errors.push('Invalid initial trading-day count for ' + account.accountId + '.');
     if (!Number.isInteger(account.initialPayoutsCompletedCount ?? 0) || (account.initialPayoutsCompletedCount ?? 0) < 0) errors.push('Invalid initial payout count for ' + account.accountId + '.');
+    if (account.payoutTargetUsd !== undefined && !(finite(account.payoutTargetUsd) && account.payoutTargetUsd >= 0)) errors.push('Invalid payout target for ' + account.accountId + '.');
     if (!account.firm) errors.push(`Missing firm contract for "${account.accountId}".`);
     if (!finite(account.firm?.accountSize) || (account.firm?.accountSize ?? 0) <= 0) errors.push(`Invalid account size for "${account.accountId}".`);
     for (const value of [account.initialBalanceUsd, account.initialEquityUsd, account.initialCumulativeProfitUsd, account.initialHighWaterMarkUsd, account.initialSessionStartBalanceUsd, account.initialSessionStartEquityUsd]) {
@@ -365,7 +387,14 @@ export function runContractualLifecycleSimulation(
       priorDailyPnlUsd: [...(account.initialPriorDailyPnlUsd ?? [])],
       priorTradingDays: account.initialPriorTradingDays ?? 0,
       realizedPayoutTotalUsd: 0,
+      grossAccountDebitTotalUsd: 0,
       payoutsCompletedCount: account.initialPayoutsCompletedCount ?? 0,
+      payoutCycleHistory: {
+        ...account.payoutCycleHistory,
+        // Conta sem saque anterior não tem ciclo anterior; com saque, só o declarado.
+        bestDayBeforeCycleUsd: account.payoutCycleHistory?.bestDayBeforeCycleUsd ??
+          (account.initialPayoutsCompletedCount ? undefined : 0),
+      },
       processedDays: 0,
       softBreachEvents: [],
       advancedPhase: false,
@@ -376,6 +405,7 @@ export function runContractualLifecycleSimulation(
   const transitions: LifecycleTransition[] = [];
   const scenarioSnapshots: LifecycleScenarioSnapshot[] = [];
   let totalRealizedPayoutUsd = 0;
+  let totalGrossAccountDebitUsd = 0;
   let totalContractualPayoutOpportunityUsd = 0;
   let peakContractualPayoutOpportunityUsd = 0;
   let cumulativePortfolioPnlUsd = config.accounts.reduce((sum, account) => {
@@ -386,6 +416,7 @@ export function runContractualLifecycleSimulation(
 
   for (const scenario of config.scenarios) {
     let scenarioRealizedPayoutUsd = 0;
+    let scenarioGrossAccountDebitUsd = 0;
     let scenarioPayoutOpportunityUsd = 0;
     let scenarioPeakPayoutOpportunityUsd = 0;
     for (const account of config.accounts) {
@@ -484,6 +515,7 @@ export function runContractualLifecycleSimulation(
         ? `${violation};max_drawdown_breached`
         : 'max_drawdown_breached';
 
+      state.payoutCycleHistory = withStrikeWarnings(state.payoutCycleHistory, path.strikeWarningsToDate);
       const nextCumulative = state.cumulativeProfitUsd + dailyPnl;
       const payoff = calculateContractualPayoff({
         firm: account.firm,
@@ -494,6 +526,10 @@ export function runContractualLifecycleSimulation(
           priorTradingDays: state.priorTradingDays,
           payoutsReceivedUsd: state.realizedPayoutTotalUsd,
           payoutsCompletedCount: state.payoutsCompletedCount,
+          payoutTargetUsd: account.payoutTargetUsd,
+          payoutCycleHistory: account.firm.fundedRules.payoutCycleProfileId
+            ? state.payoutCycleHistory
+            : undefined,
         } satisfies ContractualAccountState,
         scenarioOutcome: { ...outcome, grossPnlUsd: dailyPnl, accountStatus: violation ? 'breached' : outcome.accountStatus },
       });
@@ -522,6 +558,7 @@ export function runContractualLifecycleSimulation(
       }
 
       let realizedPayout = 0;
+      let grossDebit = 0;
       if (!violation && state.phase === 'funded') {
         const cycleDays = getPayoutCycleTradingDays(account.firm);
         const cycleReady = cycleDays !== null && state.payoutCycleElapsedDays >= cycleDays;
@@ -536,7 +573,7 @@ export function runContractualLifecycleSimulation(
           // da taxa de transferência.
           const { profitSplitPct, payoutTransferFeeUsd } = account.firm.fundedRules;
           const splitRatio = (payoff.payoutSplitPct ?? profitSplitPct.value ?? account.firm.profitSplitPct) / 100;
-          const grossDebit = Math.min(
+          grossDebit = Math.min(
             payoff.grossWithdrawableUsd,
             (requested + (payoutTransferFeeUsd?.value ?? 0)) / splitRatio
           );
@@ -548,15 +585,20 @@ export function runContractualLifecycleSimulation(
           state.sessionStartEquityUsd -= grossDebit;
           state.cumulativeProfitUsd -= grossDebit;
           state.realizedPayoutTotalUsd += requested;
+          state.grossAccountDebitTotalUsd += grossDebit;
           state.payoutsCompletedCount += 1;
           totalRealizedPayoutUsd += requested;
+          totalGrossAccountDebitUsd += grossDebit;
           scenarioRealizedPayoutUsd += requested;
+          scenarioGrossAccountDebitUsd += grossDebit;
           state.payoutCycleElapsedDays = 0;
           if (account.firm.fundedRules.requireCycleNetProfit ||
               (account.firm.firmId === 'funding-pips' && Boolean(account.firm.fundedRules.payoutCycleProfileId))) {
             // FP profiles evaluate qualifying days within each payout cycle;
             // Monte Carlo clears fundedSteps after a receipt, so lifecycle must
-            // clear the corresponding daily-P&L evidence as well.
+            // clear the corresponding daily-P&L evidence as well. The best day
+            // survives because On Demand consistency never resets.
+            state.payoutCycleHistory = afterPayoutCycle(state.payoutCycleHistory, state.priorDailyPnlUsd);
             state.priorDailyPnlUsd = [];
           }
           const postPayoutFloor = drawdownFloor(account, state, 0);
@@ -616,6 +658,7 @@ export function runContractualLifecycleSimulation(
         phasePassed: payoff.phasePassed,
         contractualPayoutOpportunityUsd: payoutOpportunity,
         realizedPayoutUsd: realizedPayout,
+        grossAccountDebitUsd: grossDebit,
         violationReason: violation,
       });
     }
@@ -630,6 +673,7 @@ export function runContractualLifecycleSimulation(
       activeAccountCount,
       accountStatuses,
       realizedPayoutUsd: scenarioRealizedPayoutUsd,
+      grossAccountDebitUsd: scenarioGrossAccountDebitUsd,
       contractualPayoutOpportunityUsd: scenarioPayoutOpportunityUsd,
       peakContractualPayoutOpportunityUsd: scenarioPeakPayoutOpportunityUsd,
     });
@@ -658,6 +702,7 @@ export function runContractualLifecycleSimulation(
       cumulativeProfitUsd: state.cumulativeProfitUsd,
       payoutCycleElapsedDays: state.payoutCycleElapsedDays,
       realizedPayoutTotalUsd: state.realizedPayoutTotalUsd,
+      grossAccountDebitTotalUsd: state.grossAccountDebitTotalUsd,
     }];
   }));
   return {
@@ -669,6 +714,7 @@ export function runContractualLifecycleSimulation(
     portfolioStopReason,
     terminalAccounts,
     totalRealizedPayoutUsd,
+    totalGrossAccountDebitUsd,
     totalContractualPayoutOpportunityUsd,
     cumulativeContractualPayoutOpportunityUsd: totalContractualPayoutOpportunityUsd,
     peakContractualPayoutOpportunityUsd,

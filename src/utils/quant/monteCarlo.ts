@@ -19,14 +19,17 @@ import {
   getFundedContractMinDays,
   hasReachedPayoutLimit,
 } from './eligibility';
+import { afterPayoutCycle } from './payoutCycle.ts';
 import type {
   ArbitrageInputs,
   JourneyPhase,
   JourneyStatus,
   MonteCarloHistogramBin,
   MonteCarloPercentilePoint,
+  MonteCarloRunLedger,
   MonteCarloSamplePath,
   MonteCarloSummary,
+  PayoutCycleHistory,
   PropFirmPreset,
   RandomSizingMode,
   SoftBreachEvent,
@@ -68,6 +71,8 @@ export interface MonteCarloOptions extends RandomSimulationOptions {
    * não enxergam o campo (JSON byte-idêntico ao legado).
    */
   collectRunNets?: boolean;
+  /** Expõe o caminho e os saques de cada run (conferência entre motores). */
+  collectRunLedgers?: boolean;
   /**
    * R4 · custo de execução do hedge em USD por dia em que o espelho está
    * ativo (fase avaliativa sempre; funded quando `hedgeDuringFunded`).
@@ -97,8 +102,11 @@ export interface MonteCarloRunOutcome {
   series: number[];
   /** R1 · nº de payouts realizados na jornada (evento — pode ser ≥1). Opcional p/ fixtures. */
   payoutsCount?: number;
-  /** R1 · soma dos pagamentos brutos recebidos da mesa na jornada. */
+  /** R1 · soma dos recebimentos líquidos do trader na jornada. */
   payoutsReceivedUsd?: number;
+  /** Débitos brutos na conta da mesa por esses saques. */
+  payoutsGrossDebitedUsd?: number;
+  endingTradingEquityUsd?: number;
   /** R1 · líquido consolidado no momento do 1º payout (null se nenhum). */
   netAtFirstPayoutUsd?: number | null;
 }
@@ -132,7 +140,9 @@ export function aggregateMonteCarloRuns(
   let sumStopNet = 0;
   let sumNetAtFirstPayout = 0;
   let sumPayoutsPerRun = 0;
-  let sumGrossPayouts = 0;
+  let sumNetReceipts = 0;
+  let sumGrossDebits = 0;
+  let sumEndingEquity = 0;
 
   let positiveOutcomeCount = 0;
   let zeroOutcomeCount = 0;
@@ -143,7 +153,9 @@ export function aggregateMonteCarloRuns(
     else zeroOutcomeCount++;
     if (res.passedEval) evalPassedCount++;
     sumPayoutsPerRun += res.payoutsCount ?? 0;
-    sumGrossPayouts += res.payoutsReceivedUsd ?? 0;
+    sumNetReceipts += res.payoutsReceivedUsd ?? 0;
+    sumGrossDebits += res.payoutsGrossDebitedUsd ?? 0;
+    sumEndingEquity += res.endingTradingEquityUsd ?? 0;
 
     if (isLifecycle) {
       // Evento de payout (pode coexistir com stop no mesmo run).
@@ -299,8 +311,10 @@ export function aggregateMonteCarloRuns(
       ? roundCurrency((isLifecycle ? sumNetAtFirstPayout : sumPayoutNet) / payoutCount)
       : null,
     avgPayoutsPerRun: roundTo(sumPayoutsPerRun / Math.max(1, results.length), 4),
-    avgAssumedPaidNetPayoutUsd: roundCurrency(sumGrossPayouts / Math.max(1, results.length)),
-    avgGrossPayoutsReceivedUsd: roundCurrency(sumGrossPayouts / Math.max(1, results.length)),
+    avgAssumedPaidNetPayoutUsd: roundCurrency(sumNetReceipts / Math.max(1, results.length)),
+    avgGrossPayoutsReceivedUsd: roundCurrency(sumNetReceipts / Math.max(1, results.length)),
+    avgGrossAccountDebitUsd: roundCurrency(sumGrossDebits / Math.max(1, results.length)),
+    avgEndingTradingEquityUsd: roundCurrency(sumEndingEquity / Math.max(1, results.length)),
     statSampleSize: statRuns.length,
     statPopulation: terminalRuns.length > 0 ? ('terminal_only' as const) : ('all_runs_fallback' as const),
     evalPassedCount,
@@ -428,6 +442,7 @@ export function runMonteCarloSimulation(
   const isInstant = firm.evaluationType === 'Instant' || (phase1Target <= 0 && phase2Target <= 0);
 
   const results: MonteCarloRunOutcome[] = new Array(numRuns);
+  const runLedgers: MonteCarloRunLedger[] = [];
   let longestDay = 1;
 
   for (let r = 0; r < numRuns; r++) {
@@ -451,6 +466,14 @@ export function runMonteCarloSimulation(
       (isInstant ? activationFee : 0);
     let payoutsCount = 0;
     let payoutsReceivedTotalUsd = 0;
+    let payoutsGrossDebitedTotalUsd = 0;
+    // Conta nova em cada run: não há ciclo anterior a declarar.
+    let cycleHistory: PayoutCycleHistory = {
+      ...options.payoutCycleHistory,
+      bestDayBeforeCycleUsd: options.payoutCycleHistory?.bestDayBeforeCycleUsd ?? 0,
+    };
+    const dailyPnlUsd: number[] = [];
+    const payouts: MonteCarloRunLedger['payouts'] = [];
     let feeRefundReceivedUsd = 0;
     let netAtFirstPayoutUsd: number | null = null;
     let passedEval = isInstant;
@@ -611,6 +634,7 @@ export function runMonteCarloSimulation(
 
       daysInPhase += 1;
       daysTaken = day;
+      dailyPnlUsd.push(mesaPnlUsd);
 
       let effectiveHwm = phaseHighWaterMark;
       if (isIntraday && intradayPeakOffsetUsd > 0) {
@@ -732,21 +756,36 @@ export function runMonteCarloSimulation(
               effectiveFundedHedgeFactor: appliedHedgeFactor,
               minActiveDaysOverride: hasExplicitFundedActiveDays ? fundedActiveDaysTarget : undefined,
               highWaterMarkUsd: phaseHighWaterMark,
+              payoutCycleStrikeWarnings: cycleHistory.strikeWarnings,
+              payoutCycleBestDayBeforeCycleUsd: cycleHistory.bestDayBeforeCycleUsd,
             }
           );
-          if (eligibility.isEligible) {
+          const bookPayout = () => {
             payoutsCount += 1;
             payoutsReceivedTotalUsd += eligibility.netTraderPayoutUsd;
+            payoutsGrossDebitedTotalUsd += eligibility.grossEligibleWithdrawalUsd;
             feeRefundReceivedUsd = totalFeeRefundIfPayoutToday;
             phaseEquity = eligibility.retainedBalanceUsd;
             payoutOccurredToday = true;
+            payouts.push({
+              day,
+              grossAccountDebitUsd: eligibility.grossEligibleWithdrawalUsd,
+              netReceiptUsd: eligibility.netTraderPayoutUsd,
+            });
+          };
+          const startNextPayoutCycle = () => {
+            daysInPhase = 0;
+            phasePositiveDays = [];
+            cycleHistory = afterPayoutCycle(cycleHistory, fundedSteps.map((s) => s.netMesaPnlUsd));
+            fundedSteps = [];
+          };
+          if (eligibility.isEligible) {
+            bookPayout();
             if (journeyMode === 'lifecycle') {
               // R1 · a jornada NÃO termina no 1º payout: reinicia o ciclo
               // contratual (dias/lucrativos/janela de payout) e continua até
               // STOP ou horizonte — subsequentes entram no líquido de vida.
-              daysInPhase = 0;
-              phasePositiveDays = [];
-              fundedSteps = [];
+              startNextPayoutCycle();
             } else {
               status = 'Aprovado para Saque';
             }
@@ -757,14 +796,8 @@ export function runMonteCarloSimulation(
             (hedgeDuringFunded || eligibility.isSinglePayoutCappedBelowBreakEven) &&
             eligibility.postPayoutDrawdownRemainingUsd >= 50
           ) {
-            payoutsCount += 1;
-            payoutsReceivedTotalUsd += eligibility.netTraderPayoutUsd;
-            feeRefundReceivedUsd = totalFeeRefundIfPayoutToday;
-            phaseEquity = eligibility.retainedBalanceUsd;
-            payoutOccurredToday = true;
-            daysInPhase = 0;
-            phasePositiveDays = [];
-            fundedSteps = [];
+            bookPayout();
+            startNextPayoutCycle();
           }
           // Último saque publicado: a conta simulada acaba aqui. A conta Live não
           // é modelada, então nada é ganho nem perdido depois disso.
@@ -807,8 +840,13 @@ export function runMonteCarloSimulation(
       series,
       payoutsCount,
       payoutsReceivedUsd: roundCurrency(payoutsReceivedTotalUsd),
+      payoutsGrossDebitedUsd: roundCurrency(payoutsGrossDebitedTotalUsd),
+      endingTradingEquityUsd: phaseEquity,
       netAtFirstPayoutUsd,
     };
+    if (options.collectRunLedgers) {
+      runLedgers.push({ status, dailyPnlUsd, payouts, endingTradingEquityUsd: phaseEquity });
+    }
   }
 
   const {
@@ -822,6 +860,8 @@ export function runMonteCarloSimulation(
     avgPayoutsPerRun,
     avgAssumedPaidNetPayoutUsd,
     avgGrossPayoutsReceivedUsd,
+    avgGrossAccountDebitUsd,
+    avgEndingTradingEquityUsd,
     statSampleSize,
     statPopulation,
     evalPassedCount,
@@ -874,6 +914,8 @@ export function runMonteCarloSimulation(
     avgPayoutsPerRun,
     avgAssumedPaidNetPayoutUsd,
     avgGrossPayoutsReceivedUsd,
+    avgGrossAccountDebitUsd,
+    avgEndingTradingEquityUsd,
     statSampleSize,
     statPopulation,
     expectedNetUsd,
@@ -901,5 +943,6 @@ export function runMonteCarloSimulation(
     percentilesByDay,
     histogram,
     ...(options.collectRunNets ? { runNets: results.map((r) => r.finalNetUsd) } : {}),
+    ...(options.collectRunLedgers ? { runLedgers } : {}),
   };
 }

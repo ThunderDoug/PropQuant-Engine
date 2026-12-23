@@ -6,7 +6,7 @@
  * cash; realized cash belongs to the later cash-ledger phase.
  */
 
-import type { PropFirmPreset } from '../types/quant.ts';
+import type { PayoutCycleHistory, PropFirmPreset } from '../types/quant.ts';
 import {
   evaluateConsistency,
   evaluatePayoutEligibility,
@@ -30,6 +30,10 @@ export interface ContractualAccountState {
   payoutsReceivedUsd?: number;
   /** Saques já concluídos (teto por número e limite de saques). */
   payoutsCompletedCount?: number;
+  /** Histórico declarado do ciclo de saque (On Demand); ausente = desconhecido. */
+  payoutCycleHistory?: PayoutCycleHistory;
+  /** Meta operacional de lucro para pedir o saque; não é regra contratual. */
+  payoutTargetUsd?: number;
   /** Number of elapsed trading days in the current evaluation phase. */
   priorTradingDays?: number;
   /** Optional override for the phase target when modeling a custom plan. */
@@ -257,14 +261,16 @@ export function calculateContractualPayoff(
     fundedSteps,
     firm,
     undefined,
-    undefined,
-    (accountState.payoutsReceivedUsd ?? 0) > 0
+    accountState.payoutTargetUsd,
+    (accountState.payoutsReceivedUsd ?? 0) > 0 || accountState.payoutCycleHistory
       ? {
           brokerCumulativePnlUsd: 0,
           feesPaidCumulativeUsd: 0,
           feeRefundUsd: 0,
           payoutsReceivedCumulativeUsd: accountState.payoutsReceivedUsd,
           payoutsCompletedCount: accountState.payoutsCompletedCount,
+          payoutCycleStrikeWarnings: accountState.payoutCycleHistory?.strikeWarnings,
+          payoutCycleBestDayBeforeCycleUsd: accountState.payoutCycleHistory?.bestDayBeforeCycleUsd,
         }
       : undefined
   );

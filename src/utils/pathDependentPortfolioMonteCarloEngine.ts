@@ -94,7 +94,10 @@ export interface PathDependentMonteCarloSamplePath {
   minimumCashBalanceUsd: number;
   externalCapitalRequiredUsd: number;
   grossTradingPnlUsd: number;
+  /** Net trader receipts credited to external cash. */
   realizedPayoutUsd: number;
+  /** Gross amounts debited from trading equity for those receipts. */
+  grossAccountDebitUsd: number;
   contractualPayoutOpportunityUsd: number;
   portfolioSurvived: boolean;
   portfolioStopReason: ContractualLifecycleResult['portfolioStopReason'];
@@ -113,6 +116,7 @@ export interface PathDependentMonteCarloResult {
   firmAllAccountsSurvivalProbability: Record<string, number>;
   expectedGrossTradingPnlUsd: number;
   expectedRealizedPayoutUsd: number;
+  expectedGrossAccountDebitUsd: number;
   payoutReceiptAssumption: 'explicit_realized_cash_only';
   cashAccountingDisclosure: string;
   realizedPayoutProbability: number;
@@ -336,6 +340,7 @@ export function runPathDependentPortfolioMonteCarlo(
   const firmSurvivors: Record<string, number> = Object.fromEntries(firmIds.map((id) => [id, 0]));
   const grossPnlValues: number[] = [];
   const realizedPayoutValues: number[] = [];
+  const grossDebitValues: number[] = [];
   const payoutOpportunityValues: number[] = [];
   const peakOpportunityValues: number[] = [];
   const externalCapitalValues: number[] = [];
@@ -449,6 +454,7 @@ export function runPathDependentPortfolioMonteCarlo(
 
     grossPnlValues.push(grossTradingPnl);
     realizedPayoutValues.push(realizedPayout);
+    grossDebitValues.push(lifecycle.totalGrossAccountDebitUsd);
     payoutOpportunityValues.push(contractualOpportunity);
     peakOpportunityValues.push(lifecycle.peakContractualPayoutOpportunityUsd);
     externalCapitalValues.push(requiredExternalCapital);
@@ -471,6 +477,7 @@ export function runPathDependentPortfolioMonteCarlo(
         externalCapitalRequiredUsd: requiredExternalCapital,
         grossTradingPnlUsd: grossTradingPnl,
         realizedPayoutUsd: realizedPayout,
+        grossAccountDebitUsd: lifecycle.totalGrossAccountDebitUsd,
         contractualPayoutOpportunityUsd: contractualOpportunity,
         portfolioSurvived,
         portfolioStopReason: lifecycle.portfolioStopReason,
@@ -496,6 +503,7 @@ export function runPathDependentPortfolioMonteCarlo(
     ),
     expectedGrossTradingPnlUsd: mean(grossPnlValues),
     expectedRealizedPayoutUsd: mean(realizedPayoutValues),
+    expectedGrossAccountDebitUsd: mean(grossDebitValues),
     payoutReceiptAssumption: 'explicit_realized_cash_only',
     cashAccountingDisclosure: 'Only explicit validated realizedPayoutUsd is booked as payout cash; realizedCashInflowUsd is a separate non-payout external inflow. Trading account equity/P&L is not external cash. Aggregate inflows without transaction identity cannot be reliably deduplicated.',
     realizedPayoutProbability: realizedPayoutCount / config.iterations,

@@ -32,7 +32,9 @@ import {
   RandomSimulationOptions,
 } from '../utils/quantEngine';
 import { validateFirmContract } from '../utils/contractual';
+import { payoutCashFromDaily } from '../utils/payoutCash';
 import { HedgeStatusTag } from './HedgeStatusTag';
+import { PayoutCashPanel } from './PayoutCashPanel';
 
 interface DailySimulationModuleProps {
   firm: PropFirmPreset;
@@ -389,7 +391,7 @@ export function DailySimulationModule({
               <span className="font-mono font-semibold">
                 {formatUsd(summary.payoutsReceivedTotalUsd, true)}
               </span>{' '}
-              (saldo retido: {formatUsd(summary.payoutEligibility.retainedBalanceUsd)}). Resultado
+              (equity de trading que ficou na conta: {formatUsd(summary.endingTradingEquityUsd)}). Resultado
               líquido consolidado após taxas ({formatUsd(summary.feesPaidTotalUsd)}) e hedge (
               <span className="font-mono">{formatUsd(summary.brokerCumulativePnlUsd, true)}</span>):{' '}
               <span className="font-mono font-semibold">
@@ -397,7 +399,6 @@ export function DailySimulationModule({
               </span>
               .
             </p>
-            <p className="text-[11px] opacity-80">{summary.payoutReceiptAssumption}: {summary.cashAccountingDisclosure}</p>
             {!summary.payoutEligibility.coversHedgeAndFees && (
               <p className="text-xs">
                 Para empatar hedge + taxas ($0 líquido), seria necessário um saque líquido de{' '}
@@ -472,6 +473,8 @@ export function DailySimulationModule({
           </span>
         </div>
       )}
+
+      <PayoutCashPanel figures={payoutCashFromDaily(summary)} />
 
       {/* 4-Column KPI Summary */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -1326,7 +1329,8 @@ export function DailySimulationModule({
                                   : 'text-sky-600 dark:text-sky-400'
                               }`}
                             >
-                              Saque #{step.payoutNumber} ({formatUsd(step.payoutExecutedUsd, true)})
+                              Saque #{step.payoutNumber} (líquido {formatUsd(step.payoutExecutedUsd, true)} · bruto{' '}
+                              {formatUsd(step.payoutGrossDebitUsd ?? 0)} debitado da conta)
                               {step.lifecycleState === 'payout_approved'
                                 ? ` · Segue Ciclo #${(step.payoutNumber ?? 1) + 1}`
                                 : ' · Consolidado Fechado'}

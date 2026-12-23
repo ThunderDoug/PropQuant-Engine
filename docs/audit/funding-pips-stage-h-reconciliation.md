@@ -157,6 +157,12 @@ Execuções reais (motor determinístico — seed idêntica ⇒ JSON idêntico, 
 | CRN §8.4 pro | eval 35,7% · payout 30,7% · stop 67,9% · média −13.526 · p95 43.441 | 35,7 · 30,7 · 67,9 · **−21.390,04** · **59.871** | **3/5 exato; 2 divergem** |
 | Anti-monotonicidade §8.5 (seed 777) | −3.636 → −10.807 | pinado em teste (verde) | exato |
 
+**Atualização R3 (2026-12-23):** causa encontrada. A linha do pro acima foi
+rodada com as entradas do Standard (drawdown 10.000, taxa 399, meta 13.000); com
+as do próprio Pro (6.000 / 349 / 12.000) o motor dá −13.526,29 e 43.441,40, os
+valores documentados. Ver `unified-economic-validation.md`. O parágrafo abaixo
+fica como registro da época.
+
 **Discrepância pro (2 estatísticas):** preservada e escalada como
 `unc-fp-economic-crn-pro-mean` (R-4, `unresolved`) com **ambos** os valores;
 causa NÃO fabricada (diagnóstico /tmp original não versionado — lacuna de

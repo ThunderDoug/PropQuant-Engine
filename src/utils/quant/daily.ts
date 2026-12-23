@@ -10,6 +10,7 @@ import {
   type Funded101StageConfig,
 } from './eligibility';
 import { formatUsd, isFiniteNonNegative, roundCurrency, roundTo } from './format';
+import { afterPayoutCycle, withStrikeWarnings } from './payoutCycle.ts';
 import type {
   AccountLifecycleState,
   ArbitrageInputs,
@@ -21,6 +22,7 @@ import type {
   FundedMethod101Inputs,
   JourneyPhase,
   JourneyStatus,
+  PayoutCycleHistory,
   PayoutEligibilityResult,
   PhaseTransitionEvent,
   PropFirmPreset,
@@ -224,7 +226,9 @@ export function runDailySimulation(
   requireHedgeCoverageForPayout = false,
   // R6 · paridade de custo de execução com o Monte Carlo (gate idêntico:
   // só há custo quando o hedge está ativo no dia e o modo ≠ fee_only).
-  executionCostPerDayUsd = 0
+  executionCostPerDayUsd = 0,
+  // On Demand: ausente = desconhecido = saque bloqueado. Nunca há valor padrão.
+  payoutCycleHistory?: PayoutCycleHistory
 ): DailySimulationSummary {
   const contractValidation = validateFirmContract(firm);
   if (!contractValidation.isCompleteForSimulation) {
@@ -291,6 +295,12 @@ export function runDailySimulation(
   );
   let payoutsCount = 0;
   let payoutsReceivedTotalUsd = 0;
+  let payoutsGrossDebitedTotalUsd = 0;
+  // A conta nasce nesta simulação: não existe ciclo anterior a declarar.
+  let cycleHistory: PayoutCycleHistory = {
+    ...payoutCycleHistory,
+    bestDayBeforeCycleUsd: payoutCycleHistory?.bestDayBeforeCycleUsd ?? 0,
+  };
   let feeRefundReceivedUsd = 0;
   let failureReason: string | undefined;
   let payoutEligibility: PayoutEligibilityResult | null = null;
@@ -329,6 +339,7 @@ export function runDailySimulation(
     if (status !== 'Em Andamento') break;
 
     const entry = entries[i];
+    cycleHistory = withStrikeWarnings(cycleHistory, entry.strikeWarningsToDate);
     const activePhase = currentPhase;
     const phaseRules = getActiveRulesForPhase(activePhase);
     const activeRules = {
@@ -515,6 +526,7 @@ export function runDailySimulation(
 
     let phaseAdvancedTo: JourneyPhase | undefined;
     let stepPayoutExecutedUsd: number | undefined;
+    let stepPayoutGrossDebitUsd: number | undefined;
     let stepPayoutNumber: number | undefined;
     let stepLifecycleState: AccountLifecycleState = lifecycleState;
 
@@ -619,6 +631,8 @@ export function runDailySimulation(
             effectiveFundedHedgeFactor: appliedHedgeFactor,
             minActiveDaysOverride: funded101?.enabled ? fundedMinDaysTarget : undefined,
             highWaterMarkUsd: phaseHighWaterMark,
+            payoutCycleStrikeWarnings: cycleHistory.strikeWarnings,
+            payoutCycleBestDayBeforeCycleUsd: cycleHistory.bestDayBeforeCycleUsd,
           }
         );
         payoutEligibility = eligibility;
@@ -630,6 +644,10 @@ export function runDailySimulation(
           );
           feeRefundReceivedUsd = totalFeeRefundIfPayoutToday;
           stepPayoutExecutedUsd = eligibility.netTraderPayoutUsd;
+          stepPayoutGrossDebitUsd = eligibility.grossEligibleWithdrawalUsd;
+          payoutsGrossDebitedTotalUsd = roundCurrency(
+            payoutsGrossDebitedTotalUsd + eligibility.grossEligibleWithdrawalUsd
+          );
           stepPayoutNumber = payoutsCount;
           phaseEquity = eligibility.retainedBalanceUsd;
           status = 'Aprovado para Saque';
@@ -670,10 +688,15 @@ export function runDailySimulation(
           );
           feeRefundReceivedUsd = totalFeeRefundIfPayoutToday;
           stepPayoutExecutedUsd = eligibility.netTraderPayoutUsd;
+          stepPayoutGrossDebitUsd = eligibility.grossEligibleWithdrawalUsd;
+          payoutsGrossDebitedTotalUsd = roundCurrency(
+            payoutsGrossDebitedTotalUsd + eligibility.grossEligibleWithdrawalUsd
+          );
           stepPayoutNumber = payoutsCount;
           phaseEquity = eligibility.retainedBalanceUsd;
           daysInPhase = 0;
           phasePositiveDays = [];
+          cycleHistory = afterPayoutCycle(cycleHistory, fundedPhaseSteps.map((s) => s.netMesaPnlUsd));
           fundedPhaseSteps = [];
           transitions.push(
             {
@@ -731,6 +754,7 @@ export function runDailySimulation(
       combinedNetCashflowUsd,
       phaseAdvancedTo,
       payoutExecutedUsd: stepPayoutExecutedUsd,
+      payoutGrossDebitUsd: stepPayoutGrossDebitUsd,
       payoutNumber: stepPayoutNumber,
       violationReason,
       softDailyBreach: softBreachToday,
@@ -768,6 +792,8 @@ export function runDailySimulation(
             lastFundedAppliedHedgeFactor ?? (hedgeDuringFunded ? hedgeFactor : 0),
           minActiveDaysOverride: funded101?.enabled ? fundedMinDaysTarget : undefined,
           highWaterMarkUsd: phaseHighWaterMark,
+          payoutCycleStrikeWarnings: cycleHistory.strikeWarnings,
+          payoutCycleBestDayBeforeCycleUsd: cycleHistory.bestDayBeforeCycleUsd,
         }
       );
     }
@@ -811,6 +837,8 @@ export function runDailySimulation(
     executionCostTotalUsd,
     payoutsCount,
     payoutsReceivedTotalUsd,
+    payoutsGrossDebitedTotalUsd,
+    endingTradingEquityUsd: phaseEquity,
     payoutReceiptAssumption: 'assumed_paid_on_eligibility',
     cashAccountingDisclosure: 'Net trader receipts are assumed paid on eligibility, not observed transfers. The account debits the gross withdrawal corresponding to net payout after split and transfer fee. Trading account equity/P&L is separate from external cash; unconfigured costs are excluded.',
     finalNetOutcomeUsd,

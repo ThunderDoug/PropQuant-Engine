@@ -33,7 +33,11 @@ export interface Phase11KpiDisplay {
   /** Soma no período (cenário "pago todo dia") — só em detalhe, rotulada. */
   payoutOpportunityCumulative: string;
   opportunityProbability: string;
+  /** Recebimento líquido do trader (caixa externo). */
   realizedPayout: string;
+  /** Débito bruto nas contas das mesas por esses recebimentos. */
+  grossAccountDebit: string;
+  tradingPnl: string;
 }
 
 export function buildPhase11KpiDisplay(
@@ -55,6 +59,8 @@ export function buildPhase11KpiDisplay(
     payoutOpportunityCumulative: formatUsd(data.expectedCumulativeContractualPayoutOpportunityUsd),
     opportunityProbability: formatPct(data.payoutOpportunityProbability),
     realizedPayout: formatUsd(data.expectedRealizedPayoutUsd),
+    grossAccountDebit: formatUsd(data.expectedGrossAccountDebitUsd),
+    tradingPnl: formatUsd(data.expectedGrossTradingPnlUsd),
   };
 }
 

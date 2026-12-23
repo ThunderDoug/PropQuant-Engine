@@ -3,6 +3,7 @@ import { firmIdFromName } from '../../data/firmPolicies.ts';
 import { rateEconomicViability, rateHedging } from '../../data/firmRatings.ts';
 import type { SavedSimulation } from '../../types/quant.ts';
 import { SIMULATION_DATA_CLASSIFICATION } from '../contractualExports.ts';
+import { PAYOUT_CASH_DISCLOSURE, payoutCashFromKeyOutputs } from '../payoutCash.ts';
 import { sanitizeCsvCell } from '../security.ts';
 
 export function exportSimulationsToCsv(simulations: SavedSimulation[]): string {
@@ -40,9 +41,16 @@ export function exportSimulationsToCsv(simulations: SavedSimulation[]): string {
     'Viabilidade_Economica',
     'Compatibilidade_Contratual',
     'Elegibilidade_Execucao',
+    // Médias por jornada do Monte Carlo salvo; vazias quando o registro não as tem.
+    'MC_Debito_Bruto_Conta_Mesa_USD',
+    'MC_Recebimento_Liquido_Trader_USD',
+    'MC_Resultado_Caixa_Externo_USD',
+    'MC_Equity_Trading_Final_USD',
+    'Aviso_Saques_Caixa',
   ];
 
   const rows = simulations.map((sim) => {
+    const cash = payoutCashFromKeyOutputs(sim.keyOutputs);
     const hedging = rateHedging(firmIdFromName(sim.firmName));
     const { economic } = rateEconomicViability(
       sim.arbitrageInputs.evaluationFeeUsd + (sim.arbitrageInputs.activationFeeUsd ?? 0),
@@ -80,6 +88,11 @@ export function exportSimulationsToCsv(simulations: SavedSimulation[]): string {
     sanitizeCsvCell(economic),
     sanitizeCsvCell(hedging.contractual),
     sanitizeCsvCell(hedging.execution),
+    sanitizeCsvCell(cash?.grossAccountDebitUsd?.toFixed(2)),
+    sanitizeCsvCell(cash?.netPayoutReceiptUsd?.toFixed(2)),
+    sanitizeCsvCell(cash?.externalCashNetUsd?.toFixed(2)),
+    sanitizeCsvCell(cash?.endingTradingEquityUsd?.toFixed(2)),
+    sanitizeCsvCell(PAYOUT_CASH_DISCLOSURE),
     ];
   });
 

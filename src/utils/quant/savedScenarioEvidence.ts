@@ -6,14 +6,17 @@
  * Migração de cenários antigos: campos ausentes ⇒ `evidenceStatus =
  * 'unknown_legacy'` — NUNCA se infere verificação a partir dos valores.
  */
-import type { MonteCarloSummary } from '../../types/quant';
+import type { MonteCarloSummary, SavedSimulation } from '../../types/quant';
+import { STORAGE_KEYS } from '../catalogStorage';
 import {
   PROVENANCE_REGISTRY_VERSION,
   SCENARIO_INPUTS,
   type ParameterProvenance,
 } from './provenance';
 
-export const ENGINE_VERSION = 'r6-2026-12-10';
+// Resultados de versões diferentes não são comparáveis: a r8 bloqueia saques da
+// Funding Pips sem teto conhecido e debita o bruto da conta.
+export const ENGINE_VERSION = 'r8-2026-12-23';
 
 export interface McContextSnapshot {
   numRuns: number;
@@ -43,6 +46,10 @@ export interface KeyOutputsSnapshot {
   avgDaysToFinish: number;
   avgMaxBrokerOutlayUsd: number;
   executionCostPerDayUsd: number;
+  /** Saques por jornada, em média. Ausentes em registros anteriores à r8. */
+  avgAssumedPaidNetPayoutUsd?: number;
+  avgGrossAccountDebitUsd?: number;
+  avgEndingTradingEquityUsd?: number;
 }
 
 export interface CalibrationParamSnapshot {
@@ -110,6 +117,9 @@ export function buildKeyOutputs(summary: MonteCarloSummary): KeyOutputsSnapshot 
     avgDaysToFinish: summary.avgDaysToFinish,
     avgMaxBrokerOutlayUsd: summary.avgMaxBrokerOutlayUsd,
     executionCostPerDayUsd: summary.executionCostPerDayUsd,
+    avgAssumedPaidNetPayoutUsd: summary.avgAssumedPaidNetPayoutUsd,
+    avgGrossAccountDebitUsd: summary.avgGrossAccountDebitUsd,
+    avgEndingTradingEquityUsd: summary.avgEndingTradingEquityUsd,
   };
 }
 
@@ -177,6 +187,54 @@ export function migrateSavedSimulations(list: unknown): Array<
 > {
   if (!Array.isArray(list)) return [];
   return list.map((item) => normalizeSavedSimulation(item));
+}
+
+const REQUIRED_TEXT = ['id', 'createdAt', 'firmName', 'firmModel', 'instrumentId'] as const;
+const REQUIRED_NUMBERS = [
+  'hedgeFactor', 'scenarioANet', 'scenarioBFirstNet', 'propFirmLot', 'brokerHedgeLot',
+  'requiredEquityUsd', 'realDepositUsd', 'bonusPct',
+] as const;
+const REQUIRED_INPUTS = ['drawdownUsd', 'evaluationFeeUsd', 'additionalProfitUsd', 'totalTargetUsd'] as const;
+
+/** Tem tudo o que a tabela e o CSV formatam; campos opcionais antigos podem faltar. */
+function isRestorableSimulation(item: unknown): boolean {
+  if (!item || typeof item !== 'object') return false;
+  const rec = item as Record<string, unknown>;
+  const inputs = rec.arbitrageInputs as Record<string, unknown> | null | undefined;
+  return (
+    REQUIRED_TEXT.every((key) => typeof rec[key] === 'string') &&
+    REQUIRED_NUMBERS.every((key) => Number.isFinite(rec[key])) &&
+    typeof inputs === 'object' && inputs !== null &&
+    REQUIRED_INPUTS.every((key) => Number.isFinite(inputs[key]))
+  );
+}
+
+/**
+ * Lê os cenários salvos. O App regrava a lista logo depois, então o que não dá
+ * para restaurar é copiado antes para `simulationsCorruptBackup`: um registro
+ * ilegível não derruba o app nem some, e nenhum valor é inventado para ele.
+ */
+export function restoreSavedSimulations(storage: Pick<Storage, 'getItem' | 'setItem'>): SavedSimulation[] {
+  const raw = storage.getItem(STORAGE_KEYS.simulations);
+  if (!raw) return [];
+  let list: unknown;
+  try {
+    list = JSON.parse(raw);
+  } catch {
+    list = undefined;
+  }
+  const rejected: unknown[] = Array.isArray(list) ? list.filter((item) => !isRestorableSimulation(item)) : [raw];
+  if (rejected.length > 0) {
+    const previous = storage.getItem(STORAGE_KEYS.simulationsCorruptBackup);
+    const entry = JSON.stringify({ at: new Date().toISOString(), rejected });
+    storage.setItem(STORAGE_KEYS.simulationsCorruptBackup, previous ? `${previous}\n${entry}` : entry);
+    console.warn(
+      `[PropQuant] ${rejected.length} cenário(s) salvo(s) ilegível(is) movido(s) para ${STORAGE_KEYS.simulationsCorruptBackup}.`,
+    );
+  }
+  return migrateSavedSimulations(
+    Array.isArray(list) ? list.filter(isRestorableSimulation) : [],
+  ) as unknown as SavedSimulation[];
 }
 
 export type EvidenceBadgeKind =

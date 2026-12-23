@@ -20,7 +20,7 @@ import { rateFirm } from './data/firmRatings';
 import { buildScenarioEvidence } from './utils/quant/provenance';
 import {
   captureSavedEvidence,
-  migrateSavedSimulations,
+  restoreSavedSimulations,
   ENGINE_VERSION,
 } from './utils/quant/savedScenarioEvidence';
 import {
@@ -32,6 +32,7 @@ import {
   newHistoryId,
   safeAppendHistoryRecord,
 } from './utils/history';
+import { PAYOUT_CASH_DISCLOSURE, payoutCashFromDaily, payoutCashFromMonteCarlo } from './utils/payoutCash';
 import {
   ArbitrageInputs,
   CapitalBonusInputs,
@@ -140,9 +141,7 @@ export default function App() {
   const [simulations, setSimulations] = useState<SavedSimulation[]>(() =>
     // R6 · migração: registros pré-R6 ganham evidenceStatus='unknown_legacy'
     // (evidência explicitamente desconhecida — nunca inferida dos valores).
-    migrateSavedSimulations(
-      loadStoredJson<SavedSimulation[]>(STORAGE_KEYS.simulations, []),
-    ) as unknown as SavedSimulation[]
+    restoreSavedSimulations(window.localStorage)
   );
 
   const [hedgeDuringFunded, setHedgeDuringFunded] = useState(true);
@@ -479,6 +478,7 @@ export default function App() {
         outputs: {
           scenarioANet: record.scenarioANet,
           scenarioBFirstNet: record.scenarioBFirstNet,
+          monteCarlo: record.keyOutputs ?? null,
         },
         evidence: {
           evidenceStatus: record.evidenceStatus,
@@ -570,6 +570,8 @@ export default function App() {
             feesPaidTotalUsd: summary.feesPaidTotalUsd,
             payoutsCount: summary.payoutsCount,
             payoutsReceivedTotalUsd: summary.payoutsReceivedTotalUsd,
+            payoutsGrossDebitedTotalUsd: summary.payoutsGrossDebitedTotalUsd,
+            endingTradingEquityUsd: summary.endingTradingEquityUsd,
             payoutReceiptAssumption: summary.payoutReceiptAssumption,
             cashAccountingDisclosure: summary.cashAccountingDisclosure,
             brokerCumulativePnlUsd: summary.brokerCumulativePnlUsd,
@@ -643,6 +645,7 @@ export default function App() {
 
   const workspaceContext = useMemo(
     () => ({
+      avisoSaquesECaixa: PAYOUT_CASH_DISCLOSURE,
       mesaSelecionada: activeFirm
         ? {
             nome: activeFirm.name,
@@ -702,6 +705,8 @@ export default function App() {
             consistenciaAtualPct: dailySummary.consistencyRatioPct
               ? Number(dailySummary.consistencyRatioPct.toFixed(1))
               : null,
+            saquesExecutados: dailySummary.payoutsCount,
+            saquesECaixa_USD: payoutCashFromDaily(dailySummary),
             elegibilidadePayout: dailySummary.payoutEligibility,
           }
         : null,
@@ -771,8 +776,7 @@ export default function App() {
               horizonteDias: monteCarloSummary.horizonDays,
               liquidoMedio_ao1Payout_USD: monteCarloSummary.avgNetAtFirstPayoutUsd,
               payoutsPorJornada: monteCarloSummary.avgPayoutsPerRun,
-              saquesLiquidosAssumidosPagos_USD: monteCarloSummary.avgAssumedPaidNetPayoutUsd,
-              avgGrossPayoutsReceivedUsd_deprecated: monteCarloSummary.avgGrossPayoutsReceivedUsd,
+              saquesECaixa_USD: payoutCashFromMonteCarlo(monteCarloSummary),
               payoutReceiptAssumption: monteCarloSummary.payoutReceiptAssumption,
               cashAccountingDisclosure: monteCarloSummary.cashAccountingDisclosure,
               jornadasConcluidasNoHorizonte: monteCarloSummary.completedAtHorizonCount,

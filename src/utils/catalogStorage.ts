@@ -14,6 +14,8 @@ export const STORAGE_KEYS = {
   firms: 'propquant_firms_2026_v1',
   firmsCatalogVersion: 'propquant_firms_catalog_v2',
   simulations: 'propquant_simulations_v1',
+  /** Cenários salvos ilegíveis, um JSON por linha (não descarta). */
+  simulationsCorruptBackup: 'propquant_simulations_v1_corrupt',
   /** aba History — envelope versionado `{version, records[]}`. */
   history: 'propquant_history_v1',
   /** Backup do bruto quando o JSON do histórico está corrompido (não descarta). */

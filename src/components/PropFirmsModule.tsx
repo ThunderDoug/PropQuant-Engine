@@ -47,6 +47,7 @@ import {
   UncertaintyRegisterPanel,
 } from './contractual';
 import { FirmRatingsList } from './FirmRatingsList';
+import { PAYOUT_CASH_DISCLOSURE, payoutCashFromKeyOutputs } from '../utils/payoutCash';
 import { HedgeStatusTag } from './HedgeStatusTag';
 
 interface PropFirmsModuleProps {
@@ -777,6 +778,9 @@ export function PropFirmsModule({
             <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
               Persistido localmente no navegador para comparação rápida entre setups e corretoras.
             </p>
+            <p className="mt-1 max-w-3xl text-xs text-slate-500 dark:text-slate-400">
+              Cenários A e B são resultados no caixa externo. {PAYOUT_CASH_DISCLOSURE}
+            </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -826,6 +830,7 @@ export function PropFirmsModule({
                   <th className="px-4 py-3 text-right">Fator F</th>
                   <th className="px-4 py-3 text-right">Cenário A</th>
                   <th className="px-4 py-3 text-right">Cenário B (1º)</th>
+                  <th className="px-4 py-3 text-right">Saques por jornada (Monte Carlo)</th>
                   <th className="px-4 py-3 text-right">L_M / L_C ({simulations[0]?.instrumentId})</th>
                   <th className="px-4 py-3 text-right">Depósito Real</th>
                   <th className="px-6 py-3 text-right">Ações</th>
@@ -883,6 +888,20 @@ export function PropFirmsModule({
                       }`}
                     >
                       {formatUsd(sim.scenarioBFirstNet, true)}
+                    </td>
+                    <td className="px-4 py-3 text-right font-mono text-xs text-slate-800 dark:text-slate-200">
+                      {(() => {
+                        const cash = payoutCashFromKeyOutputs(sim.keyOutputs);
+                        const show = (value: number | null | undefined) =>
+                          value == null ? 'não registrado' : formatUsd(value);
+                        return (
+                          <>
+                            <div>bruto debitado: {show(cash?.grossAccountDebitUsd)}</div>
+                            <div>líquido recebido: {show(cash?.netPayoutReceiptUsd)}</div>
+                            <div>equity de trading final: {show(cash?.endingTradingEquityUsd)}</div>
+                          </>
+                        );
+                      })()}
                     </td>
                     <td className="px-4 py-3 text-right font-mono text-slate-800 dark:text-slate-200">
                       {formatLot(sim.propFirmLot)} / {formatLot(sim.brokerHedgeLot)} ({sim.instrumentId})
@@ -1252,7 +1271,7 @@ export function PropFirmsModule({
 
               <div>
                 <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-                  Teto de Payout ($ · vazio = sem teto)
+                  Teto de Payout ($ · vazio = não informado)
                 </label>
                 <input
                   type="number"
@@ -1261,7 +1280,7 @@ export function PropFirmsModule({
                   onChange={(e) =>
                     setEditingFirm({ ...editingFirm, maxPayoutUsd: e.target.value })
                   }
-                  placeholder="Sem teto"
+                  placeholder="Não informado"
                   className="mt-1.5 h-10 w-full rounded-lg border border-slate-300 bg-slate-50 px-3 font-mono text-sm text-slate-900 dark:border-slate-700 dark:bg-[#0B0F17] dark:text-slate-100"
                 />
               </div>

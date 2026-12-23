@@ -8,6 +8,7 @@ import type {
   ArbitrageInputs,
   DailyTradeEntry,
   JourneyPhase,
+  PayoutCycleHistory,
   PropFirmPreset,
   RandomSizingMode,
   WithdrawalPctBase,
@@ -22,6 +23,7 @@ export function generateApprovalTrajectory(
     hedgeDuringFunded?: boolean;
     protectDoubleLoss?: boolean;
     requireHedgeCoverageForPayout?: boolean;
+    payoutCycleHistory?: PayoutCycleHistory;
   }
 ): DailyTradeEntry[] {
   const entries: DailyTradeEntry[] = [];
@@ -102,7 +104,9 @@ export function generateApprovalTrajectory(
         hedgeInFunded,
         funded101,
         protect,
-        true
+        true,
+        0,
+        options.payoutCycleHistory
       );
       if (sim.status !== 'Em Andamento') break;
       entries.push({
@@ -228,6 +232,11 @@ export interface RandomSimulationOptions {
   fundedStopMaxUsd?: number;
   protectDoubleLoss?: boolean;
   requireHedgeCoverageForPayout?: boolean;
+  /**
+   * Histórico do ciclo de saque (On Demand). Ausente = desconhecido = bloqueado.
+   * O sorteio não gera avisos: o total informado vale para todo o horizonte.
+   */
+  payoutCycleHistory?: PayoutCycleHistory;
   seed?: number;
 }
 
@@ -285,7 +294,9 @@ export function generateRandomTrajectory(
       hedgeDuringFunded,
       funded101Config,
       protectDoubleLoss,
-      requireHedgeCoverageForPayout
+      requireHedgeCoverageForPayout,
+      0,
+      options.payoutCycleHistory
     );
     if (prevSim.status !== 'Em Andamento') {
       break;
@@ -366,7 +377,9 @@ export function generateRandomTrajectory(
       hedgeDuringFunded,
       funded101Config,
       protectDoubleLoss,
-      requireHedgeCoverageForPayout
+      requireHedgeCoverageForPayout,
+      0,
+      options.payoutCycleHistory
     );
     if (nextSim.status !== 'Em Andamento') {
       break;

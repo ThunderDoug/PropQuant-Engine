@@ -52,4 +52,13 @@ On 2026-12-22 pages were found that were inaccessible to the preceding run. Stan
 | Standard 100K | 4,0 | 2,9 | 96,0 | −$7.339,90 | $24.313,60 |
 | Pro 100K | 35,7 | 30,7 | 67,9 | −$21.390,04 | $59.871,40 |
 
-Pro remains reproducible but differs from the earlier report’s −$13.526 / $43.441; `unc-fp-economic-crn-pro-mean` remains unresolved. The current GitHub regression specifies `funding-pips-pro-100k`, hedge mode `include_dd`, drawdown $10,000, evaluation fee $399, activation fee $0, additional profit $150, total target $13,000, payout gross target $2,000, split 80%, no first-payout refund, refund at payout 4; `numRuns=1,000`, `maxDays=60`, seed 99, lifecycle mode, `per_run` CRN. The current reproduction is −$21,390.04 mean and $59,871.40 p95 broker outlay. The earlier report gives −$13,526 / $43,441 but does not preserve the exact source commit or full execution artifact. The linked `/tmp` outputs and harness are not in GitHub, so the earlier pair cannot be independently reconstructed from repository evidence. No seed or assumption was altered to force agreement. The discrepancy remains unresolved; these are model-conditional scenario results, not economic validation or calibration.
+**Correction (R3, 2026-12-23).** The Pro 100K row above used the Standard 100K arbitrage inputs on the Pro preset. The earlier report's −$13,526 / $43,441 is what the same model gives with Pro's own inputs. Both runs use `include_dd`, activation fee $0, additional profit $150, payout gross target $2,000, split 80%, no first-payout refund, refund at payout 4, `numRuns=1,000`, `maxDays=60`, seed 99, lifecycle mode and `per_run`:
+
+| Arbitrage inputs on `funding-pips-pro-100k` | Mean | P95 broker outlay | Mean, published unknown cap | P95, published unknown cap |
+|---|---:|---:|---:|---:|
+| Pro: drawdown 6,000, fee 349, target 12,000 | −$13,526.29 | $43,441.40 | −$14,364.59 | $49,741.40 |
+| Standard: drawdown 10,000, fee 399, target 13,000 | −$21,390.04 | $59,871.40 | −$22,227.40 | $66,171.40 |
+
+The first two result columns need a payout cap, because R2 blocks Funding Pips payouts while the cap is unknown. The regression test in `tests/fundingPipsEconomic.test.tsx` uses a synthetic cap for them; it is not a published term. The last two columns are what the committed preset gives today.
+
+The original harness is still not in GitHub, so its inputs were inferred: Pro's committed preset values reproduce all five published Pro statistics (evaluation pass, payout and stop rates, mean and P95). No seed or assumption was changed. `unc-fp-economic-crn-pro-mean` is resolved. These are model-conditional results, not economic validation or calibration.

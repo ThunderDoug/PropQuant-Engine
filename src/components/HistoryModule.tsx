@@ -29,7 +29,9 @@ import {
   summarizeHistory,
 } from '../utils/history';
 import { formatUsd } from '../utils/quantEngine';
+import { payoutCashFromRecord } from '../utils/payoutCash';
 import { HedgeStatusTag } from './HedgeStatusTag';
+import { PayoutCashPanel } from './PayoutCashPanel';
 import { firmIdFromName } from '../data/firmPolicies';
 
 interface HistoryModuleProps {
@@ -702,7 +704,7 @@ function FragmentRow({
   );
 }
 
-function RecordDetail({
+export function RecordDetail({
   record,
   simulations,
   onLoadSimulation,
@@ -742,6 +744,7 @@ function RecordDetail({
 
   // H1 req. 7: sessão manual nunca implica execução/verificação por corretora.
   const disclaimer = dailyRunDisclaimer(record);
+  const payoutCash = payoutCashFromRecord(record);
 
   return (
     <div className="space-y-3" onClick={(e) => e.stopPropagation()}>
@@ -797,6 +800,8 @@ function RecordDetail({
           registrados
         </div>
       )}
+
+      {payoutCash && <PayoutCashPanel figures={payoutCash} />}
 
       <DetailGrid snapshot={record.snapshot} />
 

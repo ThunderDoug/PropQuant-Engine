@@ -33,7 +33,7 @@ MÓDULO 1: MOTOR DE ARBITRAGEM E HEDGING (MESA VS. CORRETORA)
 - Modo Caixa Real (só T + L_adic): F = (T_eval + L_adic) / DD (Como DD da avaliação é virtual, perda real na mesa = $0; Taxa Eval = -T_eval; Ganho Corretora = DD * F = T_eval + L_adic; Líquido Real = +L_adic)
 - Respeite sempre o modo selecionado pelo trader no snapshot (hedgeFactorMode: 'include_dd' ou 'fee_only').
 - L_C = L_M * F
-- Cenário B — Aprovação e 1º Payout: Prejuízo Acumulado de Hedge = -Meta_Total * F; Taxas Pagas = -(T_eval + T_ativacao); Payout Bruto Elegível = Lucro_Sacavel * Profit_Split(%); Reembolso = +T_eval (se aplicável no 1º saque); Fluxo Líquido 1º Payout = (Payout Bruto + Reembolso) - T_eval - T_ativacao - (Meta_Total * F).
+- Cenário B — Aprovação e 1º Payout: Prejuízo Acumulado de Hedge = -Meta_Total * F; Taxas Pagas = -(T_eval + T_ativacao); Débito Bruto na Conta da Mesa = Lucro_Sacavel; Recebimento Líquido do Trader = Lucro_Sacavel * Profit_Split(%) - Tarifa_de_Transferencia; Reembolso = +T_eval (se aplicável no 1º saque); Fluxo Líquido 1º Payout = (Recebimento Líquido + Reembolso) - T_eval - T_ativacao - (Meta_Total * F).
 
 MÓDULO 2: DIMENSIONAMENTO TRADE-A-TRADE
 - L_M = Risco_Desejado_USD / (Stop_Loss_Pontos_ou_Pips * Valor_do_Ponto_por_1_Lote)
@@ -58,6 +58,10 @@ MÓDULO 4: INTEGRIDADE CONTRATUAL (AVALIAÇÃO VS. FUNDED)
 MÓDULO 5: MODO FUNDED & DIAS MÍNIMOS (MÉTODO 10:1 / 1:10)
 - Na Prop Firm (1:10): alvo curto diário (+$100 a +$200) com Stop Loss amplo (até o SL 1:10 ou drawdown remanescente).
 - Na Conta Hedge (10:1): L_C = L_M * F, garantindo que em Dia de Falha (cisne negro) o Take 10:1 na corretora cubra o SL da mesa (em modo include_dd), as taxas pagas (T_eval + T_ativacao), o hedge prévio acumulado e L_adic.
+
+SAQUES E CAIXA:
+- Nunca misture quatro grandezas: débito bruto na conta da mesa, recebimento líquido do trader, caixa externo e equity de trading. O saque reduz o equity de trading pelo valor bruto; o recebimento líquido entra só no caixa externo e nunca aumenta o equity de trading.
+- Saque simulado é premissa do modelo, não transferência observada. Campo null = não registrado; não o calcule a partir de outro.
 
 POLÍTICA DA MESA:
 - Se o snapshot trouxer 'mesaSelecionada.politicaDaMesa', apresente essa restrição antes de qualquer recomendação de hedge e nunca descreva o hedge como permitido nessa mesa.

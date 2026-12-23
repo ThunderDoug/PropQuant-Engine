@@ -46,6 +46,7 @@ import type {
 import type { DailySimulationStep } from '../types/quant';
 import { STORAGE_KEYS } from './catalogStorage';
 import { sha256Hex } from './dataset/sha256';
+import { PAYOUT_CASH_DISCLOSURE, payoutCashFromRecord } from './payoutCash';
 import { sanitizeCsvCell } from './security';
 import { firmIdFromName, hedgingStatusByFirmName } from '../data/firmPolicies';
 import { rateEconomicViability, rateHedging } from '../data/firmRatings';
@@ -760,6 +761,8 @@ export function buildHistoryCsv(records: HistoryRecord[]): string {
     'id', 'type', 'categories', 'timestampUtc', 'status', 'metadataQuality',
     'firm', 'plan', 'sessionId', 'dataset', 'fingerprint', 'resultUsd', 'rerunOf', 'appVersion',
     'hedgeStatus', 'economicViability', 'contractualCompatibility', 'executionEligibility',
+    'payoutCashScope', 'grossAccountDebitUsd', 'netPayoutReceiptUsd', 'externalCashNetUsd',
+    'endingTradingEquityUsd', 'payoutCashDisclosure',
   ];
   const lines = [csvRow(header)];
   for (const record of records) {
@@ -769,6 +772,7 @@ export function buildHistoryCsv(records: HistoryRecord[]): string {
       return typeof v === 'string' ? v : typeof v === 'number' ? v : null;
     };
     const firm = str(['firmName']) ?? str(['firm']);
+    const cash = payoutCashFromRecord(record);
     lines.push(
       csvRow([
         record.id,
@@ -799,6 +803,12 @@ export function buildHistoryCsv(records: HistoryRecord[]): string {
               rateHedging(firmIdFromName(String(firm))).execution,
             ]
           : ['', '', '', '']),
+        ...(cash
+          ? [
+              cash.scope, cash.grossAccountDebitUsd, cash.netPayoutReceiptUsd,
+              cash.externalCashNetUsd, cash.endingTradingEquityUsd, PAYOUT_CASH_DISCLOSURE,
+            ]
+          : ['', '', '', '', '', '']),
       ]),
     );
   }
@@ -812,6 +822,7 @@ export function buildHistoryJson(records: HistoryRecord[], exportedAt = new Date
     version: HISTORY_SCHEMA_VERSION,
     exportedAt,
     appVersion: APP_VERSION,
+    payoutCashDisclosure: PAYOUT_CASH_DISCLOSURE,
     records: records.map((record) =>
       typeof record.snapshot.firmName === 'string'
         ? {

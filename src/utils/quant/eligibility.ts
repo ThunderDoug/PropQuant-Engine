@@ -136,6 +136,10 @@ export function evaluatePayoutEligibility(
   const rules = firm.fundedRules;
   const currentProfitUsd = roundCurrency(phaseEquity - firm.accountSize);
   const blockedReasons: string[] = [];
+  // Sem contagem informada, saque anterior conhecido = pelo menos 1.
+  const payoutsCompleted =
+    hedgeContext?.payoutsCompletedCount ??
+    ((hedgeContext?.payoutsReceivedCumulativeUsd ?? 0) > 0 ? 1 : 0);
   let payoutCycleStatus: 'eligible' | 'not_eligible' | 'blocked_contractual_input' | 'not_applicable' = 'not_applicable';
   let payoutCycleReason: string | undefined;
   let payoutCycleWarnings: string[] = [];
@@ -153,13 +157,13 @@ export function evaluatePayoutEligibility(
       const cycle = evaluatePayoutCycle(selectedCycleProfile, {
         netProfitUsd: currentProfitUsd, balanceUsd: firm.accountSize,
         fundedStepsNetUsd: fundedSteps.map((step) => step.netMesaPnlUsd),
-        payoutsCount: hedgeContext?.payoutsCompletedCount ?? 0,
+        payoutsCount: payoutsCompleted,
         bestDayBeforeCycleUsd: hedgeContext?.payoutCycleBestDayBeforeCycleUsd,
         strikeWarnings: hedgeContext?.payoutCycleStrikeWarnings,
       });
       payoutCycleStatus = cycle.status; payoutCycleReason = cycle.reason;
       payoutCycleWarnings = cycle.verificationWarnings; payoutCycleMaxRequestUsd = cycle.maxRequestUsd;
-      payoutCycleSplitPct = selectedCycleProfile.withdrawal.splitPct;
+      payoutCycleSplitPct = cycle.effectiveSplitPct ?? selectedCycleProfile.withdrawal.splitPct;
       if (cycle.status !== 'eligible') blockedReasons.push(`FundingPips payout cycle: ${cycle.reason}`);
     }
   }
@@ -338,10 +342,6 @@ export function evaluatePayoutEligibility(
       (rules.maxPayoutUsd.value === null || rules.maxPayoutUsd.status !== 'verified')) {
     blockedReasons.push('FundingPips reward cap is unpublished/unknown; payout amount cannot be certified as uncapped.');
   }
-  // Sem contagem informada, saque anterior conhecido = pelo menos 1.
-  const payoutsCompleted =
-    hedgeContext?.payoutsCompletedCount ??
-    ((hedgeContext?.payoutsReceivedCumulativeUsd ?? 0) > 0 ? 1 : 0);
   if (hasReachedPayoutLimit(firm, payoutsCompleted)) {
     blockedReasons.push(
       `Limite de ${rules.maxPayoutCount!.value} saques da conta simulada atingido: a mesa passa a avaliar a conta Live.`
