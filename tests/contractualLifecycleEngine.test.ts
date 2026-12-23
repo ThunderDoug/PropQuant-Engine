@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DEFAULT_PROP_FIRMS_2026 } from '../src/data/propFirms2026.ts';
+import { getPayoutCycleTradingDays } from '../src/utils/quant/eligibility.ts';
 import {
   runContractualLifecycleSimulation,
   type LifecycleAccountConfig,
@@ -92,6 +93,8 @@ test('trailing EOD high-water mark ratchets the drawdown floor', () => {
   const result = runContractualLifecycleSimulation({
     accounts: [{ ...account, firm: trailingFirm }],
     scenarios: [scenario('gain', 200), scenario('giveback', -150)],
+    // O dia de ganho já aprova a fase; aqui interessa só a catraca do piso.
+    freshAccountPerPhase: false,
   });
   assert.equal(result.steps[0].drawdownFloorUsd, 50100);
   assert.equal(result.terminalAccounts['A-1'].status, 'breached');
@@ -111,7 +114,42 @@ test('realized withdrawals require a payout opportunity and reset the payout cyc
   const result = runContractualLifecycleSimulation({ accounts: [fundedAccount], scenarios: [payoutScenario] });
   assert.equal(result.totalRealizedPayoutUsd, 50);
   assert.equal(result.terminalAccounts['A-1'].payoutCycleElapsedDays, 0);
-  assert.equal(result.terminalAccounts['A-1'].balanceUsd, 50150);
+  // 50.100 + 100 − 50/0,9: da conta sai o valor bruto, antes do split de 90%.
+  assert.ok(Math.abs(result.terminalAccounts['A-1'].balanceUsd - (50200 - 50 / 0.9)) < 1e-6);
+});
+
+test('FundingPips selected Weekly profile controls day-5 receipt and gross account debit', () => {
+  const source = DEFAULT_PROP_FIRMS_2026.find((item) => item.id === 'funding-pips-std-100k');
+  assert.ok(source);
+  // Test-only verified cap configuration isolates accounting mechanics; it is NOT a claim about FP terms.
+  const weekly = {
+    ...source,
+    fundedRules: {
+      ...source.fundedRules,
+      payoutCycleProfileId: 'fp-std-weekly',
+      maxPayoutUsd: { ...source.fundedRules.maxPayoutUsd, value: 10000, status: 'verified' as const },
+      maxWithdrawalPct: { ...source.fundedRules.maxWithdrawalPct, value: 100, status: 'verified' as const },
+    },
+  };
+  assert.equal(getPayoutCycleTradingDays(weekly), 5);
+  const funded: LifecycleAccountConfig = {
+    ...account, firm: weekly, initialPhase: 'funded', initialBalanceUsd: 100000,
+    initialEquityUsd: 100000, initialCumulativeProfitUsd: 0,
+  };
+  const scenarios = Array.from({ length: 5 }, (_, index): LifecycleScenario => ({
+    scenarioId: `weekly-${index + 1}`,
+    accounts: { 'A-1': {
+      outcome: { grossPnlUsd: 500, outcomeType: 'win', accountStatus: 'active', payoutStatus: index === 4 ? 'approved' : 'not_eligible' },
+      path: { dailyPnlUsd: 500, sessionId: `weekly-${index + 1}`, ...(index === 4 ? { realizedPayoutUsd: 1500 } : {}) },
+    } },
+  }));
+  const result = runContractualLifecycleSimulation({ accounts: [funded], scenarios });
+  assert.equal(result.steps[3]!.realizedPayoutUsd, 0, 'no receipt before selected weekly cycle completes');
+  assert.equal(result.steps[4]!.realizedPayoutUsd, 1500, '60% split yields $1,500 net from $2,500 gross');
+  assert.equal(result.totalRealizedPayoutUsd, 1500);
+  assert.equal(result.terminalAccounts['A-1'].balanceUsd, 100000, 'gross $2,500 is debited from $102,500');
+  assert.equal(result.terminalAccounts['A-1'].equityUsd, 100000);
+  assert.equal(result.terminalAccounts['A-1'].payoutCycleElapsedDays, 0);
 });
 
 test('fails closed when drawdown methodology is unknown', () => {

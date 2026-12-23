@@ -26,6 +26,10 @@ export interface ContractualAccountState {
   cumulativeProfitUsd: number;
   /** Prior trading-day P&L values for qualifying-day and consistency rules. */
   priorDailyPnlUsd?: number[];
+  /** Saques já recebidos na conta: decide a meta do 1º ciclo ou dos seguintes. */
+  payoutsReceivedUsd?: number;
+  /** Saques já concluídos (teto por número e limite de saques). */
+  payoutsCompletedCount?: number;
   /** Number of elapsed trading days in the current evaluation phase. */
   priorTradingDays?: number;
   /** Optional override for the phase target when modeling a custom plan. */
@@ -56,6 +60,8 @@ export interface ContractualPayoffResult {
   payoutStatus: JointAccountOutcome['payoutStatus'];
   grossWithdrawableUsd: number;
   contractualTraderPayoutUsd: number;
+  /** Selected profile's effective trader split, when payout evaluation applies. */
+  payoutSplitPct?: number;
   payoutBlockedReasons: string[];
   retainedAccountProfitUsd: number;
   postPayoutDrawdownRemainingUsd: number | null;
@@ -249,7 +255,18 @@ export function calculateContractualPayoff(
   const payout = evaluatePayoutEligibility(
     roundCurrency(firm.accountSize + cumulativeProfit),
     fundedSteps,
-    firm
+    firm,
+    undefined,
+    undefined,
+    (accountState.payoutsReceivedUsd ?? 0) > 0
+      ? {
+          brokerCumulativePnlUsd: 0,
+          feesPaidCumulativeUsd: 0,
+          feeRefundUsd: 0,
+          payoutsReceivedCumulativeUsd: accountState.payoutsReceivedUsd,
+          payoutsCompletedCount: accountState.payoutsCompletedCount,
+        }
+      : undefined
   );
 
   const scenarioAllowsPayout =
@@ -281,6 +298,7 @@ export function calculateContractualPayoff(
     payoutStatus: scenarioOutcome.payoutStatus,
     grossWithdrawableUsd: payout.grossEligibleWithdrawalUsd,
     contractualTraderPayoutUsd: payable ? payout.netTraderPayoutUsd : 0,
+    payoutSplitPct: payout.profitSplitPct,
     payoutBlockedReasons: blockers,
     retainedAccountProfitUsd: roundCurrency(
       Math.max(0, cumulativeProfit - (payable ? payout.grossEligibleWithdrawalUsd : 0))

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DEFAULT_PROP_FIRMS_2026 } from '../src/data/propFirms2026.ts';
+import { BASE_CATALOG } from '../src/data/catalogBase.ts';
 import type { PropFirmPreset } from '../src/types/quant.ts';
 import {
   CURRENT_CATALOG_VERSION,
@@ -57,10 +58,13 @@ test('B-11: fixture legada migra vN→CURRENT — oficial vira default, custom/u
   assert.ok(firms.some((firm) => firm.id === 'meu-firm-custom' && firm.isCustom));
   assert.ok(firms.some((firm) => firm.id === 'firm-assumido' && firm.verificationStatus === 'user_assumed'));
 
-  // Ids novos do default ausentes no stored são anexados.
-  for (const def of DEFAULT_PROP_FIRMS_2026) {
-    assert.ok(firms.some((firm) => firm.id === def.id), `default ${def.id} ausente`);
+  // Ids novos do catálogo-base ausentes no stored são anexados — inclui os
+  // presets materializados da Stage C (gate estrito) além dos 49 Stage 0.
+  for (const def of BASE_CATALOG) {
+    assert.ok(firms.some((firm) => firm.id === def.id), `base ${def.id} ausente`);
   }
+  // Integridade: os 49 originais seguem presentes e únicos (golden Stage 0).
+  assert.equal(new Set(firms.map((firm) => firm.id)).size, firms.length, 'ids duplicados na migração');
 });
 
 test('B-11: idempotência — migrar 2× = migrar 1×', () => {
@@ -103,8 +107,11 @@ test('B-11: id oficial removido do catálogo é descartado na migração', () =>
   const { firms, migratedFrom } = migrateFirmsCatalog([staleOfficial], OLD_VERSION);
   assert.equal(migratedFrom, OLD_VERSION);
   assert.ok(!firms.some((firm) => firm.id === staleOfficial.id), 'id removido deveria ser descartado');
-  // O resto do catálogo padrão é preenchido normalmente.
-  assert.equal(firms.length, DEFAULT_PROP_FIRMS_2026.length);
+  // O resto do catálogo-base é preenchido normalmente.
+  // Guarda atualizada na Stage C (motivo documentado): a base do catálogo
+  // passou de 49 (Stage 0) para 49 + presets LucidPro materializados.
+  assert.equal(firms.length, BASE_CATALOG.length);
+  assert.equal(DEFAULT_PROP_FIRMS_2026.length, 49, 'golden Stage 0 alterado');
 });
 
 test('B-11: versão igual repassa sem migrar; sem dados devolve o default', () => {
@@ -117,5 +124,5 @@ test('B-11: versão igual repassa sem migrar; sem dados devolve o default', () =
 
   const empty = migrateFirmsCatalog(null, null);
   assert.equal(empty.migratedFrom, null);
-  assert.deepEqual(empty.firms, DEFAULT_PROP_FIRMS_2026);
+  assert.deepEqual(empty.firms, [...BASE_CATALOG]);
 });

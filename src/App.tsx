@@ -13,12 +13,25 @@ import {
 import { PropFirmsModule } from './components/PropFirmsModule';
 import { TradeSizingModule } from './components/TradeSizingModule';
 import { DatasetModule } from './components/DatasetModule';
-import { DEFAULT_PROP_FIRMS_2026 } from './data/propFirms2026';
+import { HistoryModule } from './components/HistoryModule';
+import { BASE_CATALOG, getDefaultPreset } from './data/catalogBase';
+import { getFirmPolicyAlert, getHedgingAssessment } from './data/firmPolicies';
+import { rateFirm } from './data/firmRatings';
 import { buildScenarioEvidence } from './utils/quant/provenance';
 import {
   captureSavedEvidence,
   migrateSavedSimulations,
+  ENGINE_VERSION,
 } from './utils/quant/savedScenarioEvidence';
+import {
+  APP_VERSION,
+  compactDailySteps,
+  dailyRunSourceFromKind,
+  historyConfigHash,
+  LOCAL_PAPER_EXECUTION,
+  newHistoryId,
+  safeAppendHistoryRecord,
+} from './utils/history';
 import {
   ArbitrageInputs,
   CapitalBonusInputs,
@@ -39,6 +52,7 @@ import {
   calculateCapitalBonus,
   calculateFundedMethod101,
   calculateTradeSizing,
+  toFuturesMinis,
   generateApprovalTrajectory,
   generateRandomTrajectory,
   generateStopOutTrajectory,
@@ -84,17 +98,18 @@ export default function App() {
 
   const [firms, setFirms] = useState<PropFirmPreset[]>(loadMergedFirms);
 
-  const [selectedFirmId, setSelectedFirmId] = useState<string>(
-    () => firms[0]?.id ?? 'lucid-50k-flex'
-  );
+  // Mesmo preset na seleção e nas entradas: nunca divergem na abertura.
+  const [initialPreset] = useState(() => getDefaultPreset(firms));
+
+  const [selectedFirmId, setSelectedFirmId] = useState<string>(initialPreset.id);
 
   const activeFirm = useMemo(
-    () => firms.find((f) => f.id === selectedFirmId) ?? firms[0],
+    () => firms.find((f) => f.id === selectedFirmId) ?? getDefaultPreset(firms),
     [firms, selectedFirmId]
   );
 
   const [arbitrageInputs, setArbitrageInputs] = useState<ArbitrageInputs>(() => {
-    const first = DEFAULT_PROP_FIRMS_2026[0];
+    const first = initialPreset;
     return {
       hedgeFactorMode: 'include_dd',
       drawdownUsd: first.maxDrawdownUsd,
@@ -117,7 +132,7 @@ export default function App() {
 
   const [capitalBonusInputs, setCapitalBonusInputs] = useState<CapitalBonusInputs>(() => ({
     basis: 'dd_buffer_15',
-    phase1TargetUsd: DEFAULT_PROP_FIRMS_2026[0].phase1TargetUsd,
+    phase1TargetUsd: initialPreset.phase1TargetUsd,
     bonusType: 'bonus_100',
     customBonusPct: 50,
   }));
@@ -140,30 +155,33 @@ export default function App() {
 
   const [funded101Inputs, setFunded101Inputs] = useState<FundedMethod101Inputs>(() => ({
     shortTargetUsd: 150,
-    remainingDrawdownUsd: Math.min(DEFAULT_PROP_FIRMS_2026[0].maxDrawdownUsd, 150 * 10),
+    remainingDrawdownUsd: Math.min(initialPreset.maxDrawdownUsd, 150 * 10),
     stopLossPoints: 100,
-    activeDaysTarget: getFundedContractMinDays(DEFAULT_PROP_FIRMS_2026[0]),
+    activeDaysTarget: getFundedContractMinDays(initialPreset),
     statisticalWinRatePct: 92,
   }));
 
   const [dailyEntries, setDailyEntries] = useState<DailyTradeEntry[]>(() =>
-    generateApprovalTrajectory(
-      DEFAULT_PROP_FIRMS_2026[0],
+    // Fail-closed: preset salvo incompleto abre sem trajetória.
+    !validateFirmContract(initialPreset).isCompleteForSimulation
+      ? []
+      : generateApprovalTrajectory(
+      initialPreset,
       {
         hedgeFactorMode: 'include_dd',
-        drawdownUsd: DEFAULT_PROP_FIRMS_2026[0].maxDrawdownUsd,
-        evaluationFeeUsd: DEFAULT_PROP_FIRMS_2026[0].evaluationFeeUsd,
-        activationFeeUsd: DEFAULT_PROP_FIRMS_2026[0].activationFeeUsd,
+        drawdownUsd: initialPreset.maxDrawdownUsd,
+        evaluationFeeUsd: initialPreset.evaluationFeeUsd,
+        activationFeeUsd: initialPreset.activationFeeUsd,
         additionalProfitUsd: 150,
         totalTargetUsd:
-          DEFAULT_PROP_FIRMS_2026[0].phase1TargetUsd + DEFAULT_PROP_FIRMS_2026[0].phase2TargetUsd,
+          initialPreset.phase1TargetUsd + initialPreset.phase2TargetUsd,
         payoutGrossProfitUsd: 4000,
-        profitSplitPct: DEFAULT_PROP_FIRMS_2026[0].profitSplitPct,
-        refundOnFirstPayout: DEFAULT_PROP_FIRMS_2026[0].refundOnFirstPayout,
+        profitSplitPct: initialPreset.profitSplitPct,
+        refundOnFirstPayout: initialPreset.refundOnFirstPayout,
       },
       {
         enabled: true,
-        activeDaysTarget: getFundedContractMinDays(DEFAULT_PROP_FIRMS_2026[0]),
+        activeDaysTarget: getFundedContractMinDays(initialPreset),
         shortTargetUsd: 150,
       },
       {
@@ -307,6 +325,7 @@ export default function App() {
       refundOnFirstPayout: firm.refundOnFirstPayout,
       monthlySubscriptionUsd: firm.pricing.monthlySubscription.value ?? 0,
       refundOnPayoutNumber: firm.fundedRules.refundOnPayoutNumber?.value ?? null,
+      payoutTransferFeeUsd: firm.fundedRules.payoutTransferFeeUsd?.value ?? 0,
     };
     setArbitrageInputs(nextArb);
     setCapitalBonusInputs((prev) => ({
@@ -344,7 +363,23 @@ export default function App() {
 
   const handleSelectFirm = (firmId: string) => {
     const found = firms.find((f) => f.id === firmId);
-    if (found) applyFirmToSimulation(found);
+    if (found) {
+      // Histórico · Audit — mudança de configuração operacional (mesa ativa).
+      if (firmId !== selectedFirmId) {
+        safeAppendHistoryRecord({
+          type: 'config_change',
+          status: 'completed',
+          snapshot: {
+            setting: 'selectedFirm',
+            firmId: found.id,
+            firmName: found.name,
+            plan: found.model,
+            contractVersion: found.contractVersion,
+          },
+        });
+      }
+      applyFirmToSimulation(found);
+    }
   };
 
   const handleSaveFirm = (firm: PropFirmPreset) => {
@@ -364,15 +399,15 @@ export default function App() {
     setFirms((prev) => {
       const remaining = prev.filter((item) => item.id !== firmId);
       if (selectedFirmId === firmId && remaining[0]) {
-        applyFirmToSimulation(remaining[0]);
+        applyFirmToSimulation(getDefaultPreset(remaining));
       }
       return remaining;
     });
   };
 
   const handleResetFirms = () => {
-    setFirms(DEFAULT_PROP_FIRMS_2026);
-    applyFirmToSimulation(DEFAULT_PROP_FIRMS_2026[0]);
+    setFirms([...BASE_CATALOG]);
+    applyFirmToSimulation(getDefaultPreset());
   };
 
   const handleSaveSimulation = () => {
@@ -416,6 +451,168 @@ export default function App() {
       })(),
     };
     setSimulations((prev) => [record, ...prev]);
+    // Histórico · Scenario History — registro imutável com os params ORIGINAIS do
+    // cenário no momento do salvamento (nunca sobrescreve nada anterior).
+    safeAppendHistoryRecord({
+      type: 'scenario_save',
+      status: 'completed',
+      id: newHistoryId('scenario_save'),
+      sourceRef: { kind: 'scenario', id: record.id, name: `${record.firmName} · ${record.firmModel}` },
+      configHash: historyConfigHash(record.arbitrageInputs),
+      snapshot: {
+        scenarioId: record.id,
+        scenarioName: `${record.firmName} — ${record.contractVersion}`,
+        firmName: record.firmName,
+        plan: record.firmModel,
+        contractVersion: record.contractVersion,
+        createdAt: record.createdAt,
+        params: {
+          arbitrageInputs: record.arbitrageInputs,
+          hedgeFactor: record.hedgeFactor,
+          instrumentId: record.instrumentId,
+          propFirmLot: record.propFirmLot,
+          brokerHedgeLot: record.brokerHedgeLot,
+          requiredEquityUsd: record.requiredEquityUsd,
+          realDepositUsd: record.realDepositUsd,
+          bonusPct: record.bonusPct,
+        },
+        outputs: {
+          scenarioANet: record.scenarioANet,
+          scenarioBFirstNet: record.scenarioBFirstNet,
+        },
+        evidence: {
+          evidenceStatus: record.evidenceStatus,
+          engineVersion: record.engineVersion ?? null,
+          registryVersion: record.registryVersion ?? null,
+          calibrationParams: record.calibrationSnapshot?.params.length ?? 0,
+          datasetName: record.datasetRef?.name ?? null,
+          fingerprint: record.datasetRef?.fingerprint ?? null,
+        },
+      },
+    });
+  };
+
+  /**
+   * Histórico · Paper Testing / Simulation History — grava uma SESSÃO diária como
+   * registro imutável. Só é chamado em ações explícitas do usuário (geradores
+   * de trajetória e "salvar sessão atual") — o preview por memo NÃO gera
+   * registros (evita spam de histórico a cada tecla).
+   */
+  const recordDailyRun = (
+    kind: 'random' | 'approval' | 'stopout' | 'manual',
+    entries: DailyTradeEntry[],
+  ) => {
+    if (!activeFirm || !contractValidation?.isCompleteForSimulation) return;
+    const id = newHistoryId('daily_run');
+    try {
+      const summary = runDailySimulation(
+        entries,
+        activeFirm,
+        arbitrageInputs,
+        arbitrageOutputs.hedgeFactor,
+        hedgeDuringFunded,
+        funded101Config,
+        protectDoubleLoss,
+        requireHedgeCoverageForPayout,
+        executionCostPerDayUsd,
+      );
+      const timestamp = new Date().toISOString();
+      safeAppendHistoryRecord({
+        type: 'daily_run',
+        status: 'completed',
+        id,
+        timestamp,
+        sourceRef: { kind: 'firm', id: activeFirm.id, name: activeFirm.name },
+        configHash: historyConfigHash({
+          firmId: activeFirm.id,
+          kind,
+          entries: entries.map((e) => ({
+            p: e.mesaPnlUsd,
+            pk: e.intradayPeakOffsetUsd,
+            ad: e.intradayAdverseOffsetUsd,
+          })),
+          hedgeFactor: arbitrageOutputs.hedgeFactor,
+          hedgeDuringFunded,
+          protectDoubleLoss,
+          requireHedgeCoverageForPayout,
+          funded101Enabled,
+          executionCostPerDayUsd,
+        }),
+        snapshot: {
+          sessionId: id,
+          kind,
+          // H1: fonte explícita preservada no snapshot imutável (classificação
+          // gerado vs. manual); `kind` original mantido para retrocompat.
+          source: dailyRunSourceFromKind(kind),
+          // H1 req. 7: execução local de paper — nunca implica corretora.
+          execution: { ...LOCAL_PAPER_EXECUTION },
+          firmName: activeFirm.name,
+          plan: activeFirm.model,
+          contractVersion: activeFirm.contractVersion,
+          ratings: rateFirm(activeFirm),
+          startedAt: timestamp,
+          finishedAt: timestamp,
+          config: {
+            hedgeFactor: arbitrageOutputs.hedgeFactor,
+            hedgeDuringFunded,
+            protectDoubleLoss,
+            requireHedgeCoverageForPayout,
+            funded101Enabled,
+            executionCostPerDayUsd,
+            drawdownUsd: arbitrageInputs.drawdownUsd,
+          },
+          result: {
+            status: summary.status,
+            lifecycleState: summary.lifecycleState,
+            currentPhase: summary.currentPhase,
+            totalDays: summary.totalDays,
+            finalNetOutcomeUsd: summary.finalNetOutcomeUsd,
+            feesPaidTotalUsd: summary.feesPaidTotalUsd,
+            payoutsCount: summary.payoutsCount,
+            payoutsReceivedTotalUsd: summary.payoutsReceivedTotalUsd,
+            payoutReceiptAssumption: summary.payoutReceiptAssumption,
+            cashAccountingDisclosure: summary.cashAccountingDisclosure,
+            brokerCumulativePnlUsd: summary.brokerCumulativePnlUsd,
+            consistencyRatioPct: summary.consistencyRatioPct,
+            consistencyViolated: summary.consistencyViolated,
+            failureReason: summary.failureReason ?? null,
+            softBreachCount: summary.softBreachEvents?.length ?? 0,
+          },
+          payoutEligibility: summary.payoutEligibility
+            ? {
+                isEligible: summary.payoutEligibility.isEligible,
+                blockedReasons: summary.payoutEligibility.blockedReasons,
+                qualifyingDaysCount: summary.payoutEligibility.qualifyingDaysCount,
+                requiredProfitableDays: summary.payoutEligibility.requiredProfitableDays,
+              }
+            : null,
+          events: {
+            transitions: summary.transitions.length,
+            steps: summary.steps.length,
+          },
+          steps: compactDailySteps(summary.steps),
+          versions: { app: APP_VERSION, engine: ENGINE_VERSION },
+        },
+      });
+    } catch (error) {
+      // Falha registrada como falha (§6) — nunca apresentada como sucesso.
+      safeAppendHistoryRecord({
+        type: 'daily_run',
+        status: 'failed',
+        id,
+        sourceRef: { kind: 'firm', id: activeFirm.id, name: activeFirm.name },
+        snapshot: {
+          sessionId: id,
+          kind,
+          source: dailyRunSourceFromKind(kind),
+          execution: { ...LOCAL_PAPER_EXECUTION },
+          firmName: activeFirm.name,
+          plan: activeFirm.model,
+          error: error instanceof Error ? error.message : String(error),
+          versions: { app: APP_VERSION, engine: ENGINE_VERSION },
+        },
+      });
+    }
   };
 
   // R6 · emissor estável das opções do MC (evita loop: igualdade por JSON).
@@ -460,9 +657,12 @@ export default function App() {
             taxaAtivacaoUSD: activeFirm.activationFeeUsd,
             bufferLucroFundedUSD: activeFirm.fundedRules.profitBufferUsd.value,
             diasMinimos: activeFirm.minTradingDays,
-            viabilidade: activeFirm.viability,
+            // Independentes: proibição contratual não rebaixa a econômica.
+            avaliacoes: rateFirm(activeFirm),
             statusVerificacao: activeFirm.verificationStatus,
             camposAusentesCriticos: contractValidation?.missingCriticalFields ?? [],
+            politicaDaMesa:
+              getFirmPolicyAlert(activeFirm.firmId) ?? getHedgingAssessment(activeFirm.firmId).notice,
           }
         : null,
       modulo1Arbitragem: {
@@ -571,7 +771,10 @@ export default function App() {
               horizonteDias: monteCarloSummary.horizonDays,
               liquidoMedio_ao1Payout_USD: monteCarloSummary.avgNetAtFirstPayoutUsd,
               payoutsPorJornada: monteCarloSummary.avgPayoutsPerRun,
-              grossPayoutsRecebidos_USD: monteCarloSummary.avgGrossPayoutsReceivedUsd,
+              saquesLiquidosAssumidosPagos_USD: monteCarloSummary.avgAssumedPaidNetPayoutUsd,
+              avgGrossPayoutsReceivedUsd_deprecated: monteCarloSummary.avgGrossPayoutsReceivedUsd,
+              payoutReceiptAssumption: monteCarloSummary.payoutReceiptAssumption,
+              cashAccountingDisclosure: monteCarloSummary.cashAccountingDisclosure,
               jornadasConcluidasNoHorizonte: monteCarloSummary.completedAtHorizonCount,
             },
             populacaoEstatistica: monteCarloSummary.statPopulation,
@@ -623,6 +826,7 @@ export default function App() {
         onSaveSimulation={handleSaveSimulation}
         hedgeFactor={arbitrageOutputs.hedgeFactor}
         propFirmLot={tradeSizingOutputs.propFirmLot}
+        propFirmMinis={toFuturesMinis(tradeSizingInputs.instrumentId, tradeSizingOutputs.propFirmLot)}
         brokerHedgeLot={tradeSizingOutputs.brokerHedgeLot}
         realDepositUsd={capitalBonusOutputs.realDepositUsd}
       />
@@ -634,6 +838,7 @@ export default function App() {
               inputs={arbitrageInputs}
               outputs={arbitrageOutputs}
               contractValidation={contractValidation}
+              firmId={activeFirm?.firmId}
               onChange={setArbitrageInputs}
               onConsultIntent={handleConsultIntent}
             />
@@ -644,6 +849,7 @@ export default function App() {
               inputs={tradeSizingInputs}
               outputs={tradeSizingOutputs}
               hedgeFactor={arbitrageOutputs.hedgeFactor}
+              firmId={activeFirm?.firmId}
               onChange={setTradeSizingInputs}
               onConsultIntent={handleConsultIntent}
             />
@@ -655,6 +861,7 @@ export default function App() {
               outputs={capitalBonusOutputs}
               drawdownUsd={arbitrageInputs.drawdownUsd}
               hedgeFactor={arbitrageOutputs.hedgeFactor}
+              firmId={activeFirm?.firmId}
               onChange={setCapitalBonusInputs}
               onConsultIntent={handleConsultIntent}
             />
@@ -707,29 +914,32 @@ export default function App() {
               }
               onRunRandomSimulation={(options) => {
                 if (!contractValidation?.isCompleteForSimulation) return;
-                setDailyEntries(
-                  generateRandomTrajectory(
-                    activeFirm,
-                    arbitrageInputs,
-                    arbitrageOutputs.hedgeFactor,
-                    options
-                  )
+                const entries = generateRandomTrajectory(
+                  activeFirm,
+                  arbitrageInputs,
+                  arbitrageOutputs.hedgeFactor,
+                  options
                 );
+                setDailyEntries(entries);
+                // Histórico · Paper Testing History — sessão gerada é registrada.
+                recordDailyRun('random', entries);
               }}
               onLoadApprovalPreset={() => {
                 if (!contractValidation?.isCompleteForSimulation) return;
-                setDailyEntries(
-                  generateApprovalTrajectory(activeFirm, arbitrageInputs, funded101Config, {
-                    hedgeFactor: arbitrageOutputs.hedgeFactor,
-                    hedgeDuringFunded,
-                    protectDoubleLoss,
-                    requireHedgeCoverageForPayout,
-                  })
-                );
+                const entries = generateApprovalTrajectory(activeFirm, arbitrageInputs, funded101Config, {
+                  hedgeFactor: arbitrageOutputs.hedgeFactor,
+                  hedgeDuringFunded,
+                  protectDoubleLoss,
+                  requireHedgeCoverageForPayout,
+                });
+                setDailyEntries(entries);
+                recordDailyRun('approval', entries);
               }}
               onLoadStopOutPreset={() => {
                 if (!contractValidation?.isCompleteForSimulation) return;
-                setDailyEntries(generateStopOutTrajectory(activeFirm, arbitrageInputs));
+                const entries = generateStopOutTrajectory(activeFirm, arbitrageInputs);
+                setDailyEntries(entries);
+                recordDailyRun('stopout', entries);
               }}
               onClearEntries={() => setDailyEntries([])}
               onConsultIntent={handleConsultIntent}
@@ -790,11 +1000,53 @@ export default function App() {
               onResetFirms={handleResetFirms}
               simulations={simulations}
               onLoadSimulation={handleLoadSimulation}
-              onDeleteSimulation={(id) =>
-                setSimulations((prev) => prev.filter((item) => item.id !== id))
-              }
-              onClearSimulations={() => setSimulations([])}
+              onDeleteSimulation={(id) => {
+                // Histórico · Audit — remoção de cenário registrada (o registro do
+                // cenário original permanece no histórico — imutabilidade).
+                const target = simulations.find((item) => item.id === id);
+                if (target) {
+                  safeAppendHistoryRecord({
+                    type: 'scenario_delete',
+                    status: 'completed',
+                    sourceRef: { kind: 'scenario', id: target.id, name: `${target.firmName} · ${target.firmModel}` },
+                    snapshot: {
+                      scenarioId: target.id,
+                      scenarioName: `${target.firmName} — ${target.contractVersion}`,
+                      firmName: target.firmName,
+                      plan: target.firmModel,
+                      contractVersion: target.contractVersion,
+                      createdAt: target.createdAt,
+                    },
+                  });
+                }
+                setSimulations((prev) => prev.filter((item) => item.id !== id));
+              }}
+              onClearSimulations={() => {
+                safeAppendHistoryRecord({
+                  type: 'scenario_delete',
+                  status: 'completed',
+                  snapshot: {
+                    operation: 'clear_all',
+                    clearedCount: simulations.length,
+                    scenarioIds: simulations.map((item) => item.id),
+                  },
+                });
+                setSimulations([]);
+              }}
               onConsultIntent={handleConsultIntent}
+            />
+          )}
+
+          {activeSection === 'history' && (
+            <HistoryModule
+              simulations={simulations}
+              onLoadSimulation={handleLoadSimulation}
+              onNavigate={setActiveSection}
+              onSaveCurrentSession={
+                dailySummary && dailyEntries.length > 0
+                  ? () => recordDailyRun('manual', dailyEntries)
+                  : undefined
+              }
             />
           )}
         </div>

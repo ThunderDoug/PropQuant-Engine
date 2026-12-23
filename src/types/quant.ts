@@ -8,7 +8,8 @@ export type WorkspaceSection =
   | 'montecarlo'
   | 'portfolio'
   | 'firms'
-  | 'dataset';
+  | 'dataset'
+  | 'history';
 
 export type PropFirmCategory = 'CFD / Forex' | 'Futuros';
 
@@ -23,7 +24,21 @@ export type DrawdownMethodology =
   | 'trailing_eod_locked'
   | 'trailing_intraday_locked';
 
-export type DailyLossMethodology = 'none' | 'balance_based' | 'equity_based' | 'unknown';
+export type DailyLossMethodology =
+  | 'none'
+  | 'balance_based'
+  | 'equity_based'
+  /**
+   * Reconciliação FP × Stage H (3A) · base do daily loss = MAIOR entre saldo e
+   * equity na abertura da sessão (ex.: Funding Pips T&C §8b). Distinto de
+   * `equity_based`: quando há floating negativo na abertura
+   * (`DailyTradeEntry.openingFloatingPnlUsd < 0`), o saldo excede a equity e a
+   * referência sobe para o saldo — a perda do dia é medida a partir de
+   * max(saldo, equity). Sem floating informado (0/ausente) o comportamento é
+   * idêntico a `equity_based`. Nunca reinterpreta os valores existentes.
+   */
+  | 'max_balance_equity'
+  | 'unknown';
 
 export type ConsistencyMethodology =
   | 'none'
@@ -39,9 +54,23 @@ export type VerificationStatus =
   | 'missing'
   | 'user_assumed'
   /** R3 · estimado de um dataset com método documentado — NÃO é verified. */
-  | 'calibrated';
+  | 'calibrated'
+  /** Stage B · duas fontes aplicáveis divergem — nunca resolvido silenciosamente. */
+  | 'conflict';
 
-export type ArbitrageViability = 'Ideal' | 'Moderada' | 'Incompatível';
+/**
+ * Provenância de um facet contratual que NÃO é um ContractualValue (ex.:
+ * relógio de reset do daily loss, basis do drawdown). Distingue o FALLBACK
+ * técnico do valor contratual com evidência oficial (decisão obrigatória 1).
+ * - `evidenced`: estabelecido por evidência oficial;
+ * - `technical_default`: aplicado pelo engine/fábrica como fallback técnico
+ *   (NÃO é informação contratual);
+ * - `unevidenced`: valor registrado deliberadamente, sem evidência oficial;
+ * - `conflict`: fontes aplicáveis divergem.
+ */
+export type FacetEvidenceStatus = 'evidenced' | 'technical_default' | 'unevidenced' | 'conflict';
+
+export type ArbitrageViability = 'Ideal' | 'Moderada' | 'Incompatível' | 'Não avaliada';
 
 /** R3 · contagem por status de evidência (registro + contrato). */
 export interface EvidenceCounts {
@@ -82,6 +111,12 @@ export interface ContractualValue<T> {
   lastVerifiedDate?: string;
   sourceUrl?: string;
   missingReason?: string;
+  /**
+   * Stage B (§3.5/§3.6): ids de `ContractualEvidence` que sustentam o valor.
+   * Aditivo/ opcional — presets legados não possuem. A evidência é
+   * REFERENCIADA, nunca copiada entre escopos.
+   */
+  evidenceRefs?: string[];
 }
 
 export interface ContractualPricing {
@@ -97,6 +132,12 @@ export interface DailyLossRule {
   methodology: DailyLossMethodology;
   resetTime: string;
   timezone: string;
+  /**
+   * Provenância do relógio de reset (Stage B · decisão obrigatória 1).
+   * Ausente = registro pré-Stage-B (tratar como `technical_default` na
+   * leitura nova; o valor em si permanece para compatibilidade do engine).
+   */
+  resetClockStatus?: FacetEvidenceStatus;
   /** 'hard' (default): estourar o daily loss reprova a conta. 'soft': a conta
    *  sobrevive ao breach (pausa/sessão) e só reprova ao atingir maxOccurrences
    *  dentro da janela windowDays (ex.: goat 3 em 30 dias); sem maxOccurrences,
@@ -106,6 +147,12 @@ export interface DailyLossRule {
     maxOccurrences?: number | null;
     windowDays?: number | null;
   };
+  /** Limite que cresce com o maior lucro de fechamento (LucidScale): só vale
+   *  depois que o fechamento passa de `activationProfitUsd`, e nunca diminui. */
+  scaling?: {
+    pctOfPeakProfit: number;
+    activationProfitUsd: number;
+  };
 }
 
 export interface DrawdownRule {
@@ -113,6 +160,17 @@ export interface DrawdownRule {
   methodology: DrawdownMethodology;
   basis: 'balance' | 'equity';
   lockOffsetUsd: number | null;
+  /**
+   * Provenância do `basis` (Stage B · decisão obrigatória 1, mesma semântica
+   * de `DailyLossRule.resetClockStatus`).
+   */
+  basisStatus?: FacetEvidenceStatus;
+  /** Piso verificado em tempo real (inclui P&L aberto), mesmo que só avance no
+   *  fechamento — ex.: MLL Topstep. Só tem efeito com excursão adversa informada. */
+  realTimeBreach?: boolean;
+  /** Após o 1º saque o piso salta para o nível de trava (inicial + lockOffsetUsd)
+   *  — ex.: XFA Topstep, MLL = $0. */
+  lockAfterFirstPayout?: boolean;
 }
 
 export interface ConsistencyRule {
@@ -153,11 +211,52 @@ export interface FundedAccountRules {
   maxWithdrawalPctBase?: ContractualValue<WithdrawalPctBase>;
   payoutFrequency: string;
   payoutCycleDays: ContractualValue<number>;
+  /** Explicit program-specific payout-cycle profile; absent selection is never inferred. */
+  payoutCycleProfileId?: string;
   profitSplitPct: ContractualValue<number>;
   refundOnFirstPayout: ContractualValue<boolean>;
   /** Reembolso da taxa na N-esima retirada (ex.: onefunded = 3). Ausente/invalido
    *  cai no comportamento do refundOnFirstPayout. */
   refundOnPayoutNumber?: ContractualValue<number>;
+  /** O saque exige lucro líquido positivo no ciclo (desde o último saque) e a
+   *  consistência funded é medida sobre esse lucro, não sobre o saldo acumulado. */
+  requireCycleNetProfit?: boolean;
+  /** Lucro líquido mínimo do CICLO de saque (reinicia a cada saque) — ex.:
+   *  LucidPro $500; LucidDirect 50K $3.000 no 1º ciclo e $2.500 nos seguintes. */
+  cycleProfitGoalUsd?: CycleProfitGoal;
+  /** Tetos por número do saque; sem faixa aplicável vale `maxPayoutUsd`. */
+  payoutCapSchedule?: PayoutCapTier[];
+  /** Último saque da conta simulada (depois dele, revisão para conta Live).
+   *  Ausente = nenhum limite publicado, o que NÃO garante saques ilimitados. */
+  maxPayoutCount?: ContractualValue<number>;
+  /** Taxa fixa descontada de cada saque depois do split (ex.: wire Topstep). */
+  payoutTransferFeeUsd?: ContractualValue<number>;
+  /** Unidade de `payoutCycleDays`. Ausente = dias operados. Em dias corridos o
+   *  motor converte para pregões (5 por semana). */
+  payoutCycleUnit?: 'calendar_days';
+  /** Contratos permitidos conforme o lucro da conta funded. O motor simula em
+   *  USD: a tabela é exibida e comparada ao lote, não corta as simulações. */
+  scalingPlan?: ScalingPlan;
+}
+
+export interface PayoutCapTier {
+  /** Primeiro saque (1 = o primeiro) a que o teto se aplica. */
+  fromPayout: number;
+  capUsd: ContractualValue<number>;
+}
+
+export interface ScalingPlan {
+  tiers: { fromProfitUsd: number; maxMiniLots: number; maxMicroLots: number }[];
+  status: VerificationStatus;
+  sourceUrl: string;
+  notes?: string;
+}
+
+export interface CycleProfitGoal {
+  /** Meta do ciclo que antecede o 1º saque. */
+  first: ContractualValue<number>;
+  /** Meta de cada ciclo após um saque aprovado. */
+  subsequent: ContractualValue<number>;
 }
 
 export interface PropFirmPreset {
@@ -247,6 +346,8 @@ export interface ArbitrageInputs {
   evaluationCycles?: number;
   /** Reembolso na N-esima retirada; sobrescreve o refundOnFirstPayout quando presente. */
   refundOnPayoutNumber?: number | null;
+  /** Taxa fixa por saque, depois do split (ex.: $30 por wire na Topstep). */
+  payoutTransferFeeUsd?: number;
 }
 
 export interface ArbitrageOutputs {
@@ -410,6 +511,8 @@ export type JourneyStatus =
   | 'Em Andamento'
   | 'Aprovado para Saque'
   | 'Reprovado (Stop)'
+  /** A conta recebeu o último payout publicado e a mesa passa a avaliar o move-to-live. */
+  | 'Limite de Saques Atingido'
   /** R1 · modo lifecycle: jornada termina no horizonte fixo sem breach. */
   | 'Jornada Concluída';
 
@@ -436,10 +539,21 @@ export interface PayoutHedgeContext {
   feesPaidCumulativeUsd: number;
   feeRefundUsd: number;
   payoutsReceivedCumulativeUsd?: number;
+  /** Saques já concluídos: define teto por número e limite de saques. */
+  payoutsCompletedCount?: number;
   requireHedgeCoverage?: boolean;
   hedgeDuringFunded?: boolean;
   effectiveFundedHedgeFactor?: number;
   minActiveDaysOverride?: number;
+  /**
+   * Stage G · HWM real da fase ao calcular o piso pós-saque. Um saque reduz o
+   * equity corrente mas NUNCA reancora o piso trailing (drawdown G2): sem este
+   * campo o cálculo cai no legado `phaseEquity` (subestima o piso quando
+   * equity < hwm). Caller ausente mantém o fallback legado.
+   */
+  highWaterMarkUsd?: number;
+  payoutCycleBestDayBeforeCycleUsd?: number;
+  payoutCycleStrikeWarnings?: number;
 }
 
 export interface PayoutEligibilityResult {
@@ -447,6 +561,9 @@ export interface PayoutEligibilityResult {
   isContractuallyEligible: boolean;
   coversHedgeAndFees: boolean;
   blockedReasons: string[];
+  payoutCycleStatus?: 'eligible' | 'not_eligible' | 'blocked_contractual_input' | 'not_applicable';
+  payoutCycleReason?: string;
+  payoutCycleWarnings?: string[];
   qualifyingDaysCount: number;
   requiredProfitableDays: number;
   minDailyProfitRequiredUsd: number;
@@ -454,6 +571,17 @@ export interface PayoutEligibilityResult {
   requiredBufferUsd: number;
   withdrawableAboveBufferUsd: number;
   grossEligibleWithdrawalUsd: number;
+  /**
+   * Stage G · base do limite percentual de saque:
+   * - 'contractual': `maxWithdrawalPct` verificado no contrato (regra normal);
+   * - 'cap_governed_no_pct_limit': contrato publica APENAS o teto por
+   *   solicitação (`maxPayoutUsd` verified) e NÃO publica limite percentual —
+   *   os critérios são lista fechada (meta + consistência + mínimo + teto +
+   *   split). Fallback matemático: pct = 100% (o teto verificado domina o
+   *   gross: `gross = min((profit−buffer)×1, cap)`), sem inventar valor.
+   * Presente em TODOS os resultados (additive).
+   */
+  withdrawalPctBasis: 'contractual' | 'cap_governed_no_pct_limit';
   profitSplitPct: number;
   netTraderPayoutUsd: number;
   retainedBalanceUsd: number;
@@ -474,6 +602,14 @@ export interface DailyTradeEntry {
   mesaPnlUsd: number;
   intradayPeakOffsetUsd: number;
   intradayAdverseOffsetUsd?: number;
+  /**
+   * Reconciliação FP × Stage H (3A) · P&L flutuante das posições ABERTAS na
+   * virada da sessão (reset). `saldo de abertura = equity de abertura − este
+   * valor`. Usado apenas por `max_balance_equity` para achar a referência
+   * max(saldo, equity); ausente/0 ⇒ idêntico a `equity_based`. Não altera
+   * `balance_based`/`equity_based`.
+   */
+  openingFloatingPnlUsd?: number;
   commissionAndFeesUsd?: number;
   note?: string;
 }
@@ -531,6 +667,8 @@ export interface DailySimulationSummary {
   brokerCumulativePnlUsd: number;
   payoutsCount: number;
   payoutsReceivedTotalUsd: number;
+  payoutReceiptAssumption: 'assumed_paid_on_eligibility';
+  cashAccountingDisclosure: string;
   finalNetOutcomeUsd: number;
   payoutEligibility: PayoutEligibilityResult | null;
   contractValidation: ContractualValidationResult;
@@ -645,8 +783,12 @@ export interface MonteCarloSummary {
   avgNetAtFirstPayoutUsd: number | null;
   /** Média de payouts por run (eventos — em lifecycle podem ser ≥1/run). */
   avgPayoutsPerRun: number;
-  /** Média (soma de payouts brutos recebidos) por run, sobre TODOS os runs. */
+  /** Mean accumulated net trader payouts assumed paid per run. */
+  avgAssumedPaidNetPayoutUsd: number;
+  /** @deprecated Compatibility alias; payload is net, not gross. */
   avgGrossPayoutsReceivedUsd: number;
+  payoutReceiptAssumption: 'assumed_paid_on_eligibility';
+  cashAccountingDisclosure: string;
   /** Runs que completaram o horizonte sem breach (lifecycle; 0 em first_payout). */
   completedAtHorizonCount: number;
   evalPassRatePct: number;

@@ -1,4 +1,5 @@
-import { DEFAULT_PROP_FIRMS_2026 } from '../data/propFirms2026';
+import { BASE_CATALOG } from '../data/catalogBase';
+import { withoutUnauthorizedHedge } from '../data/firmPolicies';
 import type { PropFirmPreset } from '../types/quant';
 import { normalizePropFirmPreset } from './contractual';
 
@@ -13,9 +14,16 @@ export const STORAGE_KEYS = {
   firms: 'propquant_firms_2026_v1',
   firmsCatalogVersion: 'propquant_firms_catalog_v2',
   simulations: 'propquant_simulations_v1',
+  /** aba History — envelope versionado `{version, records[]}`. */
+  history: 'propquant_history_v1',
+  /** Backup do bruto quando o JSON do histórico está corrompido (não descarta). */
+  historyCorruptBackup: 'propquant_history_v1_corrupt',
 } as const;
 
-export const CURRENT_CATALOG_VERSION = '2026-nov-contractual-v3';
+// Stage C consumiu a v4 (presets LucidPro entram no catálogo base);
+// a próxima migração de catálogo (Stage D) usará v5. A v4 não foi liberada, e
+// -v4 difere de -v3 e do -v3.1 da Topstep: quem tem um deles salvo é migrado.
+export const CURRENT_CATALOG_VERSION = '2026-nov-contractual-v4';
 
 export interface CatalogMigrationResult {
   firms: PropFirmPreset[];
@@ -38,20 +46,21 @@ export function migrateFirmsCatalog(
   storedVersion: string | null
 ): CatalogMigrationResult {
   if (!Array.isArray(raw) || raw.length === 0) {
-    return { firms: DEFAULT_PROP_FIRMS_2026, migratedFrom: null };
+    return { firms: [...BASE_CATALOG], migratedFrom: null };
   }
 
   const stored = raw as StoredFirm[];
+  const normalize = (item: StoredFirm) => withoutUnauthorizedHedge(normalizePropFirmPreset(item));
   if (storedVersion === CURRENT_CATALOG_VERSION) {
-    return { firms: stored.map((item) => normalizePropFirmPreset(item)), migratedFrom: null };
+    return { firms: stored.map(normalize), migratedFrom: null };
   }
 
-  const defaultsMap = new Map(DEFAULT_PROP_FIRMS_2026.map((firm) => [firm.id, firm]));
+  const defaultsMap = new Map(BASE_CATALOG.map((firm) => [firm.id, firm]));
   const migrated: PropFirmPreset[] = [];
   const seenIds = new Set<string>();
 
   for (const item of stored) {
-    const normalized = normalizePropFirmPreset(item);
+    const normalized = normalize(item);
     seenIds.add(normalized.id);
     if (normalized.isCustom || normalized.verificationStatus === 'user_assumed') {
       migrated.push(normalized);
@@ -63,7 +72,7 @@ export function migrateFirmsCatalog(
     if (fallback) migrated.push(fallback);
   }
 
-  for (const def of DEFAULT_PROP_FIRMS_2026) {
+  for (const def of BASE_CATALOG) {
     if (!seenIds.has(def.id)) migrated.push(def);
   }
 
