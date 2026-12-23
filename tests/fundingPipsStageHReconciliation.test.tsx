@@ -234,6 +234,9 @@ test('revalidação MC: convergência e CRN reproduzem os números documentados;
   assert.equal(pro.stopOutRatePct, 67.9);
   assert.equal(pro.expectedNetUsd, -21390.04, 'valor REPRODUZÍVEL hoje (doc registra −13.526 ⇒ R-4)');
   assert.equal(pro.p95MaxBrokerOutlayUsd, 59871.4, 'doc registra 43.441 ⇒ R-4');
+  assert.equal(pro.avgAssumedPaidNetPayoutUsd, pro.avgGrossPayoutsReceivedUsd, 'deprecated alias remains payload-compatible');
+  assert.equal(pro.payoutReceiptAssumption, 'assumed_paid_on_eligibility');
+  assert.ok(pro.cashAccountingDisclosure.includes('not observed receipts'));
 
   // A discrepância está registrada com AMBOS os valores (nunca escondida).
   const r4 = UNCERTAINTY_REGISTER.entries.find((e) => e.id === 'unc-fp-economic-crn-pro-mean')!;

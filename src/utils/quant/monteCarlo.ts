@@ -299,6 +299,7 @@ export function aggregateMonteCarloRuns(
       ? roundCurrency((isLifecycle ? sumNetAtFirstPayout : sumPayoutNet) / payoutCount)
       : null,
     avgPayoutsPerRun: roundTo(sumPayoutsPerRun / Math.max(1, results.length), 4),
+    avgAssumedPaidNetPayoutUsd: roundCurrency(sumGrossPayouts / Math.max(1, results.length)),
     avgGrossPayoutsReceivedUsd: roundCurrency(sumGrossPayouts / Math.max(1, results.length)),
     statSampleSize: statRuns.length,
     statPopulation: terminalRuns.length > 0 ? ('terminal_only' as const) : ('all_runs_fallback' as const),
@@ -819,6 +820,7 @@ export function runMonteCarloSimulation(
     completedAtHorizonCount,
     avgNetAtFirstPayoutUsd,
     avgPayoutsPerRun,
+    avgAssumedPaidNetPayoutUsd,
     avgGrossPayoutsReceivedUsd,
     statSampleSize,
     statPopulation,
@@ -853,6 +855,8 @@ export function runMonteCarloSimulation(
     seedUsed,
     /** R4 · custo diário do hedge aplicado nesta execução (0 = idealizado). */
     executionCostPerDayUsd,
+    payoutReceiptAssumption: 'assumed_paid_on_eligibility' as const,
+    cashAccountingDisclosure: 'Net trader receipts are assumed paid when the modeled payout gate is eligible; not observed receipts. Account withdrawals are gross debits corresponding to the net payout after split and configured transfer fee. Trading P&L/equity is separate from external cash; unconfigured reset, financing, tax, and conversion costs are excluded.',
     /** R2 · nº de seeds independentes desta execução (análises multi-seed ficam em monteCarloAnalysis). */
     independentSeeds: 1,
     runSeedStrategy,
@@ -868,6 +872,7 @@ export function runMonteCarloSimulation(
     completedAtHorizonCount,
     avgNetAtFirstPayoutUsd,
     avgPayoutsPerRun,
+    avgAssumedPaidNetPayoutUsd,
     avgGrossPayoutsReceivedUsd,
     statSampleSize,
     statPopulation,

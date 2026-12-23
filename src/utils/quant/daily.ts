@@ -811,6 +811,8 @@ export function runDailySimulation(
     executionCostTotalUsd,
     payoutsCount,
     payoutsReceivedTotalUsd,
+    payoutReceiptAssumption: 'assumed_paid_on_eligibility',
+    cashAccountingDisclosure: 'Net trader receipts are assumed paid on eligibility, not observed transfers. The account debits the gross withdrawal corresponding to net payout after split and transfer fee. Trading account equity/P&L is separate from external cash; unconfigured costs are excluded.',
     finalNetOutcomeUsd,
     payoutEligibility,
     contractValidation,

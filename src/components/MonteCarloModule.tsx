@@ -231,7 +231,10 @@ export function MonteCarloModule({
           evalPassRatePct: summary.evalPassRatePct,
           payoutSuccessRatePct: summary.payoutSuccessRatePct,
           stopOutRatePct: summary.stopOutRatePct,
+          avgAssumedPaidNetPayoutUsd: summary.avgAssumedPaidNetPayoutUsd,
           avgGrossPayoutsReceivedUsd: summary.avgGrossPayoutsReceivedUsd,
+          payoutReceiptAssumption: summary.payoutReceiptAssumption,
+          cashAccountingDisclosure: summary.cashAccountingDisclosure,
           avgPayoutsPerRun: summary.avgPayoutsPerRun,
           incompleteCount: summary.incompleteCount,
           meanCi95LowUsd: summary.meanCi95LowUsd,
@@ -1302,7 +1305,7 @@ export function MonteCarloModule({
                       </td>
                       <td className="px-6 py-3.5 text-right font-mono tabular-nums text-slate-700 dark:text-slate-200">
                         {summary.payoutCount > 0
-                          ? formatUsd(summary.avgGrossPayoutsReceivedUsd / Math.max(1, summary.avgPayoutsPerRun), true)
+                          ? formatUsd(summary.avgAssumedPaidNetPayoutUsd / Math.max(1, summary.avgPayoutsPerRun), true)
                           : '—'}
                       </td>
                     </tr>

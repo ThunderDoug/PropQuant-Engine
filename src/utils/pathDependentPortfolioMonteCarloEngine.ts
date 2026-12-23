@@ -113,6 +113,8 @@ export interface PathDependentMonteCarloResult {
   firmAllAccountsSurvivalProbability: Record<string, number>;
   expectedGrossTradingPnlUsd: number;
   expectedRealizedPayoutUsd: number;
+  payoutReceiptAssumption: 'explicit_realized_cash_only';
+  cashAccountingDisclosure: string;
   realizedPayoutProbability: number;
   /** @deprecated Alias legado da cumulativa — use `expectedCumulativeContractualPayoutOpportunityUsd`. */
   expectedContractualPayoutOpportunityUsd: number;
@@ -494,6 +496,8 @@ export function runPathDependentPortfolioMonteCarlo(
     ),
     expectedGrossTradingPnlUsd: mean(grossPnlValues),
     expectedRealizedPayoutUsd: mean(realizedPayoutValues),
+    payoutReceiptAssumption: 'explicit_realized_cash_only',
+    cashAccountingDisclosure: 'Only explicit validated realizedPayoutUsd is booked as payout cash; realizedCashInflowUsd is a separate non-payout external inflow. Trading account equity/P&L is not external cash. Aggregate inflows without transaction identity cannot be reliably deduplicated.',
     realizedPayoutProbability: realizedPayoutCount / config.iterations,
     expectedContractualPayoutOpportunityUsd: mean(payoutOpportunityValues),
     expectedCumulativeContractualPayoutOpportunityUsd: mean(payoutOpportunityValues),

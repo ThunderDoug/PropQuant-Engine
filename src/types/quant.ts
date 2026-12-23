@@ -667,6 +667,8 @@ export interface DailySimulationSummary {
   brokerCumulativePnlUsd: number;
   payoutsCount: number;
   payoutsReceivedTotalUsd: number;
+  payoutReceiptAssumption: 'assumed_paid_on_eligibility';
+  cashAccountingDisclosure: string;
   finalNetOutcomeUsd: number;
   payoutEligibility: PayoutEligibilityResult | null;
   contractValidation: ContractualValidationResult;
@@ -781,8 +783,12 @@ export interface MonteCarloSummary {
   avgNetAtFirstPayoutUsd: number | null;
   /** Média de payouts por run (eventos — em lifecycle podem ser ≥1/run). */
   avgPayoutsPerRun: number;
-  /** Média (soma de payouts brutos recebidos) por run, sobre TODOS os runs. */
+  /** Mean accumulated net trader payouts assumed paid per run. */
+  avgAssumedPaidNetPayoutUsd: number;
+  /** @deprecated Compatibility alias; payload is net, not gross. */
   avgGrossPayoutsReceivedUsd: number;
+  payoutReceiptAssumption: 'assumed_paid_on_eligibility';
+  cashAccountingDisclosure: string;
   /** Runs que completaram o horizonte sem breach (lifecycle; 0 em first_payout). */
   completedAtHorizonCount: number;
   evalPassRatePct: number;
