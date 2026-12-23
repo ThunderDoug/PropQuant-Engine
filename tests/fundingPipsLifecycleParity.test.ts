@@ -8,7 +8,7 @@ import type { PropFirmPreset } from '../src/types/quant.ts';
 
 const source = DEFAULT_PROP_FIRMS_2026.find((firm) => firm.id === 'funding-pips-std-100k')!;
 const diagnosticTest = (name: string, run: () => void) => test(name, () => {
-  try { run(); } catch (error) { console.error(`::error title=FundingPips parity test::${error instanceof Error ? error.message : String(error)}`); throw error; }
+  try { run(); } catch (error) { const detail = error instanceof Error ? error.message : String(error); process.stdout.write(`::error title=FundingPips parity test::${detail}\n`); process.stderr.write(`R2_FP_PARITY_FAILURE: ${detail}\n`); throw error; }
 });
 function configured(profileId: string | undefined, cap: number | null = 10_000): PropFirmPreset {
   return {
