@@ -7,6 +7,9 @@ import { evaluatePayoutEligibility, getPayoutCycleTradingDays } from '../src/uti
 import type { PropFirmPreset } from '../src/types/quant.ts';
 
 const source = DEFAULT_PROP_FIRMS_2026.find((firm) => firm.id === 'funding-pips-std-100k')!;
+const diagnosticTest = (name: string, run: () => void) => test(name, () => {
+  try { run(); } catch (error) { console.error(`::error title=FundingPips parity test::${error instanceof Error ? error.message : String(error)}`); throw error; }
+});
 function configured(profileId: string | undefined, cap: number | null = 10_000): PropFirmPreset {
   return {
     ...source,
@@ -47,19 +50,19 @@ function compareSinglePayout(profileId: string, elapsedBeforeToday: number, payo
   return { lifecycle, monteCarlo };
 }
 
-test('deterministic payout parity: selected Weekly profile sets 5-session timing and 60% split', () => {
+diagnosticTest('deterministic payout parity: selected Weekly profile sets 5-session timing and 60% split', () => {
   assert.equal(getPayoutCycleTradingDays(configured('fp-std-weekly')), 5);
   const { lifecycle, monteCarlo } = compareSinglePayout('fp-std-weekly', 4, 1500, 2500);
   assert.equal(lifecycle.steps[0].realizedPayoutUsd, monteCarlo.expectedRealizedPayoutUsd);
 });
 
-test('deterministic payout parity: selected Bi-Weekly profile sets 10-session timing and 80% split', () => {
+diagnosticTest('deterministic payout parity: selected Bi-Weekly profile sets 10-session timing and 80% split', () => {
   assert.equal(getPayoutCycleTradingDays(configured('fp-std-bi-weekly')), 10);
   const { lifecycle, monteCarlo } = compareSinglePayout('fp-std-bi-weekly', 9, 4000, 5000);
   assert.equal(lifecycle.steps[0].realizedPayoutUsd, monteCarlo.expectedRealizedPayoutUsd);
 });
 
-test('unknown FundingPips cap blocks eligibility; missing or invalid profile fails closed', () => {
+diagnosticTest('unknown FundingPips cap blocks eligibility; missing or invalid profile fails closed', () => {
   const noCap = configured('fp-std-weekly', null);
   const steps = Array.from({ length: 10 }, () => ({ netMesaPnlUsd: 500 }));
   const unknownCap = evaluatePayoutEligibility(noCap.accountSize + 5000, steps, noCap);
