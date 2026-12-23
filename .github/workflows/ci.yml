@@ -29,7 +29,17 @@ jobs:
         run: node_modules/.bin/tsc --noEmit
 
       - name: Tests (node:test)
-        run: npm test
+        run: |
+          set +e
+          npm test > /tmp/propquant-test.log 2>&1
+          result=$?
+          cat /tmp/propquant-test.log
+          if [ "$result" -ne 0 ]; then
+            grep -n -A14 -B2 '^not ok' /tmp/propquant-test.log | while IFS= read -r line; do
+              echo "::error title=Node test failure::${line}"
+            done
+          fi
+          exit "$result"
 
       - name: Test inventory (nenhum teste fora do glob)
         run: node_modules/.bin/tsx scripts/check-test-inventory.ts
