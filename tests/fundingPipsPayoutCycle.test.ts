@@ -39,6 +39,22 @@ const INPUT_OK: PayoutCycleInput = {
 // Nome nunca concede elegibilidade + fail-closed
 // ---------------------------------------------------------------------------
 
+test('FundingPips runtime gate requires profile selection and preserves the ordinary payout gate', () => {
+  const base = fp('funding-pips-std-100k');
+  const steps = Array.from({ length: 10 }, () => ({ netMesaPnlUsd: 500 }));
+  const missing = evaluatePayoutEligibility(base.accountSize + 5000, steps, { ...base, fundedRules: { ...base.fundedRules, payoutCycleProfileId: undefined } });
+  assert.equal(missing.isEligible, false);
+  assert.match(missing.blockedReasons.join(' '), /Explicit FundingPips payout-cycle profile/);
+  const weekly = { ...base, fundedRules: { ...base.fundedRules, payoutCycleProfileId: 'fp-std-weekly' } };
+  const weeklyResult = evaluatePayoutEligibility(base.accountSize + 5000, steps.slice(0, 5), weekly);
+  assert.equal(weeklyResult.payoutCycleStatus, 'eligible');
+  assert.equal(weeklyResult.profitSplitPct, 60);
+  assert.equal(evaluatePayoutEligibility(base.accountSize + 5000, steps.slice(0, 5), base).payoutCycleStatus, 'not_eligible');
+  const ordinaryBlocked = evaluatePayoutEligibility(base.accountSize + 5000, steps.slice(0, 5), weekly, 80, 6000);
+  assert.equal(ordinaryBlocked.isEligible, false, 'cycle cannot bypass ordinary target gate');
+  assert.equal(evaluatePayoutEligibility(55000, steps.slice(0, 5), fp('topstep-50k')).payoutCycleStatus, 'not_applicable');
+});
+
 test('nome do ciclo não concede elegibilidade: On Demand com entradas faltantes BLOQUEIA', () => {
   const missing = evaluatePayoutCycle(FP_ON_DEMAND, {
     netProfitUsd: NaN,

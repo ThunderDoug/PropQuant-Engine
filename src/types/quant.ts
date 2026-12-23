@@ -211,6 +211,8 @@ export interface FundedAccountRules {
   maxWithdrawalPctBase?: ContractualValue<WithdrawalPctBase>;
   payoutFrequency: string;
   payoutCycleDays: ContractualValue<number>;
+  /** Explicit program-specific payout-cycle profile; absent selection is never inferred. */
+  payoutCycleProfileId?: string;
   profitSplitPct: ContractualValue<number>;
   refundOnFirstPayout: ContractualValue<boolean>;
   /** Reembolso da taxa na N-esima retirada (ex.: onefunded = 3). Ausente/invalido
@@ -550,6 +552,8 @@ export interface PayoutHedgeContext {
    * equity < hwm). Caller ausente mantém o fallback legado.
    */
   highWaterMarkUsd?: number;
+  payoutCycleBestDayBeforeCycleUsd?: number;
+  payoutCycleStrikeWarnings?: number;
 }
 
 export interface PayoutEligibilityResult {
@@ -557,6 +561,9 @@ export interface PayoutEligibilityResult {
   isContractuallyEligible: boolean;
   coversHedgeAndFees: boolean;
   blockedReasons: string[];
+  payoutCycleStatus?: 'eligible' | 'not_eligible' | 'blocked_contractual_input' | 'not_applicable';
+  payoutCycleReason?: string;
+  payoutCycleWarnings?: string[];
   qualifyingDaysCount: number;
   requiredProfitableDays: number;
   minDailyProfitRequiredUsd: number;

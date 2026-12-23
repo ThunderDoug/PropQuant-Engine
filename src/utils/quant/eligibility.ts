@@ -1,6 +1,8 @@
 // Extraído de utils/quantEngine.ts pela B-12 — movimento puro (sem mudança de lógica).
 import { computePhaseDrawdownFloor } from './drawdown';
 import { formatUsd, roundCurrency, roundTo } from './format';
+import { FUNDING_PIPS_PAYOUT_CYCLES } from '../../data/fundingPipsPayoutCycles.ts';
+import { evaluatePayoutCycle } from './payoutCycle.ts';
 import type {
   ConsistencyRule,
   PayoutEligibilityResult,
@@ -126,6 +128,33 @@ export function evaluatePayoutEligibility(
   const rules = firm.fundedRules;
   const currentProfitUsd = roundCurrency(phaseEquity - firm.accountSize);
   const blockedReasons: string[] = [];
+  let payoutCycleStatus: 'eligible' | 'not_eligible' | 'blocked_contractual_input' | 'not_applicable' = 'not_applicable';
+  let payoutCycleReason: string | undefined;
+  let payoutCycleWarnings: string[] = [];
+  let payoutCycleMaxRequestUsd: number | null = null;
+  let payoutCycleSplitPct: number | null = null;
+  let selectedCycleProfile: (typeof FUNDING_PIPS_PAYOUT_CYCLES)[number] | undefined;
+  if (firm.firmId === 'funding-pips') {
+    const profileId = rules.payoutCycleProfileId;
+    selectedCycleProfile = profileId ? FUNDING_PIPS_PAYOUT_CYCLES.find((candidate) => candidate.id === profileId) : undefined;
+    if (!selectedCycleProfile) {
+      payoutCycleStatus = 'blocked_contractual_input';
+      payoutCycleReason = profileId ? `Unknown FundingPips payout-cycle profile: ${profileId}.` : 'Explicit FundingPips payout-cycle profile selection is missing.';
+      blockedReasons.push(payoutCycleReason);
+    } else {
+      const cycle = evaluatePayoutCycle(selectedCycleProfile, {
+        netProfitUsd: currentProfitUsd, balanceUsd: firm.accountSize,
+        fundedStepsNetUsd: fundedSteps.map((step) => step.netMesaPnlUsd),
+        payoutsCount: hedgeContext?.payoutsCompletedCount ?? 0,
+        bestDayBeforeCycleUsd: hedgeContext?.payoutCycleBestDayBeforeCycleUsd,
+        strikeWarnings: hedgeContext?.payoutCycleStrikeWarnings,
+      });
+      payoutCycleStatus = cycle.status; payoutCycleReason = cycle.reason;
+      payoutCycleWarnings = cycle.verificationWarnings; payoutCycleMaxRequestUsd = cycle.maxRequestUsd;
+      payoutCycleSplitPct = selectedCycleProfile.withdrawal.splitPct;
+      if (cycle.status !== 'eligible') blockedReasons.push(`FundingPips payout cycle: ${cycle.reason}`);
+    }
+  }
 
   // 1. Profit Split — fail closed when the contract does not state one and no
   // explicit override was supplied (never silently assume the 80% default).
@@ -134,9 +163,9 @@ export function evaluatePayoutEligibility(
     overrideProfitSplitPct !== undefined &&
     Number.isFinite(overrideProfitSplitPct) &&
     overrideProfitSplitPct > 0;
-  const splitPct = hasValidOverride
+  const splitPct = payoutCycleSplitPct ?? (hasValidOverride
     ? overrideProfitSplitPct
-    : (splitValue ?? firm.profitSplitPct);
+    : (splitValue ?? firm.profitSplitPct));
   if (!hasValidOverride && (splitValue === null || rules.profitSplitPct.status === 'missing')) {
     blockedReasons.push('Profit Split (%) ausente no contrato; saque não pode ser certificado.');
   }
@@ -180,10 +209,10 @@ export function evaluatePayoutEligibility(
   }
 
   // 4. Payout Cycle Days — fail closed when the cycle is not stated in the contract
-  const cycleDays = getPayoutCycleTradingDays(firm);
-  if (rules.payoutCycleDays.status === 'missing' || cycleDays === null) {
+  const cycleDays = selectedCycleProfile ? selectedCycleProfile.cycle.waitingDays : getPayoutCycleTradingDays(firm);
+  if (!selectedCycleProfile && (rules.payoutCycleDays.status === 'missing' || cycleDays === null)) {
     blockedReasons.push('Ciclo mínimo de payout ausente no contrato.');
-  } else if (cycleDays > 0 && fundedSteps.length < cycleDays) {
+  } else if (cycleDays !== null && cycleDays > 0 && fundedSteps.length < cycleDays) {
     blockedReasons.push(
       `Ciclo mínimo da conta Funded não cumprido: ${fundedSteps.length}/${cycleDays} dia(s).`
     );
@@ -338,6 +367,10 @@ export function evaluatePayoutEligibility(
 
   const transferFeeUsd = Math.max(0, rules.payoutTransferFeeUsd?.value ?? 0);
 
+  if (payoutCycleMaxRequestUsd !== null) {
+    const maxGrossBySelectedCycle = splitRatio > 0 ? (payoutCycleMaxRequestUsd + transferFeeUsd) / splitRatio : 0;
+    grossEligibleWithdrawalUsd = roundCurrency(Math.min(grossEligibleWithdrawalUsd, maxGrossBySelectedCycle));
+  }
   const isContractuallyEligible = blockedReasons.length === 0;
 
   const netTraderPayoutUsd = roundCurrency(
@@ -422,7 +455,7 @@ export function evaluatePayoutEligibility(
     isEligible: blockedReasons.length === 0,
     isContractuallyEligible,
     coversHedgeAndFees,
-    blockedReasons,
+    blockedReasons, payoutCycleStatus, payoutCycleReason, payoutCycleWarnings,
     qualifyingDaysCount,
     requiredProfitableDays,
     minDailyProfitRequiredUsd,
