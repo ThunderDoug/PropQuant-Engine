@@ -552,7 +552,13 @@ export function runContractualLifecycleSimulation(
           totalRealizedPayoutUsd += requested;
           scenarioRealizedPayoutUsd += requested;
           state.payoutCycleElapsedDays = 0;
-          if (account.firm.fundedRules.requireCycleNetProfit) state.priorDailyPnlUsd = [];
+          if (account.firm.fundedRules.requireCycleNetProfit ||
+              (account.firm.firmId === 'funding-pips' && Boolean(account.firm.fundedRules.payoutCycleProfileId))) {
+            // FP profiles evaluate qualifying days within each payout cycle;
+            // Monte Carlo clears fundedSteps after a receipt, so lifecycle must
+            // clear the corresponding daily-P&L evidence as well.
+            state.priorDailyPnlUsd = [];
+          }
           const postPayoutFloor = drawdownFloor(account, state, 0);
           const postPayoutValue = dailyRules.drawdown.basis === 'equity' ? state.equityUsd : state.balanceUsd;
           if (postPayoutValue <= postPayoutFloor + EPSILON) {

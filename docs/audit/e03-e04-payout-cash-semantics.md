@@ -10,6 +10,12 @@ This document records the previously accepted semantics and their limits. It is 
 - `realizedPayoutUsd` is an explicit net payout receipt. Lifecycle accounting debits the account by the corresponding gross withdrawal after applying the contract split and configured transfer fee.
 - `realizedCashInflowUsd` represents non-payout external cash. It must not be classified as a payout. Trading-account balance/equity and P&L are separate from external cash.
 
+## Portfolio Quant path distinction
+
+Phase 9 (Unified Portfolio Simulation) and Phase 5 (External Capital Requirement) receive scenario-editor `realizedPayoutUsd` and `realizedCashInflowUsd` separately, then combine them only when calculating total cash inflow. Those phases do not run the Phase 10 lifecycle withdrawal ledger. Phase 11 instead validates explicit net `realizedPayoutUsd` through lifecycle, debits gross account equity/balance, and adds the validated net receipt to cash separately from `realizedCashInflowUsd`. These are parallel analysis outputs, not additive ledgers; never sum Phase 9/5 cash with Phase 11 cash.
+
+For one path, `ending external cash = starting available cash - upfront commitments + Σ(non-payout inflows - cash outflows + validated net payout receipts)`. Trading equity changes with trading P&L and gross withdrawal, not the net receipt. Scenario inputs have no transaction IDs, so equal values cannot be deduplicated; each entered account/period value is applied as supplied.
+
 ## Accepted constraints
 
 A payout opportunity is not cash. Eligibility-triggered Monte Carlo receipts are an assumption, not observed transfers. Lifecycle validation rejects negative/non-finite payout receipts and conflicting payout-status inputs; it must not double-count the same event as both an aggregate inflow and a payout.

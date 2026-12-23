@@ -331,6 +331,13 @@ export function evaluatePayoutEligibility(
   if (rules.maxPayoutUsd.status === 'missing') {
     blockedReasons.push('Teto de payout ausente no contrato.');
   }
+  // FundingPips has not published a nominal reward cap. Null here is unknown,
+  // not an unlimited cap; do not certify a payout unless an explicit cap is supplied.
+  if (firm.firmId === 'funding-pips' && selectedCycleProfile &&
+      selectedCycleProfile.withdrawal.maxPayoutUsd === null &&
+      (rules.maxPayoutUsd.value === null || rules.maxPayoutUsd.status !== 'verified')) {
+    blockedReasons.push('FundingPips reward cap is unpublished/unknown; payout amount cannot be certified as uncapped.');
+  }
   // Sem contagem informada, saque anterior conhecido = pelo menos 1.
   const payoutsCompleted =
     hedgeContext?.payoutsCompletedCount ??
