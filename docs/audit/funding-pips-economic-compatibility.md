@@ -149,3 +149,8 @@ está explicitamente decomposto. **Nada disso é calibração econômica** — s
 simulações com parâmetros estilizados do próprio motor.
 
 **Fim dos Estágios E/F.**
+
+
+## R2 cap-safety scope note (2026-12-23)
+
+FundingPips reward caps remain unpublished and represented as `null`/`unverified`, not unlimited. R2 fails payout eligibility closed for unknown caps, so current simulated payout receipts are not generated for those configurations. Previously committed convergence/CRN outputs (including the unresolved Pro 100K R-4 pair) are retained as historical results under the former modeled assumptions; they are not reproduced or presented as current R2 outputs, and this change is not an economic recalibration. The exact account-size cap question remains open for Standard 10K/25K/100K and Pro 10K/100K.
