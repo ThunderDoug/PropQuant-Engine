@@ -245,7 +245,10 @@ test('5 saques e a conta simulada acaba: Flex, Pro e Direct', () => {
     assert.equal(sixth.isContractuallyEligible, false, f.id);
     assert.match(sixth.blockedReasons.join(), /Limite de 5 saques/);
   }
-  for (const f of [topstep, fpStd]) assert.equal(payout(f, 20_000, 50).isContractuallyEligible, true, f.id);
+  assert.equal(payout(topstep, 20_000, 50).isContractuallyEligible, true, topstep.id);
+  const fpUnknownCap = payout(fpStd, 20_000, 50);
+  assert.equal(fpUnknownCap.isContractuallyEligible, false, 'unknown FundingPips reward cap is not an uncapped authorization');
+  assert.match(fpUnknownCap.blockedReasons.join(' '), /reward cap is unpublished\/unknown/);
 
   // Monte Carlo: sem perdas, toda jornada para no 5º saque.
   const arb = inputs(flex);
