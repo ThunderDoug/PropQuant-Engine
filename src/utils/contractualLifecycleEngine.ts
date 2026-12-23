@@ -21,7 +21,7 @@ import {
   type ContractualAccountState,
   type ContractualPayoffPhase,
 } from './contractualPayoffEngine.ts';
-import { computePhaseDrawdownFloor } from './quantEngine.ts';
+import { computePhaseDrawdownFloor, isClosedByPayout } from './quantEngine.ts';
 import type { JointAccountOutcome } from './jointScenarioEngine.ts';
 
 export type LifecycleStatus = 'active' | 'breached' | 'restricted' | 'terminated';
@@ -634,7 +634,7 @@ export function runContractualLifecycleSimulation(
           }
           const postPayoutFloor = drawdownFloor(account, state, 0);
           const postPayoutValue = dailyRules.drawdown.basis === 'equity' ? state.equityUsd : state.balanceUsd;
-          if (postPayoutValue <= postPayoutFloor + EPSILON) {
+          if (isClosedByPayout(postPayoutValue, postPayoutFloor)) {
             state.status = 'breached';
             violation = 'post_payout_drawdown_breached';
             transitions.push({ scenarioId: scenario.scenarioId, accountId: id, from: state.phase, to: 'breached', reason: violation });

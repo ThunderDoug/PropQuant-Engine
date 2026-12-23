@@ -780,6 +780,7 @@ export default function App() {
               payoutReceiptAssumption: monteCarloSummary.payoutReceiptAssumption,
               cashAccountingDisclosure: monteCarloSummary.cashAccountingDisclosure,
               jornadasConcluidasNoHorizonte: monteCarloSummary.completedAtHorizonCount,
+              contasEncerradasPeloSaque: monteCarloSummary.closedByPayoutCount,
             },
             populacaoEstatistica: monteCarloSummary.statPopulation,
             custoExecucaoDiarioUsd: monteCarloSummary.executionCostPerDayUsd,

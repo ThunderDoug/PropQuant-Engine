@@ -770,9 +770,22 @@ export interface MonteCarloPercentilePoint {
   p90: number;
 }
 
+/** Por que o run terminou. Os códigos de violação são os do lifecycle contratual. */
+export type MonteCarloTerminalReason =
+  | 'daily_loss_limit_breached'
+  | 'max_drawdown_breached'
+  | 'daily_loss_limit_breached;max_drawdown_breached'
+  /** O débito do saque deixou a conta no piso de drawdown ou abaixo dele. */
+  | 'post_payout_drawdown_breached'
+  | 'payout_limit_reached'
+  | 'first_payout_approved'
+  | 'horizon_reached';
+
 /** O que um run fez, dia a dia: permite reproduzi-lo em outro motor. */
 export interface MonteCarloRunLedger {
   status: JourneyStatus;
+  /** `null` só em 'first_payout', quando o horizonte acaba com a conta em andamento. */
+  terminalReason: MonteCarloTerminalReason | null;
   dailyPnlUsd: number[];
   payouts: { day: number; grossAccountDebitUsd: number; netReceiptUsd: number }[];
   endingTradingEquityUsd: number;
@@ -829,6 +842,8 @@ export interface MonteCarloSummary {
   stopOutRatePct: number;
   stopInEvalCount: number;
   stopInFundedCount: number;
+  /** Parte de `stopInFundedCount`: contas que o próprio saque deixou no piso ou abaixo. */
+  closedByPayoutCount: number;
   payoutCount: number;
   incompleteCount: number;
   /**

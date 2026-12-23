@@ -15,8 +15,9 @@ import {
 } from './provenance';
 
 // Resultados de versões diferentes não são comparáveis: a r8 bloqueia saques da
-// Funding Pips sem teto conhecido e debita o bruto da conta.
-export const ENGINE_VERSION = 'r8-2026-12-23';
+// Funding Pips sem teto conhecido e debita o bruto da conta; a r9 encerra, no
+// Monte Carlo, a conta que o próprio saque deixa no piso ou abaixo dele.
+export const ENGINE_VERSION = 'r9-2026-12-23';
 
 export interface McContextSnapshot {
   numRuns: number;

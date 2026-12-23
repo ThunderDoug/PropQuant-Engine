@@ -3,7 +3,7 @@ import { validateFirmContract } from '../contractual.ts';
 import { createSeededPrng } from './prng';
 import { quantile as getQuantile, studentTCi95 } from './statistics';
 import { formatUsd, isFiniteNonNegative, roundCurrency, roundTo } from './format';
-import { computePhaseDrawdownFloor } from './drawdown';
+import { computePhaseDrawdownFloor, isClosedByPayout } from './drawdown';
 import {
   capDailyLossAtLimit,
   computeIntradayWorstEquity,
@@ -30,6 +30,7 @@ import type {
   MonteCarloRunLedger,
   MonteCarloSamplePath,
   MonteCarloSummary,
+  MonteCarloTerminalReason,
   PayoutCycleHistory,
   PropFirmPreset,
   RandomSizingMode,
@@ -110,6 +111,7 @@ export interface MonteCarloRunOutcome {
   endingTradingEquityUsd?: number;
   /** R1 · líquido consolidado no momento do 1º payout (null se nenhum). */
   netAtFirstPayoutUsd?: number | null;
+  terminalReason?: MonteCarloTerminalReason | null;
 }
 
 /**
@@ -132,6 +134,7 @@ export function aggregateMonteCarloRuns(
   const isLifecycle = journeyMode === 'lifecycle';
   let stopInEvalCount = 0;
   let stopInFundedCount = 0;
+  let closedByPayoutCount = 0;
   let payoutCount = 0;
   let incompleteCount = 0;
   let completedAtHorizonCount = 0;
@@ -157,6 +160,7 @@ export function aggregateMonteCarloRuns(
     sumNetReceipts += res.payoutsReceivedUsd ?? 0;
     sumGrossDebits += res.payoutsGrossDebitedUsd ?? 0;
     sumEndingEquity += res.endingTradingEquityUsd ?? 0;
+    if (res.terminalReason === 'post_payout_drawdown_breached') closedByPayoutCount++;
 
     if (isLifecycle) {
       // Evento de payout (pode coexistir com stop no mesmo run).
@@ -304,6 +308,7 @@ export function aggregateMonteCarloRuns(
   return {
     stopInEvalCount,
     stopInFundedCount,
+    closedByPayoutCount,
     stopCount,
     payoutCount,
     incompleteCount,
@@ -455,6 +460,7 @@ export function runMonteCarloSimulation(
         : sharedRand;
     let currentPhase: JourneyPhase = isInstant ? 'Funded' : 'Fase 1';
     let status: JourneyStatus = 'Em Andamento';
+    let terminalReason: MonteCarloTerminalReason | null = null;
     let phaseEquity = firm.accountSize;
     let phaseHighWaterMark = firm.accountSize;
     let daysInPhase = 0;
@@ -708,6 +714,11 @@ export function runMonteCarloSimulation(
 
       if (violatedDaily || violatedFloor) {
         status = 'Reprovado (Stop)';
+        terminalReason = !violatedDaily
+          ? 'max_drawdown_breached'
+          : violatedFloor
+          ? 'daily_loss_limit_breached;max_drawdown_breached'
+          : 'daily_loss_limit_breached';
         if (isFunded) stoppedInFunded = true;
         else stoppedInEval = true;
         phaseEquity = nextEquity;
@@ -789,6 +800,7 @@ export function runMonteCarloSimulation(
               startNextPayoutCycle();
             } else {
               status = 'Aprovado para Saque';
+              terminalReason = 'first_payout_approved';
             }
           } else if (
             allowsUncoveredPayout(eligibility, requireHedgeCoverageForPayout, hedgeDuringFunded)
@@ -796,24 +808,39 @@ export function runMonteCarloSimulation(
             bookPayout();
             startNextPayoutCycle();
           }
-          // Último saque publicado: a conta simulada acaba aqui. A conta Live não
-          // é modelada, então nada é ganho nem perdido depois disso.
-          if (payoutOccurredToday && journeyMode === 'lifecycle' && hasReachedPayoutLimit(firm, payoutsCount)) {
-            status = 'Jornada Concluída';
+          if (payoutOccurredToday && status === 'Em Andamento') {
+            if (journeyMode === 'lifecycle' && hasReachedPayoutLimit(firm, payoutsCount)) {
+              // Último saque publicado: a conta simulada acaba aqui. A conta Live não
+              // é modelada, então nada é ganho nem perdido depois disso.
+              status = 'Jornada Concluída';
+              terminalReason = 'payout_limit_reached';
+            } else if (
+              // O débito bruto pode levar a conta ao piso. Sem esta checagem ela
+              // operaria no dia seguinte e poderia até receber de novo.
+              isClosedByPayout(
+                phaseEquity,
+                computePhaseDrawdownFloor(firm.accountSize, activeDdLimit, activeDdRule, phaseHighWaterMark, true)
+              )
+            ) {
+              status = 'Reprovado (Stop)';
+              terminalReason = 'post_payout_drawdown_breached';
+              stoppedInFunded = true;
+            }
           }
         }
       }
 
       let combinedNet =
         payoutsReceivedTotalUsd + feeRefundReceivedUsd + brokerCumulativePnl - feesPaidCumulativeUsd;
+      // Antes da perda da conta: o líquido do 1º saque não muda se ele a encerrar.
+      if (payoutOccurredToday && netAtFirstPayoutUsd === null) {
+        netAtFirstPayoutUsd = roundCurrency(combinedNet);
+      }
       if (status === 'Reprovado (Stop)' && !isFeeOnly) {
         combinedNet -= activeDdLimit;
       }
 
       finalNetUsd = roundCurrency(combinedNet);
-      if (payoutOccurredToday && netAtFirstPayoutUsd === null) {
-        netAtFirstPayoutUsd = finalNetUsd;
-      }
       series.push(finalNetUsd);
     }
 
@@ -821,6 +848,7 @@ export function runMonteCarloSimulation(
     // 'Jornada Concluída' (estimando o líquido acumulado no horizonte).
     if (journeyMode === 'lifecycle' && status === 'Em Andamento') {
       status = 'Jornada Concluída';
+      terminalReason = 'horizon_reached';
     }
 
     if (series.length > longestDay) longestDay = series.length;
@@ -840,15 +868,17 @@ export function runMonteCarloSimulation(
       payoutsGrossDebitedUsd: roundCurrency(payoutsGrossDebitedTotalUsd),
       endingTradingEquityUsd: phaseEquity,
       netAtFirstPayoutUsd,
+      terminalReason,
     };
     if (options.collectRunLedgers) {
-      runLedgers.push({ status, dailyPnlUsd, payouts, endingTradingEquityUsd: phaseEquity });
+      runLedgers.push({ status, terminalReason, dailyPnlUsd, payouts, endingTradingEquityUsd: phaseEquity });
     }
   }
 
   const {
     stopInEvalCount,
     stopInFundedCount,
+    closedByPayoutCount,
     stopCount,
     payoutCount,
     incompleteCount,
@@ -904,6 +934,7 @@ export function runMonteCarloSimulation(
     stopOutRatePct: roundTo((stopCount / numRuns) * 100, 2),
     stopInEvalCount,
     stopInFundedCount,
+    closedByPayoutCount,
     payoutCount,
     incompleteCount,
     completedAtHorizonCount,

@@ -61,7 +61,7 @@ The target needed no code change. Daily's $100 minimum decides nothing for these
 ## Left unchanged
 
 - After a payout the lifecycle resets qualifying days only for some presets, so later payouts still differ on 18 presets, including these two.
-- **Monte Carlo keeps trading an account that a payout left at or below its floor.** In the same 100 paths this happens after the first payout in 72 (FTMO) and 7 (FXIFY). Most stop on the next day, but 1 (FTMO) and 2 (FXIFY) recover and are paid again, which the lifecycle would not allow. The first payout is not affected. Changing this would change Monte Carlo results for other presets, so it needs its own decision.
+- Resolved later: at this commit the Monte Carlo kept trading an account that a payout had left at or below its floor. It now closes the account at the payout. First payouts did not change. See `monte-carlo-post-payout-terminal-state.md`.
 - `blue-guardian-50k` still cannot run in the lifecycle, because its cycle length is missing.
 - Funding Pips caps are unknown and its payouts stay blocked. On Demand has no field in the app.
 - The app's Portfolio screens use neither a payout target nor the coverage rule, while Daily and Monte Carlo start with coverage on. Their payouts are therefore not directly comparable on screen.

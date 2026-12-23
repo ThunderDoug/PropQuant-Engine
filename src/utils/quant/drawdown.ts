@@ -37,3 +37,12 @@ export function computePhaseDrawdownFloor(
   }
   return roundCurrency(trailingFloor);
 }
+
+/**
+ * O saque encerrou a conta? Mesma regra do pregão (`evaluateFloorBreach`): tocar
+ * o piso já é violação. O piso é o que valerá no dia seguinte, com o pico real
+ * (o saque não o reduz) e `hasPaidOut = true`. A folga absorve só o erro de
+ * ponto flutuante.
+ */
+export const isClosedByPayout = (equityAfterPayoutUsd: number, floorAfterPayoutUsd: number): boolean =>
+  equityAfterPayoutUsd <= floorAfterPayoutUsd + 1e-8;

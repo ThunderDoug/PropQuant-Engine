@@ -266,17 +266,29 @@ function assertPanel(html: string) {
   return panel;
 }
 
+const monteCarloScreen = (preset: PropFirmPreset, inputs: ArbitrageInputs) => renderToStaticMarkup(
+  <MonteCarloModule
+    firm={preset} arbitrageInputs={inputs} hedgeFactor={hedge} desiredRiskUsd={100}
+    hedgeDuringFunded={false} onToggleHedgeDuringFunded={stub}
+    protectDoubleLoss onToggleProtectDoubleLoss={stub}
+    requireHedgeCoverageForPayout={false} onToggleRequireHedgeCoverageForPayout={stub}
+    funded101Enabled={false} onToggleFunded101={stub}
+    funded101Inputs={funded101Inputs} onChangeFunded101={stub} onConsultIntent={stub}
+  />,
+);
+
 test('tela Monte Carlo mostra as quatro grandezas e o aviso', () => {
-  assertPanel(renderToStaticMarkup(
-    <MonteCarloModule
-      firm={firm} arbitrageInputs={arb} hedgeFactor={hedge} desiredRiskUsd={100}
-      hedgeDuringFunded={false} onToggleHedgeDuringFunded={stub}
-      protectDoubleLoss onToggleProtectDoubleLoss={stub}
-      requireHedgeCoverageForPayout={false} onToggleRequireHedgeCoverageForPayout={stub}
-      funded101Enabled={false} onToggleFunded101={stub}
-      funded101Inputs={funded101Inputs} onChangeFunded101={stub} onConsultIntent={stub}
-    />,
-  ));
+  assertPanel(monteCarloScreen(firm, arb));
+});
+
+test('tela Monte Carlo separa as contas que o próprio saque encerrou', () => {
+  const note = /(\d+) de (\d+) porque o próprio saque levou a conta ao piso/;
+  assert.doesNotMatch(monteCarloScreen(firm, arb), note);
+  // Drawdown pequeno e saque de todo o lucro: receber encerra a conta.
+  const strict = structuredClone(BASE_CATALOG.find((f) => f.id === 'fff-prime-50k')!);
+  const shown = note.exec(monteCarloScreen(strict, { ...arb, drawdownUsd: strict.maxDrawdownUsd, payoutGrossProfitUsd: 4000 }));
+  assert.ok(shown);
+  assert.ok(Number(shown[1]) > 0 && Number(shown[1]) <= Number(shown[2]));
 });
 
 test('tela Diária mostra as quatro grandezas com ou sem saque', () => {

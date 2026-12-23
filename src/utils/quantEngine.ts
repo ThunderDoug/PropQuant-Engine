@@ -27,7 +27,7 @@ export { calculateArbitrage, calculateArbitragePayoffCurve } from './quant/arbit
 export { calculateCapitalBonus, calculateTradeSizing, calculateTradeSizingSensitivityMatrix, toFuturesMinis } from './quant/sizing';
 
 // Drawdown floor compartilhado (quant/drawdown) — camada base p/ eligibility/daily/MC
-export { computePhaseDrawdownFloor } from './quant/drawdown';
+export { computePhaseDrawdownFloor, isClosedByPayout } from './quant/drawdown';
 
 // Consistency, Payout Eligibility (quant/eligibility)
 export type { ConsistencyEvaluation, Funded101StageConfig } from './quant/eligibility';

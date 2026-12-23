@@ -22,6 +22,7 @@ These existed in R2 and were not changed.
    Which behavior is right depends on each firm's terms and was not decided here.
 2. **Daily and lifecycle** also differ at or before the first payout for `ftmo-1step-50k-cfd` (72 of 100 paths) and `fxify-futures-expert-50k` (7 of 100). Investigated later: only Daily had been given the hedge-coverage rule. The lifecycle now accepts it, and with the same inputs the first payouts match. See `daily-lifecycle-first-payout-parity.md`.
 3. **`blue-guardian-50k`** cannot run in the lifecycle: its `payoutCycleDays` is missing, and the engine refuses it.
+4. **Accounts closed by a payout.** Found later: the lifecycle closed an account that a payout left at or below its floor, and the Monte Carlo kept trading it. Both now close it. See `monte-carlo-post-payout-terminal-state.md`.
 
 ## B · On Demand and Striking warnings
 

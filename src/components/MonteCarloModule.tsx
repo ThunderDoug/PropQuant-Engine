@@ -233,6 +233,7 @@ export function MonteCarloModule({
           evalPassRatePct: summary.evalPassRatePct,
           payoutSuccessRatePct: summary.payoutSuccessRatePct,
           stopOutRatePct: summary.stopOutRatePct,
+          closedByPayoutCount: summary.closedByPayoutCount,
           avgAssumedPaidNetPayoutUsd: summary.avgAssumedPaidNetPayoutUsd,
           avgGrossAccountDebitUsd: summary.avgGrossAccountDebitUsd,
           avgEndingTradingEquityUsd: summary.avgEndingTradingEquityUsd,
@@ -1353,6 +1354,12 @@ export function MonteCarloModule({
                   <tr>
                     <td className="px-6 py-3.5 font-semibold text-amber-600 dark:text-amber-400">
                       Stop na Conta Funded (Cisne Negro)
+                      {summary.closedByPayoutCount > 0 && (
+                        <span className="block text-xs font-normal text-slate-500 dark:text-slate-400">
+                          {summary.closedByPayoutCount.toLocaleString('pt-BR')} de{' '}
+                          {summary.stopInFundedCount.toLocaleString('pt-BR')} porque o próprio saque levou a conta ao piso
+                        </span>
+                      )}
                     </td>
                     <td className="px-4 py-3.5 text-right font-mono tabular-nums text-slate-700 dark:text-slate-200">
                       {summary.stopInFundedCount.toLocaleString('pt-BR')}
