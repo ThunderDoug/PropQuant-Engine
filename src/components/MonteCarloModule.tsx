@@ -18,7 +18,7 @@ import {
 import { buildContractWarningDisplay, buildMonteCarloKpiDisplay } from './monteCarlo/displayModel';
 import { buildScenarioEvidence } from '../utils/quant/provenance';
 import { APP_VERSION, historyConfigHash, safeAppendHistoryRecord } from '../utils/history';
-import { ENGINE_VERSION } from '../utils/quant/savedScenarioEvidence';
+import { ENGINE_VERSION, joinRuleCaveats } from '../utils/quant/savedScenarioEvidence';
 import { payoutCashFromMonteCarlo } from '../utils/payoutCash';
 import { HedgeStatusTag } from './HedgeStatusTag';
 import { PayoutCashPanel } from './PayoutCashPanel';
@@ -208,6 +208,7 @@ export function MonteCarloModule({
         firmName: firm.name,
         plan: firm.model,
         contractVersion: firm.contractVersion,
+        ruleCaveats: joinRuleCaveats(contractValidation.ruleCaveats),
         config: {
           numRuns: summary.numRuns,
           seed: summary.seedUsed,
@@ -394,7 +395,7 @@ export function MonteCarloModule({
         >
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
           <div>
-            <span className="font-semibold">Insumos não verificados oficialmente:</span>{' '}
+            <span className="font-semibold">Regras e premissas a confirmar:</span>{' '}
             {contractWarning.message}
           </div>
         </div>

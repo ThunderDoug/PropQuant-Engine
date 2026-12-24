@@ -1382,6 +1382,11 @@ export function PortfolioQuantModule({
                         {getPolicyBadges(acc.firm.firmId).join(' · ')}
                       </p>
                     )}
+                    {validation.ruleCaveats.map((text) => (
+                      <p key={text} className="basis-full text-[11px] text-amber-700 dark:text-amber-300">
+                        {text}
+                      </p>
+                    ))}
                   </div>
 
                   <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">

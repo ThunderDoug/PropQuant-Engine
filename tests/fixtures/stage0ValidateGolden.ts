@@ -10,6 +10,9 @@
  * loss, ciclos, split e mínimo de saque. Em 2026-12-23, com a verificação do piso
  * pós-saque, a FXIFY Expert perdeu o aviso da base do teto (página oficial lida) e
  * a Bulenox Momentum 25K ganhou o do DD da conta Master (sem fonte oficial lida).
+ * No mesmo dia, sem mudar nenhum valor, a UProfit DAY, a FXIFY Expert e a Apex 25K
+ * ganharam o aviso de versão da conta ou de premissa operacional, e a UProfit DAY
+ * deixou de ser 'verified' (preços da DAY 2.0 com regras da DAY de 2025).
  */
 export interface Stage0ValidateGoldenEntry {
   id: string;
@@ -377,10 +380,11 @@ export const STAGE0_VALIDATE_GOLDEN: readonly Stage0ValidateGoldenEntry[] = [
     "missingCriticalFields": [],
     "unverifiedWarnings": [
       "Buffer de Lucro (Funded) pendente de verificação oficial",
-      "Teto de Payout pendente de verificação oficial"
+      "Teto de Payout pendente de verificação oficial",
+      "Versão da conta não confirmada: as páginas oficiais são da DAY de 2025 e não dizem se valem para a DAY 2.0, cujos preços o preset usa (Drawdown Máximo (Funded), fonte de 2025-06-11; Buffer de Lucro (Funded), fonte de 2025-07-03)"
     ],
     "userAssumedFields": [],
-    "verificationStatus": "verified",
+    "verificationStatus": "unverified",
     "viability": "Moderada",
     "contractVersion": "2026.11"
   },
@@ -481,7 +485,9 @@ export const STAGE0_VALIDATE_GOLDEN: readonly Stage0ValidateGoldenEntry[] = [
     "model": "Expert 50K (Nov/2026)",
     "isCompleteForSimulation": true,
     "missingCriticalFields": [],
-    "unverifiedWarnings": [],
+    "unverifiedWarnings": [
+      "Premissa operacional: o teto total de saques soma valores brutos (antes do split); a fonte oficial não diz se o teto é bruto ou líquido"
+    ],
     "userAssumedFields": [],
     "verificationStatus": "unverified",
     "viability": "Moderada",
@@ -873,7 +879,8 @@ export const STAGE0_VALIDATE_GOLDEN: readonly Stage0ValidateGoldenEntry[] = [
     "isCompleteForSimulation": true,
     "missingCriticalFields": [],
     "unverifiedWarnings": [
-      "Taxa de Ativação Funded ausente (Taxa PA não incluída no promo $29)"
+      "Taxa de Ativação Funded ausente (Taxa PA não incluída no promo $29)",
+      "Versão da conta não confirmada: não há data oficial conhecida para o início dos valores atuais, e uma conta 25K mais antiga pode ter outros (Drawdown Máximo (Avaliação), fonte de 2026-03-25; Drawdown Máximo (Funded), fonte de 2026-03-25; Buffer de Lucro (Funded), fonte de 2026-05-04)"
     ],
     "userAssumedFields": [],
     "verificationStatus": "unverified",

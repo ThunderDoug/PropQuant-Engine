@@ -250,8 +250,8 @@ test('golden Stage 0 intacto: 49 originais + presets Stage C (Pro/Flex/Daily/Dir
     // Completeness do preset legado = resultado da validação (fonte única).
     assert.equal(validateFirmContract(legacy!).isCompleteForSimulation, true);
   }
-  // Versão de catálogo bumpada documentadamente (Stage C consumiu a v4; a v5 é a correção do piso pós-saque).
-  assert.equal(CURRENT_CATALOG_VERSION, '2026-nov-contractual-v5');
+  // Versão de catálogo bumpada documentadamente (Stage C consumiu a v4; a v5 é a correção do piso pós-saque e a v6, a evidência dela).
+  assert.equal(CURRENT_CATALOG_VERSION, '2026-nov-contractual-v6');
 });
 
 test('evidências: só domínio oficial, hash calculado, sem terceiros como verified', () => {

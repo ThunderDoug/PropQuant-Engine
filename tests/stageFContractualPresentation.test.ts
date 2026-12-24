@@ -280,7 +280,7 @@ test('F4b · exports: classificação explícita; nenhum dado hipotético em cam
   const payload = buildTransparencyExportPayload('2026-12-10T00:00:00.000Z');
   assert.equal(payload.format, 'propquant-contractual-transparency');
   assert.equal(payload.catalogVersion, CURRENT_CATALOG_VERSION);
-  assert.equal(payload.catalogVersion, '2026-nov-contractual-v5');
+  assert.equal(payload.catalogVersion, '2026-nov-contractual-v6');
   assert.equal(payload.catalog.totalCatalogPresets, 60);
   assert.equal(payload.register.entries.length, 26); // 13 Lucid (Stage E) + 13 Funding Pips (reconciliação 2026-12-21, inclui R-4)
   assert.equal(payload.scenarios.length, 6);
@@ -405,9 +405,9 @@ test('F2 · evidência: refs resolvem, propriedade de programa preservada, sem v
 // regressão · invariantes Stage F
 // ---------------------------------------------------------------------------
 
-test('regressão Stage F: catálogo60, v5, evidências61, cobertura inalterada', () => {
+test('regressão Stage F: catálogo60, v6, evidências61, cobertura inalterada', () => {
   assert.equal(BASE_CATALOG.length, 60);
-  assert.equal(CURRENT_CATALOG_VERSION, '2026-nov-contractual-v5');
+  assert.equal(CURRENT_CATALOG_VERSION, '2026-nov-contractual-v6');
   const allEvidence = new Set(PROP_FIRM_PROGRAMS.flatMap((p) => p.evidence.map((e) => e.id)));
   assert.equal(allEvidence.size, 61); // 45 Lucid + 16 FP
   // Cobertura Stage E preservada.

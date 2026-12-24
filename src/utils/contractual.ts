@@ -490,8 +490,15 @@ export function validateFirmContract(firm: PropFirmPreset): ContractualValidatio
   const missingCriticalFields: string[] = [];
   const unverifiedWarnings: string[] = [];
   const userAssumedFields: string[] = [];
+  /** Campos por motivo da dúvida, para um motivo comum virar um aviso só. */
+  const uncertainFields = new Map<string, string[]>();
 
   const inspect = <T>(label: string, field: ContractualValue<T>, critical: boolean) => {
+    if (field.uncertainApplicability) {
+      const { reason, earliestSourceDate } = field.uncertainApplicability;
+      const fields = uncertainFields.get(reason) ?? [];
+      uncertainFields.set(reason, [...fields, `${label}, fonte de ${earliestSourceDate}`]);
+    }
     if (field.status === 'missing') {
       const reason = field.missingReason ? ` (${field.missingReason})` : '';
       if (critical) {
@@ -566,10 +573,24 @@ export function validateFirmContract(firm: PropFirmPreset): ContractualValidatio
     }
   }
 
+  const ruleCaveats = [...uncertainFields].map(
+    ([reason, fields]) => `Versão da conta não confirmada: ${reason} (${fields.join('; ')})`
+  );
+  if (
+    firm.fundedRules.maxTotalPayoutsUsd &&
+    firm.fundedRules.maxTotalPayoutsBasis?.status !== 'verified'
+  ) {
+    ruleCaveats.push(
+      'Premissa operacional: o teto total de saques soma valores brutos (antes do split); a fonte oficial não diz se o teto é bruto ou líquido'
+    );
+  }
+  unverifiedWarnings.push(...ruleCaveats);
+
   return {
     isCompleteForSimulation: missingCriticalFields.length === 0,
     missingCriticalFields,
     unverifiedWarnings,
     userAssumedFields,
+    ruleCaveats,
   };
 }

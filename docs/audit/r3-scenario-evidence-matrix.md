@@ -54,6 +54,11 @@ falhar, **não** promova status nem edite valores: corrija a estrutura
 
 <!-- gerado por scripts/audit-provenance.ts --matrix · registro r3-2026-12-10 -->
 
+> Só as linhas `uprofit-day-eod-50k`, `fxify-futures-expert-50k` e `apex-25k-eod` foram
+> atualizadas em 2026-12-23. As outras, e a fila da Seção 4, são de 2026-12-10; para o estado
+> atual, rode `--matrix`. A versão da conta e a base do teto dessas três estão em
+> `docs/audit/post-payout-drawdown-contractual-verification.md`.
+
 | Firmante (preset) | Status geral | Fonte (sourceUrls) | Campos por status | Verified s/ fonte |
 |---|---|---|---|---|
 | lucid-50k-flex | verified | sim | verified:23 unverified:1 | — |
@@ -76,13 +81,13 @@ falhar, **não** promova status nem edite valores: corrija a estrutura
 | bulenox-momentum-50k | verified | NÃO | verified:21 unverified:3 | 21 |
 | fundednext-futures-rapid-daily-50k | unverified | NÃO | unverified:4 verified:20 | 20 |
 | tradeday-quick-pay-50k | unverified | NÃO | verified:16 missing:3 unverified:5 | 16 |
-| uprofit-day-eod-50k | verified | NÃO | verified:21 unverified:3 | 21 |
+| uprofit-day-eod-50k | unverified | NÃO | verified:19 unverified:4 historical:1 | 19 |
 | apex-50k-eod-pa | unverified | NÃO | verified:22 missing:1 unverified:1 | 22 |
 | tpt-test-pro-50k | verified | NÃO | verified:24 | 24 |
 | fundednext-futures-flex-50k | unverified | NÃO | verified:23 unverified:2 | 23 |
 | ftmo-1step-50k-cfd | missing | NÃO | unverified:4 verified:18 missing:2 | 18 |
 | plutus-lightning-freedom-50k | missing | NÃO | unverified:6 verified:10 missing:8 | 10 |
-| fxify-futures-expert-50k | unverified | NÃO | verified:21 unverified:4 | 21 |
+| fxify-futures-expert-50k | unverified | sim | verified:27 unverified:4 | — |
 | fundingtraders-instant-50k | missing | NÃO | unverified:4 verified:16 missing:4 | 16 |
 | onefunded-1step-50k-cfd | missing | NÃO | unverified:7 verified:12 missing:6 | 12 |
 | elite-trader-1step-50k | unverified | NÃO | unverified:4 verified:20 | 20 |
@@ -104,7 +109,7 @@ falhar, **não** promova status nem edite valores: corrija a estrutura
 | bulenox-momentum-25k | verified | NÃO | verified:21 unverified:3 | 21 |
 | uprofit-25k-eod | unverified | NÃO | verified:19 unverified:5 | 19 |
 | tpt-test-pro-25k | verified | NÃO | verified:24 | 24 |
-| apex-25k-eod | unverified | NÃO | verified:22 missing:1 unverified:1 | 22 |
+| apex-25k-eod | unverified | NÃO | verified:22 missing:1 unverified:1 | 19 |
 
 **Leitura da coluna "Verified s/ fonte":** nº de campos `verified` do preset
 sem `sourceUrl` **por campo** (o `methodology` documenta o quê foi afirmado;

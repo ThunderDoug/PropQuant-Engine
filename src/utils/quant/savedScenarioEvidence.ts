@@ -28,12 +28,28 @@ export function getEngineMismatchNotice(a?: string | null, b: string | null | un
   return `Motor ${a ?? 'sem versão'} × ${b ?? 'sem versão'}: as regras podem ser outras, então os resultados não são comparáveis.`;
 }
 
-/** O mesmo aviso para dois cenários salvos no histórico. */
-export function getScenarioComparisonNotice(a: Pick<HistoryRecord, 'snapshot'>, b: Pick<HistoryRecord, 'snapshot'>): string | null {
-  const engine = ({ snapshot }: Pick<HistoryRecord, 'snapshot'>) =>
-    (snapshot.evidence as { engineVersion?: string | null } | undefined)?.engineVersion ?? null;
-  return getEngineMismatchNotice(engine(a), engine(b));
+type SavedSnapshot = Pick<HistoryRecord, 'snapshot'>;
+
+/** Aviso quando só um dos cenários depende de uma regra incerta, ou cada um de uma diferente. */
+function getRuleCaveatNotice(a: SavedSnapshot, b: SavedSnapshot): string | null {
+  // `null` = gravado sem ressalva; ausente = gravado antes de existir o campo.
+  const caveats = [a, b].map(({ snapshot }) => snapshot.ruleCaveats as string | null | undefined);
+  if ((caveats[0] ?? null) === (caveats[1] ?? null)) return null;
+  const [textA, textB] = caveats.map((text) => text ?? (text === null ? 'sem ressalvas' : 'ressalvas não registradas'));
+  return `As regras não têm a mesma certeza nos dois cenários. A: ${textA}. B: ${textB}.`;
 }
+
+/** Avisos para dois cenários salvos no histórico: motor diferente e regras com certeza diferente. */
+export function getScenarioComparisonNotice(a: SavedSnapshot, b: SavedSnapshot): string | null {
+  const engine = ({ snapshot }: SavedSnapshot) =>
+    (snapshot.evidence as { engineVersion?: string | null } | undefined)?.engineVersion ?? null;
+  const notices = [getEngineMismatchNotice(engine(a), engine(b)), getRuleCaveatNotice(a, b)];
+  return notices.filter(Boolean).join(' ') || null;
+}
+
+/** As ressalvas em texto corrido, como vão para o snapshot do histórico e para o CSV. */
+export const joinRuleCaveats = (caveats: readonly string[] | undefined): string | null =>
+  caveats?.join(' · ') || null;
 
 export interface McContextSnapshot {
   numRuns: number;

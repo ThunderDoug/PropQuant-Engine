@@ -4,7 +4,7 @@
  *   node_modules/.bin/tsx scripts/audit-integration-pipeline.ts
  *
  * Camadas auditadas:
- *  1 dados (catálogo60 + golden49 + v5 + registro13 + evidência)
+ *  1 dados (catálogo60 + golden49 + v6 + registro13 + evidência)
  *  2 contrato (validateFirmContract fail-closed em todos os presets)
  *  3 compatibilidade econômica (invariante consistency por preset)
  *  4 incerteza (propagação consistente; sem fonte duplicada)
@@ -61,7 +61,7 @@ const production: PropFirmPreset[] = (() => {
 
 if (BASE_CATALOG.length !== 60) note(`BASE_CATALOG = ${BASE_CATALOG.length} (esperado60)`);
 if (DEFAULT_PROP_FIRMS_2026.length !== 49) note(`DEFAULT_PROP_FIRMS_2026 = ${DEFAULT_PROP_FIRMS_2026.length} (esperado49)`);
-if (CURRENT_CATALOG_VERSION !== '2026-nov-contractual-v5') note(`versão catálogo = ${CURRENT_CATALOG_VERSION}`);
+if (CURRENT_CATALOG_VERSION !== '2026-nov-contractual-v6') note(`versão catálogo = ${CURRENT_CATALOG_VERSION}`);
 if (UNCERTAINTY_REGISTER.entries.length !== 26) note(`registro Stage E+FP = ${UNCERTAINTY_REGISTER.entries.length} (esperado26: 13 Lucid + 13 FP — reconciliação 2026-12-21)`);
 if (production.length !== 60) note(`consolidado = ${production.length} ids únicos (esperado60)`);
 

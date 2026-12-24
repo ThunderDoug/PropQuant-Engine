@@ -47,6 +47,8 @@ export function exportSimulationsToCsv(simulations: SavedSimulation[]): string {
     'MC_Resultado_Caixa_Externo_USD',
     'MC_Equity_Trading_Final_USD',
     'Aviso_Saques_Caixa',
+    // Versão da conta não confirmada e premissas operacionais.
+    'Ressalvas_Regras',
   ];
 
   const rows = simulations.map((sim) => {
@@ -93,6 +95,7 @@ export function exportSimulationsToCsv(simulations: SavedSimulation[]): string {
     sanitizeCsvCell(cash?.externalCashNetUsd?.toFixed(2)),
     sanitizeCsvCell(cash?.endingTradingEquityUsd?.toFixed(2)),
     sanitizeCsvCell(PAYOUT_CASH_DISCLOSURE),
+    sanitizeCsvCell((sim.evidenceSnapshot?.ruleCaveats ?? []).join(' · ')),
     ];
   });
 

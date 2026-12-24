@@ -762,7 +762,7 @@ export function buildHistoryCsv(records: HistoryRecord[]): string {
     'firm', 'plan', 'sessionId', 'dataset', 'fingerprint', 'resultUsd', 'rerunOf', 'appVersion',
     'hedgeStatus', 'economicViability', 'contractualCompatibility', 'executionEligibility',
     'payoutCashScope', 'grossAccountDebitUsd', 'netPayoutReceiptUsd', 'externalCashNetUsd',
-    'endingTradingEquityUsd', 'payoutCashDisclosure',
+    'endingTradingEquityUsd', 'payoutCashDisclosure', 'ruleCaveats',
   ];
   const lines = [csvRow(header)];
   for (const record of records) {
@@ -809,6 +809,7 @@ export function buildHistoryCsv(records: HistoryRecord[]): string {
               cash.externalCashNetUsd, cash.endingTradingEquityUsd, PAYOUT_CASH_DISCLOSURE,
             ]
           : ['', '', '', '', '', '']),
+        str(['ruleCaveats']) ?? '',
       ]),
     );
   }

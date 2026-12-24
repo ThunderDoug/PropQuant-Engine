@@ -101,6 +101,21 @@ export interface EvidenceSummary {
   label: string;
   lastVerifiedDate: string | null;
   gapIds: string[];
+  /** `ContractualValidationResult.ruleCaveats` do contrato. Ausente em registros antigos. */
+  ruleCaveats?: string[];
+}
+
+/**
+ * Regra lida numa fonte oficial, sem prova de que vale para a versão da conta
+ * simulada. O `status` fala da regra; isto fala das contas que ela alcança.
+ */
+export interface UncertainApplicability {
+  /** Data da fonte oficial mais antiga em que o valor foi lido. */
+  earliestSourceDate: string;
+  /** Vigência publicada pela firma; `null` = nenhuma encontrada. */
+  effectiveFrom: string | null;
+  /** Motivo da dúvida, sem ponto final: vai para os avisos. */
+  reason: string;
 }
 
 export interface ContractualValue<T> {
@@ -117,6 +132,8 @@ export interface ContractualValue<T> {
    * REFERENCIADA, nunca copiada entre escopos.
    */
   evidenceRefs?: string[];
+  /** Com ela, `effectiveDate` é só a data de referência do catálogo. */
+  uncertainApplicability?: UncertainApplicability;
 }
 
 export interface ContractualPricing {
@@ -238,6 +255,9 @@ export interface FundedAccountRules {
   /** Soma dos saques BRUTOS que a conta pode fazer na vida; atingida, a conta vai para
    *  revisão. Ausente = nenhum total publicado. Não substitui o teto por saque. */
   maxTotalPayoutsUsd?: ContractualValue<number>;
+  /** Evidência da base desse total, separada da evidência do valor. O motor só soma o
+   *  bruto; sem 'verified' aqui, isso é premissa operacional e gera aviso. */
+  maxTotalPayoutsBasis?: ContractualValue<'gross'>;
   /** Último saque da conta simulada (depois dele, revisão para conta Live).
    *  Ausente = nenhum limite publicado, o que NÃO garante saques ilimitados. */
   maxPayoutCount?: ContractualValue<number>;
@@ -332,6 +352,9 @@ export interface ContractualValidationResult {
   missingCriticalFields: string[];
   unverifiedWarnings: string[];
   userAssumedFields: string[];
+  /** Regras conferidas com aplicação incerta e premissas do motor; também estão em
+   *  `unverifiedWarnings`, para chegar a todos os avisos. */
+  ruleCaveats: string[];
 }
 
 export type InstrumentId = 'US30' | 'US100' | 'US500' | 'FX_MAJOR' | 'XAUUSD' | 'CUSTOM';

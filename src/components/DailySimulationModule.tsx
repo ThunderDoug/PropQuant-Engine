@@ -318,7 +318,7 @@ export function DailySimulationModule({
         >
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
           <div>
-            <span className="font-semibold">Insumos não verificados oficialmente:</span>{' '}
+            <span className="font-semibold">Regras e premissas a confirmar:</span>{' '}
             {summary.contractValidation.unverifiedWarnings.join(' · ')}. Os resultados são estimativas — confirme as regras no site do firmante.
           </div>
         </div>

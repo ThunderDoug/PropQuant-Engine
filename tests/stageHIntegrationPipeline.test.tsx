@@ -447,10 +447,10 @@ test('G8 · PropFirmsModule exibe o badge por preset (integração Stage F+H)', 
 // G9/G12 · Regressão de integridade contratual
 // ===========================================================================
 
-test('regressão · catálogo60 + golden49 + versão v5 + registro13 intactos', () => {
+test('regressão · catálogo60 + golden49 + versão v6 + registro13 intactos', () => {
   assert.equal(BASE_CATALOG.length, 60);
   assert.equal(DEFAULT_PROP_FIRMS_2026.length, 49);
-  assert.equal(CURRENT_CATALOG_VERSION, '2026-nov-contractual-v5');
+  assert.equal(CURRENT_CATALOG_VERSION, '2026-nov-contractual-v6');
   assert.equal(UNCERTAINTY_REGISTER.entries.length, 26); // 13 Lucid + 13 FP (reconciliação, inclui R-4)
   const ids = allPresets.map((p) => p.id);
   assert.equal(new Set(ids).size, 60, 'ids únicos');

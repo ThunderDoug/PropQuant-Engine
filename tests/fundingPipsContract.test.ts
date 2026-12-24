@@ -269,13 +269,13 @@ test('fail-closed: resetFee missing não derruba simulação mas fica registrado
 // Metadados imutáveis
 // ---------------------------------------------------------------------------
 
-test('versão do catálogo permanece intocada pela reconciliação FP (v5 via piso pós-saque)', () => {
+test('versão do catálogo permanece intocada pela reconciliação FP (v5 e v6 vieram do piso pós-saque)', () => {
   // Proveniência (auditada em funding-pips-stage-h-reconciliation.md §N):
   // v3 era o valor em main/branch FP; v4 foi introduzido por 6ba835f (Stage C
   // LucidPro, transição intencional com BASE_CATALOG) na linhagem Stage H e
   // chegou aqui pelo merge documentado de 1ade564. A RECONCILIAÇÃO FP nunca
-  // edita a constante; a v5 veio da correção autorizada do piso pós-saque.
-  assert.equal(CURRENT_CATALOG_VERSION, '2026-nov-contractual-v5');
+  // edita a constante; a v5 veio da correção autorizada do piso pós-saque e a v6 da evidência dela.
+  assert.equal(CURRENT_CATALOG_VERSION, '2026-nov-contractual-v6');
 });
 
 test('catálogo global: 49 presets, outros firmantes sem efeito colateral', () => {

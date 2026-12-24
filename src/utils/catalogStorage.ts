@@ -24,8 +24,9 @@ export const STORAGE_KEYS = {
 
 // Stage C consumiu a v4 (presets LucidPro entram no catálogo base). A v5 troca as
 // regras de piso, saque e DD de 10 presets oficiais; sem ela, quem já salvou a v4
-// (prévias) seguiria com as regras antigas. Nem a v4 nem a v5 foram liberadas.
-export const CURRENT_CATALOG_VERSION = '2026-nov-contractual-v5';
+// (prévias) seguiria com as regras antigas. A v6 não muda nenhum valor: troca a
+// evidência de UProfit DAY 50K, FXIFY Expert 50K e Apex 25K. Nenhuma foi liberada.
+export const CURRENT_CATALOG_VERSION = '2026-nov-contractual-v6';
 
 export interface CatalogMigrationResult {
   firms: PropFirmPreset[];

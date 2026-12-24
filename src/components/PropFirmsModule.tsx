@@ -632,6 +632,11 @@ export function PropFirmsModule({
                             {firm.operationalAlert}
                           </div>
                         )}
+                        {validation.ruleCaveats.map((text) => (
+                          <div key={text} className="mt-1 max-w-md text-[11px] text-amber-700 dark:text-amber-300/90">
+                            {text}
+                          </div>
+                        ))}
                       </td>
                       <td className="px-4 py-3.5 text-right font-mono text-slate-800 dark:text-slate-200">
                         {formatUsd(firm.accountSize)}
@@ -884,6 +889,11 @@ export function PropFirmsModule({
                           {getEngineMismatchNotice(sim.engineVersion)}
                         </div>
                       )}
+                      {sim.evidenceSnapshot?.ruleCaveats?.map((text) => (
+                        <div key={text} className="mt-1 max-w-xs text-[10px] text-amber-700 dark:text-amber-300">
+                          {text}
+                        </div>
+                      ))}
                     </td>
                     <td className="px-4 py-3 text-right font-mono text-slate-800 dark:text-slate-200">
                       {formatFactor(sim.hedgeFactor)}x

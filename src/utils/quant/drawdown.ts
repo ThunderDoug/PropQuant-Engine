@@ -65,6 +65,12 @@ export const isClosedByPayout = (equityAfterPayoutUsd: number, floorAfterPayoutU
 
 /** Como o piso da conta funded trava ou recomeça; `null` = só segue o pico, ou é fixo. */
 export function describeFundedFloorRule(firm: PropFirmPreset): string | null {
+  const text = describeFloor(firm);
+  const uncertain = firm.fundedRules.maxDrawdown.amountUsd.uncertainApplicability;
+  return text && uncertain ? `${text} (versão da conta não confirmada)` : text;
+}
+
+function describeFloor(firm: PropFirmPreset): string | null {
   const rule = firm.fundedRules.maxDrawdown;
   const ddUsd = rule.amountUsd.value ?? firm.maxDrawdownUsd;
   if (rule.resetAfterPayout) return `cada saque volta o piso a ${formatUsd(firm.accountSize - ddUsd)}`;

@@ -22,6 +22,7 @@ import {
   captureSavedEvidence,
   restoreSavedSimulations,
   ENGINE_VERSION,
+  joinRuleCaveats,
 } from './utils/quant/savedScenarioEvidence';
 import {
   APP_VERSION,
@@ -464,6 +465,7 @@ export default function App() {
         firmName: record.firmName,
         plan: record.firmModel,
         contractVersion: record.contractVersion,
+        ruleCaveats: joinRuleCaveats(record.evidenceSnapshot?.ruleCaveats),
         createdAt: record.createdAt,
         params: {
           arbitrageInputs: record.arbitrageInputs,
@@ -549,6 +551,7 @@ export default function App() {
           firmName: activeFirm.name,
           plan: activeFirm.model,
           contractVersion: activeFirm.contractVersion,
+          ruleCaveats: joinRuleCaveats(contractValidation.ruleCaveats),
           ratings: rateFirm(activeFirm),
           startedAt: timestamp,
           finishedAt: timestamp,
@@ -734,6 +737,7 @@ export default function App() {
               ultimaVerificacao: ev.lastVerifiedDate,
               registro: ev.registryVersion,
               lacunas: ev.gapIds,
+              ressalvas: ev.ruleCaveats,
             };
           })()
         : null,
