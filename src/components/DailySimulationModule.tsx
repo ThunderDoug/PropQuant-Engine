@@ -33,6 +33,11 @@ import {
 } from '../utils/quantEngine';
 import { validateFirmContract } from '../utils/contractual';
 import { payoutCashFromDaily } from '../utils/payoutCash';
+import {
+  parseNumericInput,
+  type InputIssue,
+} from '../utils/quant/inputValidation';
+import { InputIssuesPanel, NumericField } from './validation/InputIssuesPanel';
 import { HedgeStatusTag } from './HedgeStatusTag';
 import { PayoutCashPanel } from './PayoutCashPanel';
 
@@ -41,6 +46,8 @@ interface DailySimulationModuleProps {
   entries: DailyTradeEntry[];
   /** `null` quando o contrato está incompleto — fail-closed, sem simulação. */
   summary: DailySimulationSummary | null;
+  /** R3.7 · erros de campo que impedem a simulação (nada é calculado). */
+  inputIssues?: readonly InputIssue[];
   arbitrageInputs: ArbitrageInputs;
   hedgeFactor: number;
   drawdownUsd: number;
@@ -73,6 +80,7 @@ export function DailySimulationModule({
   firm,
   entries,
   summary,
+  inputIssues,
   arbitrageInputs,
   hedgeFactor,
   desiredRiskUsd,
@@ -99,24 +107,41 @@ export function DailySimulationModule({
   onClearEntries,
   onConsultIntent,
 }: DailySimulationModuleProps) {
-  const [newPnl, setNewPnl] = useState<number>(Math.round(desiredRiskUsd * 2));
-  const [newPeakOffset, setNewPeakOffset] = useState<number>(0);
-  const [newAdverseOffset, setNewAdverseOffset] = useState<number>(0);
+  // R3.7 · texto digitado (vazio ≠ 0). Só valores válidos entram no motor.
+  const [newPnlRaw, setNewPnlRaw] = useState<string>(String(Math.round(desiredRiskUsd * 2)));
+  const [newPeakOffsetRaw, setNewPeakOffsetRaw] = useState<string>('0');
+  const [newAdverseOffsetRaw, setNewAdverseOffsetRaw] = useState<string>('0');
   const [newNote, setNewNote] = useState<string>('');
   const [sizingMode, setSizingMode] = useState<RandomSizingMode>('dd_max_meta_dias');
-  const [winRatePct, setWinRatePct] = useState<number>(58);
-  const [rewardToRisk, setRewardToRisk] = useState<number>(0.75);
-  const [minDaysDivisor, setMinDaysDivisor] = useState<number>(Math.max(1, firm.minTradingDays));
+  const [winRateRaw, setWinRateRaw] = useState<string>('58');
+  const [rewardToRiskRaw, setRewardToRiskRaw] = useState<string>('0.75');
+  const [minDaysDivisorRaw, setMinDaysDivisorRaw] = useState<string>(
+    String(Math.max(1, firm.minTradingDays))
+  );
+  const newPnl = parseNumericInput(newPnlRaw);
+  const newPeakOffset = parseNumericInput(newPeakOffsetRaw);
+  const newAdverseOffset = parseNumericInput(newAdverseOffsetRaw);
+  const winRatePct = parseNumericInput(winRateRaw);
+  const rewardToRiskParsed = parseNumericInput(rewardToRiskRaw);
+  const minDaysDivisorParsed = parseNumericInput(minDaysDivisorRaw);
   const [randomRunCount, setRandomRunCount] = useState<number>(0);
   const [copiedKey, setCopiedKey] = useState<'lm' | 'lc' | null>(null);
 
   useEffect(() => {
-    setMinDaysDivisor(Math.max(1, firm.minTradingDays));
+    setMinDaysDivisorRaw(String(Math.max(1, firm.minTradingDays)));
   }, [firm.id, firm.minTradingDays]);
 
   // Fail-closed: sem contrato completo não há simulação para renderizar.
   // (Todos os hooks já executaram acima — retorno seguro aqui.)
   if (!summary) {
+    // R3.7 · entrada inválida: o motor não rodou; o erro é por campo.
+    if (inputIssues && inputIssues.length > 0) {
+      return (
+        <div className="space-y-6">
+          <InputIssuesPanel issues={inputIssues} />
+        </div>
+      );
+    }
     const missing = validateFirmContract(firm).missingCriticalFields;
     return (
       <div className="space-y-6">
@@ -138,14 +163,16 @@ export function DailySimulationModule({
   const selectedSpec =
     INSTRUMENT_SPECS.find((s) => s.id === instrumentId) ?? INSTRUMENT_SPECS[0];
 
-  const safeDaysDivisor = Math.max(1, minDaysDivisor);
+  // Divulgado: o preview usa o divisor válido digitado; sem clamp escondido.
+  const safeDaysDivisor = minDaysDivisorParsed;
+  const rewardToRisk = rewardToRiskParsed;
   const stepPreview = calculateStepPreview(
     summary,
     firm,
     arbitrageInputs,
     sizingMode,
-    rewardToRisk,
-    safeDaysDivisor,
+    rewardToRisk ?? 0.75,
+    safeDaysDivisor ?? Math.max(1, firm.minTradingDays),
     desiredRiskUsd,
     funded101Enabled,
     funded101Inputs
@@ -155,13 +182,47 @@ export function DailySimulationModule({
   const previewEffectiveRr = stepPreview.effectiveRr;
   const isCurrentlyInFunded101 = stepPreview.isFunded101Active;
 
+  const randomRunIssues: InputIssue[] = [];
+  if (winRatePct === null) {
+    randomRunIssues.push({
+      field: 'options.winRatePct',
+      label: 'Win rate (avaliação)',
+      code: 'not_a_number',
+      message: 'informe um número — vazio não é zero',
+      received: winRateRaw,
+      expected: '0 a 100',
+    });
+  }
+  if (rewardToRisk === null) {
+    randomRunIssues.push({
+      field: 'options.rewardToRisk',
+      label: 'Risco/retorno',
+      code: 'not_a_number',
+      message: 'informe um número — vazio não é zero',
+      received: rewardToRiskRaw,
+      expected: '> 0',
+    });
+  }
+  if (minDaysDivisorParsed === null) {
+    randomRunIssues.push({
+      field: 'options.minDaysDivisor',
+      label: 'Dias para o TP',
+      code: 'not_a_number',
+      message: 'informe um número inteiro ≥ 1',
+      received: minDaysDivisorRaw,
+      expected: 'inteiro ≥ 1',
+    });
+  }
+
   const handleRandomRun = () => {
+    // Nada roda com campo vazio/inválido: o gerador também é fail-closed.
+    if (randomRunIssues.length > 0) return;
     setRandomRunCount((c) => c + 1);
     onRunRandomSimulation({
       sizingMode,
-      winRatePct,
-      rewardToRisk,
-      minDaysDivisor: safeDaysDivisor,
+      winRatePct: winRatePct as number,
+      rewardToRisk: rewardToRisk as number,
+      minDaysDivisor: safeDaysDivisor as number,
       baseRiskUsd: desiredRiskUsd,
       hedgeDuringFunded,
       funded101Enabled,
@@ -176,16 +237,19 @@ export function DailySimulationModule({
 
   const handleAdd = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!Number.isFinite(newPnl)) return;
+    // R3.7 · dia só entra com P&L explicitamente numérico. Vazio = erro no
+    // campo, não um dia de $0; offsets negativos são rejeitados (magnitude).
+    if (newPnl === null || newPeakOffset === null || newAdverseOffset === null) return;
+    if (newPeakOffset < 0 || newAdverseOffset < 0) return;
     onAddEntry({
       id: `day-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       mesaPnlUsd: newPnl,
-      intradayPeakOffsetUsd: Math.max(0, newPeakOffset),
-      intradayAdverseOffsetUsd: Math.max(0, newAdverseOffset),
+      intradayPeakOffsetUsd: newPeakOffset,
+      intradayAdverseOffsetUsd: newAdverseOffset,
       note: newNote.trim() || undefined,
     });
     setNewNote('');
-    setNewAdverseOffset(0);
+    setNewAdverseOffsetRaw('0');
   };
 
   const handleCopy = async (val: string, key: 'lm' | 'lc') => {
@@ -578,13 +642,19 @@ export function DailySimulationModule({
                   </span>
                   <input
                     id="daily-pnl-input"
-                    type="number"
-                    step="50"
-                    value={newPnl}
-                    onChange={(e) => setNewPnl(Number(e.target.value))}
+                    type="text"
+                    inputMode="decimal"
+                    aria-invalid={newPnl === null}
+                    value={newPnlRaw}
+                    onChange={(e) => setNewPnlRaw(e.target.value)}
                     className="h-10 w-full rounded-lg border border-slate-300 bg-slate-50 pl-7 pr-3 font-mono text-sm text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-[#0B0F17] dark:text-slate-100"
                   />
                 </div>
+                {newPnl === null && (
+                  <p role="alert" className="mt-1 text-[11px] text-rose-600 dark:text-rose-400">
+                    Informe um número — campo vazio não vira um dia de $0.
+                  </p>
+                )}
                 <div className="mt-2 flex flex-wrap gap-1.5">
                   {[
                     { label: '+2R', val: Math.round(desiredRiskUsd * 2) },
@@ -595,7 +665,7 @@ export function DailySimulationModule({
                     <button
                       key={btn.label}
                       type="button"
-                      onClick={() => setNewPnl(btn.val)}
+                      onClick={() => setNewPnlRaw(String(btn.val))}
                       className="rounded border border-slate-200 bg-slate-50 px-2 py-1 font-mono text-[11px] text-slate-700 hover:border-emerald-500 dark:border-slate-700 dark:bg-[#0B0F17] dark:text-slate-300"
                     >
                       {btn.label}
@@ -618,11 +688,11 @@ export function DailySimulationModule({
                     </span>
                     <input
                       id="daily-peak-input"
-                      type="number"
-                      min={0}
-                      step="50"
-                      value={newPeakOffset}
-                      onChange={(e) => setNewPeakOffset(Number(e.target.value))}
+                      type="text"
+                      inputMode="decimal"
+                      aria-invalid={newPeakOffset === null || newPeakOffset < 0}
+                      value={newPeakOffsetRaw}
+                      onChange={(e) => setNewPeakOffsetRaw(e.target.value)}
                       className="h-10 w-full rounded-lg border border-slate-300 bg-slate-50 pl-8 pr-3 font-mono text-sm text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-[#0B0F17] dark:text-slate-100"
                     />
                   </div>
@@ -642,11 +712,11 @@ export function DailySimulationModule({
                   </span>
                   <input
                     id="daily-adverse-input"
-                    type="number"
-                    min={0}
-                    step="50"
-                    value={newAdverseOffset}
-                    onChange={(e) => setNewAdverseOffset(Math.max(0, Number(e.target.value)))}
+                    type="text"
+                    inputMode="decimal"
+                    aria-invalid={newAdverseOffset === null || newAdverseOffset < 0}
+                    value={newAdverseOffsetRaw}
+                    onChange={(e) => setNewAdverseOffsetRaw(e.target.value)}
                     className="h-10 w-full rounded-lg border border-slate-300 bg-slate-50 pl-8 pr-3 font-mono text-sm text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-[#0B0F17] dark:text-slate-100"
                   />
                 </div>
@@ -727,61 +797,42 @@ export function DailySimulationModule({
               </div>
 
               <div className="grid grid-cols-3 gap-2.5">
-                <div>
-                  <label
-                    htmlFor="sim-win-rate"
-                    className="block text-[11px] text-slate-500 dark:text-slate-400"
-                  >
-                    Win Rate (%)
-                  </label>
-                  <input
-                    id="sim-win-rate"
-                    type="number"
-                    min={10}
-                    max={95}
-                    step={5}
-                    value={winRatePct}
-                    onChange={(e) => setWinRatePct(Number(e.target.value))}
-                    className="mt-1 h-9 w-full rounded-lg border border-slate-300 bg-slate-50 px-2 font-mono text-xs text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-[#0B0F17] dark:text-slate-100"
-                  />
-                </div>
-                <div>
-                  <label
-                    htmlFor="sim-rr"
-                    className="block text-[11px] text-slate-500 dark:text-slate-400"
-                  >
-                    Risco/Retorno
-                  </label>
-                  <input
-                    id="sim-rr"
-                    type="number"
-                    min={0.1}
-                    max={5}
-                    step={0.05}
-                    value={rewardToRisk}
-                    onChange={(e) => setRewardToRisk(Number(e.target.value))}
-                    className="mt-1 h-9 w-full rounded-lg border border-slate-300 bg-slate-50 px-2 font-mono text-xs text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-[#0B0F17] dark:text-slate-100"
-                  />
-                </div>
-                <div>
-                  <label
-                    htmlFor="sim-days-divisor"
-                    className="block text-[11px] text-slate-500 dark:text-slate-400"
-                  >
-                    Dias p/ TP
-                  </label>
-                  <input
-                    id="sim-days-divisor"
-                    type="number"
-                    min={1}
-                    max={30}
-                    step={1}
-                    value={minDaysDivisor}
-                    onChange={(e) => setMinDaysDivisor(Number(e.target.value))}
-                    className="mt-1 h-9 w-full rounded-lg border border-slate-300 bg-slate-50 px-2 font-mono text-xs text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-[#0B0F17] dark:text-slate-100"
-                  />
-                </div>
+                <NumericField
+                  id="sim-win-rate"
+                  label="Win Rate (%)"
+                  raw={winRateRaw}
+                  onRawChange={setWinRateRaw}
+                  min={0}
+                  max={100}
+                  step={1}
+                  hint="0 a 100 — sem piso/teto escondido (R3.7)"
+                />
+                <NumericField
+                  id="sim-rr"
+                  label="Risco/Retorno"
+                  raw={rewardToRiskRaw}
+                  onRawChange={setRewardToRiskRaw}
+                  min={0.01}
+                  max={1000}
+                  step={0.05}
+                  hint="> 0"
+                />
+                <NumericField
+                  id="sim-days-divisor"
+                  label="Dias p/ TP"
+                  raw={minDaysDivisorRaw}
+                  onRawChange={setMinDaysDivisorRaw}
+                  min={1}
+                  max={3650}
+                  step={1}
+                  hint="inteiro ≥ 1"
+                />
               </div>
+              {randomRunIssues.length > 0 && (
+                <p role="alert" className="text-[11px] text-rose-600 dark:text-rose-400">
+                  Geração aleatória bloqueada: corrija os campos destacados acima.
+                </p>
+              )}
 
               {/* Etapa 2: Transição automática para Funded 10:1 */}
               <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2.5 dark:border-slate-800 dark:bg-[#0B0F17]">

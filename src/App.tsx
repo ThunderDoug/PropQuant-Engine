@@ -48,6 +48,7 @@ import {
   WorkspaceSection,
 } from './types/quant';
 import { validateFirmContract } from './utils/contractual';
+import { isInputValidationError, type InputIssue } from './utils/quant/inputValidation';
 import { CURRENT_CATALOG_VERSION, migrateFirmsCatalog, STORAGE_KEYS } from './utils/catalogStorage';
 import {
   calculateArbitrage,
@@ -97,6 +98,8 @@ export default function App() {
   });
 
   const [activeSection, setActiveSection] = useState<WorkspaceSection>('arbitrage');
+  /** R3.7 · erros de campo da última tentativa de trajetória aleatória. */
+  const [randomSimulationIssues, setRandomSimulationIssues] = useState<InputIssue[]>([]);
 
   const [firms, setFirms] = useState<PropFirmPreset[]>(loadMergedFirms);
 
@@ -263,34 +266,47 @@ export default function App() {
     [activeFirm]
   );
 
-  const dailySummary = useMemo(
-    () =>
-      activeFirm && contractValidation?.isCompleteForSimulation
-        ? runDailySimulation(
-            dailyEntries,
-            activeFirm,
-            arbitrageInputs,
-            arbitrageOutputs.hedgeFactor,
-            hedgeDuringFunded,
-            funded101Config,
-            protectDoubleLoss,
-            requireHedgeCoverageForPayout,
-            executionCostPerDayUsd
-          )
-        : null,
-    [
-      dailyEntries,
-      activeFirm,
-      contractValidation,
-      arbitrageInputs,
-      arbitrageOutputs.hedgeFactor,
-      hedgeDuringFunded,
-      funded101Config,
-      protectDoubleLoss,
-      requireHedgeCoverageForPayout,
-      executionCostPerDayUsd,
-    ]
-  );
+  // R3.7 · o replay diário roda em modo fail-closed: entrada inválida não
+  // produz summary — produz a lista de campos inválidos, exibida no módulo.
+  const dailyRun = useMemo(() => {
+    if (!activeFirm || !contractValidation?.isCompleteForSimulation) {
+      return { summary: null, issues: [] as InputIssue[] };
+    }
+    try {
+      return {
+        summary: runDailySimulation(
+          dailyEntries,
+          activeFirm,
+          arbitrageInputs,
+          arbitrageOutputs.hedgeFactor,
+          hedgeDuringFunded,
+          funded101Config,
+          protectDoubleLoss,
+          requireHedgeCoverageForPayout,
+          executionCostPerDayUsd
+        ),
+        issues: [] as InputIssue[],
+      };
+    } catch (error) {
+      if (isInputValidationError(error)) {
+        return { summary: null, issues: error.issues };
+      }
+      throw error;
+    }
+  }, [
+    dailyEntries,
+    activeFirm,
+    contractValidation,
+    arbitrageInputs,
+    arbitrageOutputs.hedgeFactor,
+    hedgeDuringFunded,
+    funded101Config,
+    protectDoubleLoss,
+    requireHedgeCoverageForPayout,
+    executionCostPerDayUsd,
+  ]);
+  const dailySummary = dailyRun.summary;
+  const dailyInputIssues = dailyRun.issues;
 
   const funded101Outputs = useMemo(
     () =>
@@ -881,6 +897,7 @@ export default function App() {
               firm={activeFirm}
               entries={dailyEntries}
               summary={dailySummary}
+              inputIssues={dailyInputIssues.length > 0 ? dailyInputIssues : randomSimulationIssues}
               arbitrageInputs={arbitrageInputs}
               hedgeFactor={arbitrageOutputs.hedgeFactor}
               drawdownUsd={arbitrageInputs.drawdownUsd}
@@ -923,12 +940,22 @@ export default function App() {
               }
               onRunRandomSimulation={(options) => {
                 if (!contractValidation?.isCompleteForSimulation) return;
-                const entries = generateRandomTrajectory(
-                  activeFirm,
-                  arbitrageInputs,
-                  arbitrageOutputs.hedgeFactor,
-                  options
-                );
+                // R3.7 · trajetória aleatória também é fail-closed: parâmetros
+                // inválidos não geram dias (antes eram clampados em silêncio).
+                let entries: DailyTradeEntry[];
+                try {
+                  entries = generateRandomTrajectory(
+                    activeFirm,
+                    arbitrageInputs,
+                    arbitrageOutputs.hedgeFactor,
+                    options
+                  );
+                } catch (error) {
+                  if (!isInputValidationError(error)) throw error;
+                  setRandomSimulationIssues(error.issues);
+                  return;
+                }
+                setRandomSimulationIssues([]);
                 setDailyEntries(entries);
                 // Histórico · Paper Testing History — sessão gerada é registrada.
                 recordDailyRun('random', entries);

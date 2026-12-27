@@ -424,7 +424,9 @@ test('perda diária para no menor limite entre DLL e drawdown, nos três motores
   assert.equal(daily.status, 'Reprovado (Stop)');
 
   const mc = runMonteCarloSimulation(f, arb, 0, {
-    numRuns: 20, maxDays: 1, seed: 4, funded101Enabled: false,
+    // R3.7: sem clamp silencioso. Antes, 20/1 eram promovidos a 100 runs e 15
+    // dias; o teste agora declara o que quer medir (100 runs, 15 dias).
+    numRuns: 100, maxDays: 15, seed: 4, funded101Enabled: false,
     sizingMode: 'fixed_risk', baseRiskUsd: 500, hedgeDuringFunded: false, protectDoubleLoss: false,
   });
   assert.equal(mc.stopOutRatePct, 100);

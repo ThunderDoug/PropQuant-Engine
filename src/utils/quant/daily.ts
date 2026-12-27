@@ -12,6 +12,11 @@ import {
 } from './eligibility';
 import { formatUsd, isFiniteNonNegative, roundCurrency, roundTo } from './format';
 import { afterPayoutCycle, withStrikeWarnings } from './payoutCycle.ts';
+import {
+  assertNoInputIssues,
+  operationalFundedPayoutTargetUsd,
+  validateDailyInputs,
+} from './inputValidation.ts';
 import { chargedTradingLossUsd, consolidatedNetCashUsd } from './cashIdentity';
 import type {
   AccountLifecycleState,
@@ -236,24 +241,29 @@ export function runDailySimulation(
   if (!contractValidation.isCompleteForSimulation) {
     throw new ContractIncompleteError(contractValidation.missingCriticalFields);
   }
+  // R3.7 · fail-closed: dias inventados (NaN, Infinity, negativo, tipo errado)
+  // e parâmetros fora de faixa bloqueiam a simulação com erro por campo. Nada
+  // é trazido para dentro da faixa em silêncio (`inputValidation.ts`).
+  const { issues: inputIssues } = validateDailyInputs({
+    entries,
+    hedgeFactor,
+    executionCostPerDayUsd,
+    funded101,
+    payoutCycleHistory,
+    arbitrageInputs,
+  });
+  assertNoInputIssues(inputIssues);
   const isFeeOnly = (arbitrageInputs.hedgeFactorMode ?? 'include_dd') === 'fee_only';
-  const evalFeeUsd = isFiniteNonNegative(arbitrageInputs.evaluationFeeUsd)
-    ? roundCurrency(arbitrageInputs.evaluationFeeUsd)
-    : firm.evaluationFeeUsd;
-  const activationFeeUsd = isFiniteNonNegative(arbitrageInputs.activationFeeUsd)
-    ? roundCurrency(arbitrageInputs.activationFeeUsd)
-    : firm.activationFeeUsd;
+  // Ausente-opcional herda o contrato (documentado); inválido foi rejeitado.
+  const evalFeeUsd = roundCurrency(arbitrageInputs.evaluationFeeUsd ?? firm.evaluationFeeUsd);
+  const activationFeeUsd = roundCurrency(arbitrageInputs.activationFeeUsd ?? firm.activationFeeUsd);
 
-  const evalDdLimit = Math.max(
-    1,
-    Number.isFinite(arbitrageInputs.drawdownUsd) && arbitrageInputs.drawdownUsd > 0
-      ? arbitrageInputs.drawdownUsd
-      : firm.evaluationRules.maxDrawdown.amountUsd.value ?? firm.maxDrawdownUsd
-  );
-  const fundedDdLimit = Math.max(
-    1,
-    firm.fundedRules.maxDrawdown.amountUsd.value ?? evalDdLimit
-  );
+  const evalDdLimit = arbitrageInputs.drawdownUsd;
+  const fundedDdContract = firm.fundedRules.maxDrawdown.amountUsd.value;
+  const fundedDdLimit =
+    typeof fundedDdContract === 'number' && Number.isFinite(fundedDdContract) && fundedDdContract > 0
+      ? fundedDdContract
+      : evalDdLimit;
 
   const phase1Target =
     (firm.evaluationRules.phase1TargetUsd.value ?? firm.phase1TargetUsd) > 0
@@ -263,12 +273,19 @@ export function runDailySimulation(
 
   const evalMinDays = firm.evaluationRules.minTradingDays.value ?? firm.minTradingDays;
   const fundedMinQualifyingDays = getFundedContractMinDays(firm);
-  const fundedMinDaysTarget = funded101?.enabled
-    ? Math.max(fundedMinQualifyingDays, Math.max(1, Math.round(funded101.activeDaysTarget)))
-    : fundedMinQualifyingDays;
-  const fundedTargetUsd = funded101?.enabled
-    ? 0 // Em 10:1, elegibilidade é avaliada pelo PayoutEligibilityEngine (buffer, dias qualificados, saque mínimo)
-    : Math.max(100, arbitrageInputs.payoutGrossProfitUsd);
+  // Piso CONTRATUAL (dias mínimos da conta) aplicado com divulgação na UI —
+  // a simulação não inventa um alvo menor do que o contrato permite.
+  const fundedMinDaysTarget =
+    funded101?.enabled === true && funded101.activeDaysTarget !== undefined
+      ? Math.max(fundedMinQualifyingDays, funded101.activeDaysTarget)
+      : fundedMinQualifyingDays;
+  // Em 10:1, elegibilidade é avaliada pelo PayoutEligibilityEngine (buffer,
+  // dias qualificados, saque mínimo); fora dele, meta contratual com o piso
+  // OPERACIONAL divulgado (R3.7).
+  const fundedTargetUsd = operationalFundedPayoutTargetUsd(
+    funded101?.enabled === true,
+    arbitrageInputs.payoutGrossProfitUsd
+  );
 
   const isInstant = firm.evaluationType === 'Instant' || (phase1Target <= 0 && phase2Target <= 0);
   let currentPhase: JourneyPhase = isInstant ? 'Funded' : 'Fase 1';

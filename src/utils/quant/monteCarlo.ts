@@ -2,7 +2,7 @@
 import { validateFirmContract } from '../contractual.ts';
 import { createSeededPrng } from './prng';
 import { quantile as getQuantile, studentTCi95 } from './statistics';
-import { formatUsd, isFiniteNonNegative, roundCurrency, roundTo } from './format';
+import { formatUsd, roundCurrency, roundTo } from './format';
 import { computePhaseDrawdownFloor, isClosedByPayout, peakAfterPayout } from './drawdown';
 import {
   capDailyLossAtLimit,
@@ -21,6 +21,7 @@ import {
   hasReachedPayoutLimit,
 } from './eligibility';
 import { afterPayoutCycle } from './payoutCycle.ts';
+import { assertNoInputIssues, resolveMonteCarloInputs } from './inputValidation.ts';
 import {
   PAYOUT_INDUCED_CLOSURE_REASON,
   chargedTradingLossUsd,
@@ -38,7 +39,6 @@ import type {
   MonteCarloTerminalReason,
   PayoutCycleHistory,
   PropFirmPreset,
-  RandomSizingMode,
   SoftBreachEvent,
 } from '../../types/quant.ts';
 import type { RandomSimulationOptions } from './trajectories';
@@ -396,90 +396,73 @@ export function runMonteCarloSimulation(
   if (!contractValidation.isCompleteForSimulation) {
     throw new ContractIncompleteError(contractValidation.missingCriticalFields);
   }
-  // R1 · default 'lifecycle' (jornada de vida); goldens legados pinam 'first_payout'.
-  const journeyMode: 'first_payout' | 'lifecycle' = options.journeyMode ?? 'lifecycle';
-  const { next: sharedRand, seed: seedUsed } = createSeededPrng(options.seed);
-  const runSeedStrategy = options.runSeedStrategy ?? 'shared_stream';
-  const numRuns = Math.max(100, Math.min(10000, Math.round(options.numRuns ?? 1000)));
-  const requireHedgeCoverageForPayout = options.requireHedgeCoverageForPayout ?? false;
-  const funded101Enabled = options.funded101Enabled ?? true;
-  const fundedContractMinDays = getFundedContractMinDays(firm);
-  const hasExplicitFundedActiveDays =
-    funded101Enabled &&
-    options.fundedActiveDaysTarget !== undefined &&
-    Number.isFinite(options.fundedActiveDaysTarget);
-  const fundedActiveDaysTarget = hasExplicitFundedActiveDays
-    ? Math.max(fundedContractMinDays, Math.max(1, Math.round(options.fundedActiveDaysTarget!)))
-    : fundedContractMinDays;
-  const defaultMaxDays = requireHedgeCoverageForPayout ? 90 : 50;
-  const scaledDefaultMaxDays =
-    fundedActiveDaysTarget > fundedContractMinDays
-      ? Math.max(defaultMaxDays, fundedActiveDaysTarget * 3)
-      : defaultMaxDays;
-  const maxDays = Math.max(
-    15,
-    Math.min(120, Math.round(options.maxDays ?? scaledDefaultMaxDays))
-  );
-
-  const sizingMode: RandomSizingMode = options.sizingMode ?? 'dd_max_meta_dias';
-  const evalWinRate = Math.max(5, Math.min(95, options.winRatePct ?? 58)) / 100;
-  const rr = Math.max(0.1, Math.min(6, options.rewardToRisk ?? 0.75));
   const evalMinDays = firm.evaluationRules.minTradingDays.value ?? firm.minTradingDays;
-  const daysDivisor = Math.max(1, Math.round(options.minDaysDivisor ?? Math.max(1, evalMinDays)));
-  const evalDdLimit = Math.max(50, arbitrageInputs.drawdownUsd);
-  const fundedDdLimit = Math.max(
-    50,
-    firm.fundedRules.maxDrawdown.amountUsd.value ?? evalDdLimit
+  const hasExplicitFundedActiveDays =
+    (options.funded101Enabled ?? true) &&
+    options.fundedActiveDaysTarget !== undefined &&
+    options.fundedActiveDaysTarget !== null;
+  // R3.7 · Toda a resolução de entrada (e a rejeição de inválidos) vive em
+  // `inputValidation.ts`: nenhum valor é trazido para dentro da faixa em
+  // silêncio e nenhum inválido chega aos agregados. Padrões documentados e
+  // pisos contratuais voltam em `inputNotices` (divulgados, não escondidos).
+  const { inputs: resolved, issues: inputIssues } = resolveMonteCarloInputs(
+    firm,
+    arbitrageInputs,
+    hedgeFactor,
+    options,
+    { fundedContractMinDays: getFundedContractMinDays(firm) }
   );
-  const fallbackRisk = Math.max(50, Math.round(evalDdLimit * 0.2));
-  const baseRisk = Math.max(25, options.baseRiskUsd ?? fallbackRisk);
-  const hedgeDuringFunded = options.hedgeDuringFunded ?? true;
-  const protectDoubleLoss = options.protectDoubleLoss ?? true;
-  // R4 · custo de execução (default 0 = idealizado; negativos/NaN → 0).
-  const executionCostPerDayUsd =
-    Number.isFinite(options.executionCostPerDayUsd) && (options.executionCostPerDayUsd ?? 0) > 0
-      ? roundCurrency(options.executionCostPerDayUsd as number)
-      : 0;
+  assertNoInputIssues(inputIssues);
+  const journeyMode = resolved.journeyMode;
+  const { next: sharedRand, seed: seedUsed } = createSeededPrng(resolved.seed);
+  const runSeedStrategy = resolved.runSeedStrategy;
+  const numRuns = resolved.numRuns;
+  const requireHedgeCoverageForPayout = resolved.requireHedgeCoverageForPayout;
+  const funded101Enabled = resolved.funded101Enabled;
+  const fundedActiveDaysTarget = resolved.fundedActiveDaysTarget;
+  const maxDays = resolved.maxDays;
+  const sizingMode = resolved.sizingMode;
+  const evalWinRate = resolved.winRatePct / 100;
+  const rr = resolved.rewardToRisk;
+  const daysDivisor = resolved.minDaysDivisor;
+  const evalDdLimit = arbitrageInputs.drawdownUsd;
+  const fundedDdContract = firm.fundedRules.maxDrawdown.amountUsd.value;
+  const fundedDdLimit =
+    typeof fundedDdContract === 'number' && Number.isFinite(fundedDdContract) && fundedDdContract > 0
+      ? fundedDdContract
+      : evalDdLimit;
+  const baseRisk = resolved.baseRiskUsd;
+  const hedgeDuringFunded = resolved.hedgeDuringFunded;
+  const protectDoubleLoss = resolved.protectDoubleLoss;
+  // R4 · custo de execução (default 0 = idealizado); validado em ≥ 0 (R3.7).
+  const executionCostPerDayUsd = resolved.executionCostPerDayUsd;
   const isFeeOnly = (arbitrageInputs.hedgeFactorMode ?? 'include_dd') === 'fee_only';
-  const evalFee = isFiniteNonNegative(arbitrageInputs.evaluationFeeUsd)
-    ? arbitrageInputs.evaluationFeeUsd
-    : firm.evaluationFeeUsd;
-  const activationFee = isFiniteNonNegative(arbitrageInputs.activationFeeUsd)
-    ? arbitrageInputs.activationFeeUsd
-    : firm.activationFeeUsd;
-  const addProfit = isFiniteNonNegative(arbitrageInputs.additionalProfitUsd)
-    ? arbitrageInputs.additionalProfitUsd
-    : 0;
+  // Ausente-OPCIONAL herda o contrato (documentado + divulgado em notice);
+  // inválido já foi rejeitado acima — não existe mais substituição silenciosa.
+  const evalFee = arbitrageInputs.evaluationFeeUsd ?? firm.evaluationFeeUsd;
+  const activationFee = arbitrageInputs.activationFeeUsd ?? 0;
+  const addProfit = arbitrageInputs.additionalProfitUsd ?? 0;
   const refundAtPayoutNumber =
     firm.fundedRules.refundOnPayoutNumber?.value ?? (arbitrageInputs.refundOnFirstPayout ? 1 : null);
   const feeRefundAmount = evalFee;
-  const mcBillingCycles =
-    Number.isFinite(arbitrageInputs.evaluationCycles ?? 1) && (arbitrageInputs.evaluationCycles ?? 1) >= 1
-      ? Math.floor(arbitrageInputs.evaluationCycles ?? 1)
-      : 1;
-  const subscriptionFeeUsd = roundCurrency(
-    (isFiniteNonNegative(arbitrageInputs.monthlySubscriptionUsd ?? 0)
-      ? arbitrageInputs.monthlySubscriptionUsd ?? 0
-      : 0) * (mcBillingCycles - 1)
-  );
+  const mcBillingCycles = Math.floor(arbitrageInputs.evaluationCycles ?? 1);
+  const subscriptionFeeUsd = roundCurrency((arbitrageInputs.monthlySubscriptionUsd ?? 0) * (mcBillingCycles - 1));
 
-  const fundedShortTarget = Math.max(50, options.fundedShortTargetUsd ?? 150);
-  const fundedStopMax = Math.max(
-    50,
-    options.fundedStopMaxUsd ?? Math.min(fundedDdLimit, fundedShortTarget * 10)
-  );
-  const fundedWinRate = Math.max(50, Math.min(99, options.fundedWinRatePct ?? 92)) / 100;
+  const fundedShortTarget = resolved.fundedShortTargetUsd;
+  const fundedStopMax = resolved.fundedStopMaxUsd;
+  const fundedWinRate = resolved.fundedWinRatePct / 100;
   // B-02: excursão adversa intradiária (default 0 = histórico bit-idêntico).
-  const intradayAdverseOffsetUsd = options.intradayAdverseOffsetUsd ?? 0;
+  const intradayAdverseOffsetUsd = resolved.intradayAdverseOffsetUsd;
 
   const phase1Target =
     (firm.evaluationRules.phase1TargetUsd.value ?? firm.phase1TargetUsd) > 0
       ? (firm.evaluationRules.phase1TargetUsd.value ?? firm.phase1TargetUsd)
       : arbitrageInputs.totalTargetUsd;
   const phase2Target = firm.evaluationRules.phase2TargetUsd.value ?? firm.phase2TargetUsd;
-  const fundedTarget = funded101Enabled
-    ? 0
-    : Math.max(100, arbitrageInputs.payoutGrossProfitUsd);
+  // Alvo de saque do sizing: meta contratual (funded101 desligado) ou 0 (o
+  // Funded 10:1 dimensiona por dia). O piso operacional de $100, quando se
+  // aplica, vem divulgado do resolvedor (R3.7).
+  const fundedTarget = resolved.fundedPayoutTargetUsd;
 
   const isInstant = firm.evaluationType === 'Instant' || (phase1Target <= 0 && phase2Target <= 0);
 

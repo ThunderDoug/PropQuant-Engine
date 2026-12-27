@@ -15,6 +15,13 @@ import {
   getFundedContractMinDays,
   runMonteCarloSimulation,
 } from '../utils/quantEngine';
+import {
+  parseNumericInput,
+  resolveMonteCarloInputs,
+  type InputIssue,
+  type InputNotice,
+} from '../utils/quant/inputValidation';
+import { InputIssuesPanel, InputNoticesPanel, NumericField } from './validation/InputIssuesPanel';
 import { buildContractWarningDisplay, buildMonteCarloKpiDisplay } from './monteCarlo/displayModel';
 import { buildScenarioEvidence } from '../utils/quant/provenance';
 import { APP_VERSION, historyConfigHash, safeAppendHistoryRecord } from '../utils/history';
@@ -70,44 +77,145 @@ export function MonteCarloModule({
   onChangeExecutionCost,
   onOptionsChange,
 }: MonteCarloModuleProps) {
-  const [numRuns, setNumRuns] = useState<number>(1000);
+  // R3.7 · os campos numéricos guardam o TEXTO digitado: vazio devolve `null`
+  // (nunca `0`) e texto não numérico é erro no próprio campo. Só valores
+  // válidos chegam ao motor — ver `inputValidation.ts`.
+  const [numRunsRaw, setNumRunsRaw] = useState<string>('1000');
   const [sizingMode, setSizingMode] = useState<RandomSizingMode>('dd_max_meta_dias');
-  const [winRatePct, setWinRatePct] = useState<number>(58);
-  const [rewardToRisk, setRewardToRisk] = useState<number>(0.75);
-  const [minDaysDivisor, setMinDaysDivisor] = useState<number>(Math.max(1, firm.minTradingDays));
+  const [winRateRaw, setWinRateRaw] = useState<string>('58');
+  const [rewardToRiskRaw, setRewardToRiskRaw] = useState<string>('0.75');
+  const [minDaysDivisorRaw, setMinDaysDivisorRaw] = useState<string>(
+    String(Math.max(1, firm.minTradingDays))
+  );
   const [seedInput, setSeedInput] = useState<string>('202611');
-  const [intradayAdverseOffsetUsd, setIntradayAdverseOffsetUsd] = useState<number>(0);
+  const [intradayAdverseOffsetRaw, setIntradayAdverseOffsetRaw] = useState<string>('0');
+  const numRuns = parseNumericInput(numRunsRaw);
+  const winRatePct = parseNumericInput(winRateRaw);
+  const rewardToRisk = parseNumericInput(rewardToRiskRaw);
+  const minDaysDivisor = parseNumericInput(minDaysDivisorRaw);
+  const intradayAdverseOffsetUsd = parseNumericInput(intradayAdverseOffsetRaw);
   const [runNonce, setRunNonce] = useState<number>(1);
   const [hoveredBinIndex, setHoveredBinIndex] = useState<number | null>(null);
   // R6 §8 · grade de sensibilidade de E em função do funded win rate (sob demanda)
   const [sensitivityGrid, setSensitivityGrid] = useState<Array<{ p: number; e: number }> | null>(null);
 
   useEffect(() => {
-    setMinDaysDivisor(Math.max(1, firm.minTradingDays));
+    setMinDaysDivisorRaw(String(Math.max(1, firm.minTradingDays)));
   }, [firm.id, firm.minTradingDays]);
 
   const contractValidation = useMemo(() => validateFirmContract(firm), [firm]);
 
-  const parsedSeed = useMemo(() => {
+  // Vazio = semente automática (documentado). Texto não numérico NÃO vira
+  // semente automática em silêncio: vira erro de campo mais abaixo.
+  const seedParsed = useMemo(() => {
     const trimmed = seedInput.trim();
-    if (!trimmed) return undefined;
-    const n = Number(trimmed);
-    return Number.isFinite(n) ? Math.trunc(n) : undefined;
+    if (!trimmed) return { seeded: true as const, value: undefined };
+    const parsed = parseNumericInput(trimmed);
+    return { seeded: true as const, value: parsed ?? Number.NaN };
   }, [seedInput]);
+  const parsedSeed = seedParsed.value;
+
+  // R3.7 · validação antes de rodar. `resolveMonteCarloInputs` é a MESMA fonte
+  // de verdade do motor: aqui ela dá o erro por campo e os avisos divulgados
+  // (piso contratual, padrão aplicado) sem precisar rodar 1.000 jornadas.
+  const inputCheck = useMemo(() => {
+    const issues: InputIssue[] = [];
+    const notices: InputNotice[] = [];
+    const required: Array<[string, string, number | null]> = [
+      ['numRuns', 'Runs', numRuns],
+      ['winRatePct', 'Win rate (avaliação)', winRatePct],
+      ['rewardToRisk', 'Risco/retorno', rewardToRisk],
+      ['minDaysDivisor', 'Dias para o TP', minDaysDivisor],
+      ['intradayAdverseOffsetUsd', 'Excursão adversa intradiária', intradayAdverseOffsetUsd],
+    ];
+    for (const [field, label, value] of required) {
+      if (value === null) {
+        issues.push({
+          field: `options.${field}`,
+          label,
+          code: 'not_a_number',
+          message: 'informe um número — campo vazio ou não numérico não vira 0',
+          received: field === 'numRuns' ? numRunsRaw : String(value),
+          expected: 'número finito',
+        });
+      }
+    }
+    if (Number.isNaN(parsedSeed) && seedInput.trim() !== '') {
+      issues.push({
+        field: 'options.seed',
+        label: 'Semente',
+        code: 'not_a_number',
+        message: `"${seedInput}" não é um número inteiro`,
+        received: `"${seedInput}"`,
+        expected: 'inteiro de 0 a 4.294.967.295 (vazio = automática)',
+      });
+    }
+    if (issues.length > 0) return { issues, notices };
+    const resolved = resolveMonteCarloInputs(
+      firm,
+      arbitrageInputs,
+      hedgeFactor,
+      {
+        numRuns: numRuns as number,
+        seed: parsedSeed,
+        sizingMode,
+        winRatePct: winRatePct as number,
+        rewardToRisk: rewardToRisk as number,
+        intradayAdverseOffsetUsd: intradayAdverseOffsetUsd as number,
+        minDaysDivisor: minDaysDivisor as number,
+        baseRiskUsd: desiredRiskUsd,
+        hedgeDuringFunded,
+        funded101Enabled,
+        fundedShortTargetUsd: funded101Inputs.shortTargetUsd,
+        fundedWinRatePct: funded101Inputs.statisticalWinRatePct,
+        fundedActiveDaysTarget: funded101Inputs.activeDaysTarget,
+        fundedStopMaxUsd: funded101Inputs.remainingDrawdownUsd,
+        protectDoubleLoss,
+        requireHedgeCoverageForPayout,
+        executionCostPerDayUsd,
+      },
+      { fundedContractMinDays: getFundedContractMinDays(firm) }
+    );
+    return { issues: resolved.issues, notices: resolved.notices };
+  }, [
+    firm,
+    arbitrageInputs,
+    hedgeFactor,
+    numRuns,
+    numRunsRaw,
+    winRatePct,
+    rewardToRisk,
+    minDaysDivisor,
+    intradayAdverseOffsetUsd,
+    parsedSeed,
+    seedInput,
+    sizingMode,
+    desiredRiskUsd,
+    hedgeDuringFunded,
+    funded101Enabled,
+    funded101Inputs.shortTargetUsd,
+    funded101Inputs.statisticalWinRatePct,
+    funded101Inputs.activeDaysTarget,
+    funded101Inputs.remainingDrawdownUsd,
+    protectDoubleLoss,
+    requireHedgeCoverageForPayout,
+    executionCostPerDayUsd,
+  ]);
 
   const summary = useMemo(() => {
     // Fail-closed: o motor lança ContractIncompleteError para contrato
     // incompleto — nunca chega a rodar sem os campos críticos.
     if (!contractValidation.isCompleteForSimulation) return null;
+    if (inputCheck.issues.length > 0) return null;
     const effectiveSeed = parsedSeed !== undefined ? parsedSeed + (runNonce - 1) : undefined;
     return runMonteCarloSimulation(firm, arbitrageInputs, hedgeFactor, {
-      numRuns,
+      numRuns: numRuns as number,
       seed: effectiveSeed,
       sizingMode,
-      winRatePct,
-      rewardToRisk,
-      intradayAdverseOffsetUsd,
-      minDaysDivisor: Math.max(1, minDaysDivisor),
+      winRatePct: winRatePct as number,
+      rewardToRisk: rewardToRisk as number,
+      intradayAdverseOffsetUsd: intradayAdverseOffsetUsd as number,
+      minDaysDivisor: minDaysDivisor as number,
       baseRiskUsd: desiredRiskUsd,
       hedgeDuringFunded,
       funded101Enabled,
@@ -121,6 +229,7 @@ export function MonteCarloModule({
     });
   }, [
     contractValidation,
+    inputCheck,
     parsedSeed,
     runNonce,
     firm,
@@ -215,10 +324,10 @@ export function MonteCarloModule({
           journeyMode: summary.journeyMode,
           horizonDays: summary.horizonDays,
           sizingMode,
-          winRatePct,
-          rewardToRisk,
-          intradayAdverseOffsetUsd,
-          minDaysDivisor: Math.max(1, minDaysDivisor),
+          winRatePct: winRatePct as number,
+          rewardToRisk: rewardToRisk as number,
+          intradayAdverseOffsetUsd: intradayAdverseOffsetUsd as number,
+          minDaysDivisor: minDaysDivisor as number,
           baseRiskUsd: desiredRiskUsd,
           hedgeDuringFunded,
           funded101Enabled,
@@ -301,6 +410,14 @@ export function MonteCarloModule({
   // Fail-closed: sem contrato completo não há resultado Monte Carlo.
   // (Todos os hooks já executaram acima — retorno seguro aqui.)
   if (!summary) {
+    // R3.7 · entrada inválida: nada é calculado e o erro é por campo.
+    if (inputCheck.issues.length > 0) {
+      return (
+        <div className="space-y-6">
+          <InputIssuesPanel issues={inputCheck.issues} notices={inputCheck.notices} />
+        </div>
+      );
+    }
     return (
       <div className="space-y-6">
         <div
@@ -401,6 +518,9 @@ export function MonteCarloModule({
         </div>
       )}
       {/* R6 §8 · análise CONDICIONAL + sensibilidade ao funded win rate */}
+      {/* R3.7 · ajustes divulgados (piso contratual, padrão do motor) */}
+      <InputNoticesPanel notices={inputCheck.notices} />
+
       <div
         role="status"
         data-testid="mc-conditional-banner"
@@ -420,13 +540,13 @@ export function MonteCarloModule({
             if (!contractValidation.isCompleteForSimulation) return;
             const pts = [80, 85, 90, 92, 95, 99].map((pw) => {
               const s = runMonteCarloSimulation(firm, arbitrageInputs, hedgeFactor, {
-                numRuns: Math.min(numRuns, 500),
+                numRuns: Math.min(numRuns as number, 500),
                 seed: parsedSeed !== undefined ? parsedSeed + (runNonce - 1) : undefined,
                 sizingMode,
-                winRatePct,
-                rewardToRisk,
-                intradayAdverseOffsetUsd,
-                minDaysDivisor: Math.max(1, minDaysDivisor),
+                winRatePct: winRatePct as number,
+                rewardToRisk: rewardToRisk as number,
+                intradayAdverseOffsetUsd: intradayAdverseOffsetUsd as number,
+                minDaysDivisor: minDaysDivisor as number,
                 baseRiskUsd: desiredRiskUsd,
                 hedgeDuringFunded,
                 funded101Enabled,
@@ -467,7 +587,7 @@ export function MonteCarloModule({
           <p className="mt-1.5 max-w-3xl text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
             Executa{' '}
             <span className="font-mono font-semibold text-slate-800 dark:text-slate-200">
-              {numRuns.toLocaleString('pt-BR')}
+              {(numRuns as number).toLocaleString('pt-BR')}
             </span>{' '}
             jornadas completas aleatórias na mesa{' '}
             <span className="font-semibold">{firm.name} ({firm.model})</span>, aplicando exatamente
@@ -483,7 +603,7 @@ export function MonteCarloModule({
             className="inline-flex h-10 items-center gap-2 rounded-lg bg-emerald-600 px-4 text-xs font-semibold text-white transition-colors hover:bg-emerald-500 active:scale-[0.99] whitespace-nowrap shrink-0"
           >
             <Dices className="h-4 w-4" />
-            Gerar Nova Amostra ({numRuns.toLocaleString('pt-BR')}x)
+            Gerar Nova Amostra ({(numRuns as number).toLocaleString('pt-BR')}x)
           </button>
 
           <button
@@ -646,7 +766,7 @@ export function MonteCarloModule({
                     <button
                       key={count}
                       type="button"
-                      onClick={() => setNumRuns(count)}
+                      onClick={() => setNumRunsRaw(String(count))}
                       className={`h-9 rounded-lg border font-mono text-xs font-semibold transition-colors ${
                         active
                           ? 'border-emerald-500 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
@@ -728,77 +848,45 @@ export function MonteCarloModule({
               </p>
 
               <div className="grid grid-cols-3 gap-2.5">
-                <div>
-                  <label
-                    htmlFor="mc-win-rate"
-                    className="block text-[11px] text-slate-500 dark:text-slate-400"
-                  >
-                    Win Rate (% · padrão 58)
-                  </label>
-                  <input
-                    id="mc-win-rate"
-                    type="number"
-                    min={10}
-                    max={95}
-                    step={2}
-                    value={winRatePct}
-                    onChange={(e) => setWinRatePct(Number(e.target.value))}
-                    className="mt-1 h-9 w-full rounded-lg border border-slate-300 bg-slate-50 px-2 font-mono text-xs text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-[#0B0F17] dark:text-slate-100"
-                  />
-                </div>
-                <div>
-                  <label
-                    htmlFor="mc-rr"
-                    className="block text-[11px] text-slate-500 dark:text-slate-400"
-                  >
-                    Risco/Retorno (padrão 0,75)
-                  </label>
-                  <input
-                    id="mc-rr"
-                    type="number"
-                    min={0.1}
-                    max={5}
-                    step={0.05}
-                    value={rewardToRisk}
-                    onChange={(e) => setRewardToRisk(Number(e.target.value))}
-                    className="mt-1 h-9 w-full rounded-lg border border-slate-300 bg-slate-50 px-2 font-mono text-xs text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-[#0B0F17] dark:text-slate-100"
-                  />
-                </div>
-                <div>
-                  <label
-                    htmlFor="mc-days-divisor"
-                    className="block text-[11px] text-slate-500 dark:text-slate-400"
-                  >
-                    Dias p/ TP
-                  </label>
-                  <input
-                    id="mc-days-divisor"
-                    type="number"
-                    min={1}
-                    max={30}
-                    step={1}
-                    value={minDaysDivisor}
-                    onChange={(e) => setMinDaysDivisor(Number(e.target.value))}
-                    className="mt-1 h-9 w-full rounded-lg border border-slate-300 bg-slate-50 px-2 font-mono text-xs text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-[#0B0F17] dark:text-slate-100"
-                  />
-                </div>
-                <div>
-                  <label
-                    htmlFor="mc-adverse-offset"
-                    className="block text-[11px] text-slate-500 dark:text-slate-400"
-                  >
-                    Excursão Adversa (−USD)
-                  </label>
-                  <input
-                    id="mc-adverse-offset"
-                    type="number"
-                    min={0}
-                    step={50}
-                    value={intradayAdverseOffsetUsd}
-                    onChange={(e) => setIntradayAdverseOffsetUsd(Math.max(0, Number(e.target.value)))}
-                    className="mt-1 h-9 w-full rounded-lg border border-slate-300 bg-slate-50 px-2 font-mono text-xs text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-[#0B0F17] dark:text-slate-100"
-                  />
-                </div>
+                <NumericField
+                  id="mc-win-rate"
+                  label="Win Rate (% · padrão 58)"
+                  raw={winRateRaw}
+                  onRawChange={setWinRateRaw}
+                  min={0}
+                  max={100}
+                  step={1}
+                  hint="0 a 100 — sem piso/teto escondido (R3.7)"
+                />
+                <NumericField
+                  id="mc-rr"
+                  label="Risco/Retorno (padrão 0,75)"
+                  raw={rewardToRiskRaw}
+                  onRawChange={setRewardToRiskRaw}
+                  min={0.01}
+                  max={1000}
+                  step={0.05}
+                  hint="> 0 — qualquer valor finito até 1.000"
+                />
+                <NumericField
+                  id="mc-days-divisor"
+                  label="Dias p/ TP"
+                  raw={minDaysDivisorRaw}
+                  onRawChange={setMinDaysDivisorRaw}
+                  min={1}
+                  max={3650}
+                  step={1}
+                  hint="inteiro ≥ 1"
+                />
+                <NumericField
+                  id="mc-adverse-offset"
+                  label="Excursão Adversa (−USD)"
+                  raw={intradayAdverseOffsetRaw}
+                  onRawChange={setIntradayAdverseOffsetRaw}
+                  min={0}
+                  step={50}
+                  hint="magnitude ≥ 0"
+                />
               </div>
             </div>
 

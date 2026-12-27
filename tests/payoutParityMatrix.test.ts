@@ -397,8 +397,21 @@ test('paridade · On Demand sem histórico de avisos fica bloqueado', () => {
 });
 
 test('paridade · On Demand com avisos inválidos ou no limite fica bloqueado', () => {
-  for (const strikeWarnings of [3, 4, -1, 1.5, NaN, null as unknown as number]) {
+  // Válidos porém insuficientes: a conta continua bloqueada em todos os motores.
+  for (const strikeWarnings of [3, 4]) {
     assertBlockedEverywhere({ firm: fp('fp-on-demand'), history: { strikeWarnings } });
+  }
+  // R3.7 · INVÁLIDOS não são mais "rodados e bloqueados": a simulação é
+  // recusada com erro de campo (fail-closed) — nenhum agregado é produzido com
+  // uma contagem impossível (-1), fracionária (1,5), NaN ou ausente (null).
+  // `null` = NÃO informado (ausente-opcional) — continua chegando ao motor como
+  // desconhecido e bloqueia o saque, sem erro de entrada. Ver o teste anterior.
+  for (const strikeWarnings of [-1, 1.5, NaN]) {
+    assert.throws(
+      () => assertBlockedEverywhere({ firm: fp('fp-on-demand'), history: { strikeWarnings } }),
+      /Avisos do Striking System/,
+      `strikeWarnings=${String(strikeWarnings)} deve ser rejeitado`,
+    );
   }
 });
 

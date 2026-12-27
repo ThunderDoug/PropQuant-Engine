@@ -40,6 +40,7 @@ import { runMonteCarloSimulation } from '../src/utils/quant/monteCarlo';
 import { generateRandomTrajectory } from '../src/utils/quant/trajectories';
 import { runPortfolioSurvivalAnalysis } from '../src/utils/portfolioSurvivalEngine';
 import { ContractIncompleteError } from '../src/utils/quant/errors';
+import { InputValidationError } from '../src/utils/quant/inputValidation';
 import { DEFAULT_PROP_FIRMS_2026 } from '../src/data/propFirms2026';
 import { BASE_CATALOG } from '../src/data/catalogBase';
 import type { ArbitrageInputs, DailyLossRule, PropFirmPreset } from '../src/types/quant';
@@ -989,18 +990,24 @@ test('G11 · entradas inválidas não geram NaN nem aprovação indevida', () =>
   ]) {
     assert.ok(Number.isFinite(v), `campo finito (got ${v})`);
   }
-  // Sim com NaN no PnL não vira breach indevido nem NaN no summary.
-  const s = runDailySimulation(
-    [{ id: 'n', mesaPnlUsd: Number.NaN, intradayPeakOffsetUsd: 0 }],
-    firm,
-    arb,
-    1,
-    false,
-    undefined,
-    false
+  // R3.7 · dia com NaN não vira breach indevido NEM summary "plausível": a
+  // simulação é recusada com erro de campo (antes o NaN atravessava o motor e
+  // só não virava aprovação por acidente).
+  assert.throws(
+    () =>
+      runDailySimulation(
+        [{ id: 'n', mesaPnlUsd: Number.NaN, intradayPeakOffsetUsd: 0 }],
+        firm,
+        arb,
+        1,
+        false,
+        undefined,
+        false
+      ),
+    (e: unknown) =>
+      e instanceof InputValidationError &&
+      e.issues.some((i) => i.field === 'entries[0].mesaPnlUsd' && i.code === 'not_finite'),
   );
-  assert.ok(Number.isFinite(s.finalNetOutcomeUsd), 'finalNet finito');
-  assert.ok(s.status === 'Reprovado (Stop)' || s.status === 'Em Andamento');
 });
 
 test('G11 · reprodutibilidade entre execuções (sem estado global)', () => {
