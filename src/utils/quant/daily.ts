@@ -12,6 +12,7 @@ import {
 } from './eligibility';
 import { formatUsd, isFiniteNonNegative, roundCurrency, roundTo } from './format';
 import { afterPayoutCycle, withStrikeWarnings } from './payoutCycle.ts';
+import { chargedTradingLossUsd, consolidatedNetCashUsd } from './cashIdentity';
 import type {
   AccountLifecycleState,
   ArbitrageInputs,
@@ -731,13 +732,25 @@ export function runDailySimulation(
       }
     }
 
-    // Fluxo de caixa líquido consolidado até o final deste dia
-    let combinedNetCashflowUsd = roundCurrency(
-      payoutsReceivedTotalUsd + feeRefundReceivedUsd + brokerCumulativePnl - feesPaidCumulativeUsd
-    );
-    if (status === 'Reprovado (Stop)' && !isFeeOnly) {
-      combinedNetCashflowUsd = roundCurrency(combinedNetCashflowUsd - activeRules.ddLimit);
-    }
+    // Fluxo de caixa líquido consolidado até o final deste dia — mesma
+    // identidade do MC (R3.6, utils/quant/cashIdentity.ts).
+    //
+    // Este motor não tem encerramento causado por saque: a rota elegível é
+    // terminal ('Aprovado para Saque') e a rota sem cobertura só é permitida
+    // com sala ≥ US$ 50 acima do piso (allowsUncoveredPayout), seguindo a
+    // operar. Logo todo stop aqui é perda de trading e paga o drawdown.
+    const combinedNetCashflowUsd = consolidatedNetCashUsd({
+      netPayoutReceiptsUsd: payoutsReceivedTotalUsd,
+      feeRefundUsd: feeRefundReceivedUsd,
+      feesPaidUsd: feesPaidCumulativeUsd,
+      hedgeMirrorPnlUsd: brokerCumulativePnl,
+      tradingLossChargeUsd: chargedTradingLossUsd({
+        isStop: status === 'Reprovado (Stop)',
+        payoutInducedClosure: false,
+        feeOnlyHedge: isFeeOnly,
+        drawdownLimitUsd: activeRules.ddLimit,
+      }),
+    });
 
     steps.push({
       dayIndex: i + 1,
@@ -814,15 +827,20 @@ export function runDailySimulation(
     currentPhaseRules.consistencyRule
   );
 
-  let finalNetOutcomeUsd = roundCurrency(
-    payoutsReceivedTotalUsd + feeRefundReceivedUsd + brokerCumulativePnl - feesPaidCumulativeUsd
-  );
-  if (status === 'Reprovado (Stop)') {
-    const breachedPhaseRules = getActiveRulesForPhase(lastStep?.phase ?? currentPhase);
-    finalNetOutcomeUsd = roundCurrency(
-      finalNetOutcomeUsd - (isFeeOnly ? 0 : breachedPhaseRules.ddLimit)
-    );
-  }
+  // Mesma identidade do laço diário, aplicada ao desfecho final: a perda de
+  // trading cobrada é a da fase que efetivamente rompeu.
+  const finalNetOutcomeUsd = consolidatedNetCashUsd({
+    netPayoutReceiptsUsd: payoutsReceivedTotalUsd,
+    feeRefundUsd: feeRefundReceivedUsd,
+    feesPaidUsd: feesPaidCumulativeUsd,
+    hedgeMirrorPnlUsd: brokerCumulativePnl,
+    tradingLossChargeUsd: chargedTradingLossUsd({
+      isStop: status === 'Reprovado (Stop)',
+      payoutInducedClosure: false,
+      feeOnlyHedge: isFeeOnly,
+      drawdownLimitUsd: getActiveRulesForPhase(lastStep?.phase ?? currentPhase).ddLimit,
+    }),
+  });
 
   return {
     status,

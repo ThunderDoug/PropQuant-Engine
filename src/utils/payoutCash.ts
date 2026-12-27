@@ -9,7 +9,10 @@ import type { DailySimulationSummary, MonteCarloSummary } from '../types/quant';
 export const PAYOUT_CASH_DISCLOSURE =
   'O débito bruto do saque sai do equity de trading da conta da mesa. O recebimento líquido é o que sobra ao trader ' +
   'depois do split e da tarifa: entra no caixa externo e nunca aumenta o equity de trading. ' +
-  'Os saques são premissa do modelo (pagos quando elegíveis), não transferências observadas.';
+  'Os saques são premissa do modelo (pagos quando elegíveis), não transferências observadas. ' +
+  'Caixa líquido = recebimentos líquidos + reembolso de taxa − taxas pagas + o resultado do hedge espelho (com o próprio sinal) − perda de trading ' +
+  'cobrada no encerramento; essa perda só existe quando o mercado consome o drawdown (stop de trading) — um saque que ' +
+  'encerra a conta não é perda de trading e não é cobrado por ela.';
 
 export const PORTFOLIO_CASH_DISCLOSURE =
   'O débito bruto do saque sai do equity de trading da conta da mesa. O recebimento líquido entra no caixa externo e ' +

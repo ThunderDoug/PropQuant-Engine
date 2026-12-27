@@ -166,14 +166,16 @@ test('a comparação com o piso é a do pregão: tocar já encerra', () => {
   assert.equal(isClosedByPayout(0.1 + 0.2, 0.3), true, 'erro de ponto flutuante não reabre a conta');
 });
 
-test('a perda da conta entra no líquido final, não no líquido do 1º saque', () => {
+test('o encerramento pelo saque não cobra perda de trading (R3.6)', () => {
   const inputs = { hedgeFactorMode: 'include_dd' as const };
   const noHedge = { hedgeDuringFunded: false };
   const { runs, summary } = fourteenWins(funded(FTMO), 358, noHedge, inputs);
-  // 4.510,80 recebidos − 500 de taxa − 5.000 do drawdown, como em qualquer stop.
-  for (const { netUsd } of runs) assert.equal(netUsd, -989.2);
+  // 4.510,80 recebidos − 500 de taxa. O drawdown NÃO é cobrado: o buffer foi
+  // retirado pelo saque, não perdido no mercado (ver cashIdentity.ts).
+  for (const { netUsd } of runs) assert.equal(netUsd, 4010.8);
   const firstOnly = fourteenWins(funded(FTMO), 358, { ...noHedge, journeyMode: 'first_payout' }, inputs).summary;
   assert.equal(summary.avgNetAtFirstPayoutUsd, firstOnly.avgNetAtFirstPayoutUsd);
+  assert.equal(summary.expectedNetUsd, firstOnly.expectedNetUsd);
 });
 
 test('no modo first_payout nada muda: o 1º saque aprovado já encerrava o run', () => {

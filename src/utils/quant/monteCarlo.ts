@@ -21,6 +21,11 @@ import {
   hasReachedPayoutLimit,
 } from './eligibility';
 import { afterPayoutCycle } from './payoutCycle.ts';
+import {
+  PAYOUT_INDUCED_CLOSURE_REASON,
+  chargedTradingLossUsd,
+  consolidatedNetCashUsd,
+} from './cashIdentity';
 import type {
   ArbitrageInputs,
   JourneyPhase,
@@ -888,17 +893,30 @@ export function runMonteCarloSimulation(
         }
       }
 
-      let combinedNet =
-        payoutsReceivedTotalUsd + feeRefundReceivedUsd + brokerCumulativePnl - feesPaidCumulativeUsd;
-      // Antes da perda da conta: o líquido do 1º saque não muda se ele a encerrar.
+      // R3.6 · identidade única do caixa (ver utils/quant/cashIdentity.ts).
+      // A perda de trading só é cobrada quando o mercado consumiu o buffer;
+      // um encerramento causado pelo próprio saque não é perda de trading.
+      const tradingLossCharge = chargedTradingLossUsd({
+        isStop: status === 'Reprovado (Stop)',
+        payoutInducedClosure: terminalReason === PAYOUT_INDUCED_CLOSURE_REASON,
+        feeOnlyHedge: isFeeOnly,
+        drawdownLimitUsd: activeDdLimit,
+      });
+      const combinedNet = consolidatedNetCashUsd({
+        netPayoutReceiptsUsd: payoutsReceivedTotalUsd,
+        feeRefundUsd: feeRefundReceivedUsd,
+        feesPaidUsd: feesPaidCumulativeUsd,
+        hedgeMirrorPnlUsd: brokerCumulativePnl,
+        tradingLossChargeUsd: tradingLossCharge,
+      });
+      // O saque só é booked em dias sem breach de trading, então a cobrança de
+      // perda é sempre 0 no dia do receipt: o líquido do 1º saque é o próprio
+      // caixa daquele dia (invariância do encerramento, R3.6).
       if (payoutOccurredToday && netAtFirstPayoutUsd === null) {
-        netAtFirstPayoutUsd = roundCurrency(combinedNet);
-      }
-      if (status === 'Reprovado (Stop)' && !isFeeOnly) {
-        combinedNet -= activeDdLimit;
+        netAtFirstPayoutUsd = combinedNet;
       }
 
-      finalNetUsd = roundCurrency(combinedNet);
+      finalNetUsd = combinedNet;
       series.push(finalNetUsd);
     }
 
