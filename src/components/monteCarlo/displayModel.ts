@@ -1,5 +1,6 @@
 import { MonteCarloSummary } from '../../types/quant';
 import { formatUsd } from '../../utils/quantEngine';
+import { buildMonteCarloStatisticalReport, clopperPearsonInterval, formatProportionInterval, formatUsdJustified, precisionForHalfWidth, statisticalMethodDisclosure } from '../../utils/quant/statisticalReporting';
 
 /**
  * B-07 · Display model puro do MonteCarloModule.
@@ -21,6 +22,10 @@ export interface MonteCarloKpiDisplay {
   expectedNetIsPositive: boolean;
   /** Rótulo honesto da média (sem EV enganoso), conforme a população. */
   expectedNetLabel: string;
+  payoutSuccessCi: string;
+  evalPassCi: string;
+  stopOutCi: string;
+  intervalMethodDisclosure: string;
   /** Divulgação do denominador/população usado pela média e percentis. */
   statDisclosure: string;
   /** Mediana P50 formatada com sinal. */
@@ -62,8 +67,18 @@ export function buildMonteCarloKpiDisplay(summary: MonteCarloSummary): MonteCarl
       : summary.statPopulation === 'all_runs'
         ? `${summary.statSampleSize} de ${summary.numRuns} paths válidos na média; ${summary.incompleteCount} incompletos usam o líquido interim${invalidDisclosure}`
         : `${summary.statSampleSize} de ${summary.numRuns} paths válidos terminais${invalidDisclosure}`;
+  const payoutCi = clopperPearsonInterval(summary.payoutCount, payoutDenominator);
+  const evalCi = clopperPearsonInterval(summary.numRuns - summary.stopInEvalCount, summary.numRuns);
+  const stopCi = clopperPearsonInterval(summary.stopInEvalCount + summary.stopInFundedCount, summary.numRuns);
+  const report = buildMonteCarloStatisticalReport(summary);
+  const meanPrecision = precisionForHalfWidth((summary.meanCi95HighUsd - summary.meanCi95LowUsd) / 2);
+  const ciLabel = (interval: ReturnType<typeof clopperPearsonInterval>) => 'IC95 ' + formatProportionInterval(interval, summary.numRuns) + ' · n=' + summary.numRuns.toLocaleString('pt-BR');
   return {
     payoutSuccessPct: `${summary.payoutSuccessRatePct.toFixed(1)}%`,
+    payoutSuccessCi: ciLabel(payoutCi),
+    evalPassCi: ciLabel(evalCi),
+    stopOutCi: ciLabel(stopCi),
+    intervalMethodDisclosure: statisticalMethodDisclosure(),
     evalPassPct: `${summary.evalPassRatePct.toFixed(1)}%`,
     stopOutPct: `${summary.stopOutRatePct.toFixed(1)}%`,
     expectedNet: formatUsd(summary.expectedNetUsd, true),
@@ -98,12 +113,7 @@ export function buildMonteCarloKpiDisplay(summary: MonteCarloSummary): MonteCarl
     p25Net: formatUsd(summary.p25NetUsd, true),
     p75Net: formatUsd(summary.p75NetUsd, true),
     p90Net: formatUsd(summary.p90NetUsd, true),
-    uncertaintyDisclosure: `IC95 ${formatUsd(summary.meanCi95LowUsd, true)} a ${formatUsd(
-      summary.meanCi95HighUsd,
-      true
-    )} · ±${formatUsd(summary.standardErrorUsd)} (n=${summary.statSampleSize.toLocaleString(
-      'pt-BR'
-    )} · seed ${summary.seedUsed} · Student-t)`,
+    uncertaintyDisclosure: 'IC95 ' + formatUsdJustified(summary.meanCi95LowUsd, meanPrecision) + ' a ' + formatUsdJustified(summary.meanCi95HighUsd, meanPrecision) + ' · semi-intervalo ≈ ' + formatUsdJustified((summary.meanCi95HighUsd - summary.meanCi95LowUsd) / 2, meanPrecision) + ' (n=' + summary.statSampleSize.toLocaleString('pt-BR') + ' · seed ' + summary.seedUsed + ' · Student-t · nível 95% · incerteza amostral, não predição)' + (report.rows.some(r => r.id === 'mean_net_cash' && r.unsupportedReason) ? ' · IC INDISPONÍVEL: n < 2' : ''),
     negativeOutcomePct: `${summary.negativeOutcomeRatePct.toFixed(1)}%`,
     positiveOutcomePct: `${summary.positiveOutcomeRatePct.toFixed(1)}%`,
     negativeOutcomeIsLow: summary.negativeOutcomeRatePct <= 5,
