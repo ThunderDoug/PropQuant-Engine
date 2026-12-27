@@ -1,5 +1,13 @@
 import { MonteCarloSummary } from '../../types/quant';
 import { formatUsd } from '../../utils/quantEngine';
+import {
+  buildMonteCarloStatisticalReport,
+  clopperPearsonInterval,
+  formatProportionInterval,
+  formatUsdJustified,
+  precisionForHalfWidth,
+  statisticalMethodDisclosure,
+} from '../../utils/quant/statisticalReporting';
 
 /**
  * B-07 · Display model puro do MonteCarloModule.
@@ -21,6 +29,14 @@ export interface MonteCarloKpiDisplay {
   expectedNetIsPositive: boolean;
   /** Rótulo honesto da média (sem EV enganoso), conforme a população. */
   expectedNetLabel: string;
+  /** R3.8 · IC95 exato (Clopper–Pearson) da taxa de 1º payout, com n. */
+  payoutSuccessCi: string;
+  /** R3.8 · IC95 exato da taxa de aprovação na avaliação. */
+  evalPassCi: string;
+  /** R3.8 · IC95 exato da taxa de stop. */
+  stopOutCi: string;
+  /** R3.8 · método/limites dos intervalos, em uma linha. */
+  intervalMethodDisclosure: string;
   /** Divulgação do denominador/população usado pela média e percentis. */
   statDisclosure: string;
   /** Mediana P50 formatada com sinal. */
@@ -49,8 +65,29 @@ export interface MonteCarloKpiDisplay {
 
 /** Mapeia o MonteCarloSummary do engine para os strings exibidos no KPI strip. */
 export function buildMonteCarloKpiDisplay(summary: MonteCarloSummary): MonteCarloKpiDisplay {
+  // R3.8 · toda probabilidade publicada leva o IC exato e o denominador; a
+  // média usa a precisão que o semi-intervalo sustenta (nunca centavos com
+  // semi-intervalo de milhares de dólares).
+  const payoutCi = clopperPearsonInterval(summary.payoutCount, summary.numRuns);
+  const evalCi = clopperPearsonInterval(summary.numRuns - summary.stopInEvalCount, summary.numRuns);
+  const stopCi = clopperPearsonInterval(
+    summary.stopInEvalCount + summary.stopInFundedCount,
+    summary.numRuns
+  );
+  const report = buildMonteCarloStatisticalReport(summary);
+  const meanPrecision = precisionForHalfWidth(
+    (summary.meanCi95HighUsd - summary.meanCi95LowUsd) / 2
+  );
+  const ciLabel = (interval: ReturnType<typeof clopperPearsonInterval>) =>
+    `IC95 ${formatProportionInterval(interval, summary.numRuns)} · n=${summary.numRuns.toLocaleString(
+      'pt-BR'
+    )}`;
   return {
     payoutSuccessPct: `${summary.payoutSuccessRatePct.toFixed(1)}%`,
+    payoutSuccessCi: ciLabel(payoutCi),
+    evalPassCi: ciLabel(evalCi),
+    stopOutCi: ciLabel(stopCi),
+    intervalMethodDisclosure: statisticalMethodDisclosure(),
     evalPassPct: `${summary.evalPassRatePct.toFixed(1)}%`,
     stopOutPct: `${summary.stopOutRatePct.toFixed(1)}%`,
     expectedNet: formatUsd(summary.expectedNetUsd, true),
@@ -90,12 +127,21 @@ export function buildMonteCarloKpiDisplay(summary: MonteCarloSummary): MonteCarl
     p25Net: formatUsd(summary.p25NetUsd, true),
     p75Net: formatUsd(summary.p75NetUsd, true),
     p90Net: formatUsd(summary.p90NetUsd, true),
-    uncertaintyDisclosure: `IC95 ${formatUsd(summary.meanCi95LowUsd, true)} a ${formatUsd(
-      summary.meanCi95HighUsd,
-      true
-    )} · ±${formatUsd(summary.standardErrorUsd)} (n=${summary.statSampleSize.toLocaleString(
-      'pt-BR'
-    )} · seed ${summary.seedUsed} · Student-t)`,
+    // R3.8 · precisão justificada + nível + n + método; nada de centavos quando
+    // o semi-intervalo é de milhares, e nada de chamar isto de predição.
+    uncertaintyDisclosure: `IC95 ${formatUsdJustified(
+      summary.meanCi95LowUsd,
+      meanPrecision
+    )} a ${formatUsdJustified(summary.meanCi95HighUsd, meanPrecision)} · semi-intervalo ≈ ${formatUsdJustified(
+      (summary.meanCi95HighUsd - summary.meanCi95LowUsd) / 2,
+      meanPrecision
+    )} (n=${summary.statSampleSize.toLocaleString('pt-BR')} · seed ${
+      summary.seedUsed
+    } · Student-t · nível 95% · incerteza amostral, não predição)${
+      report.rows.some((r) => r.id === 'mean_net_cash' && r.unsupportedReason)
+        ? ' · IC INDISPONÍVEL: n < 2'
+        : ''
+    }`,
     negativeOutcomePct: `${summary.negativeOutcomeRatePct.toFixed(1)}%`,
     positiveOutcomePct: `${summary.positiveOutcomeRatePct.toFixed(1)}%`,
     negativeOutcomeIsLow: summary.negativeOutcomeRatePct <= 5,

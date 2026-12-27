@@ -23,6 +23,8 @@ import {
 } from '../utils/quant/inputValidation';
 import { InputIssuesPanel, InputNoticesPanel, NumericField } from './validation/InputIssuesPanel';
 import { buildContractWarningDisplay, buildMonteCarloKpiDisplay } from './monteCarlo/displayModel';
+import { StatisticalReportPanel } from './monteCarlo/StatisticalReportPanel';
+import { buildMonteCarloStatisticalReport } from '../utils/quant/statisticalReporting';
 import { buildScenarioEvidence } from '../utils/quant/provenance';
 import { APP_VERSION, historyConfigHash, safeAppendHistoryRecord } from '../utils/history';
 import { ENGINE_VERSION, joinRuleCaveats } from '../utils/quant/savedScenarioEvidence';
@@ -252,6 +254,12 @@ export function MonteCarloModule({
     requireHedgeCoverageForPayout,
     executionCostPerDayUsd,
   ]);
+
+  // R3.8 · relatório de confiabilidade (IC por métrica, população, n, método).
+  const statisticalReport = useMemo(
+    () => (summary ? buildMonteCarloStatisticalReport(summary) : null),
+    [summary]
+  );
 
   useEffect(() => {
     onSummaryChange?.(summary);
@@ -639,6 +647,9 @@ export function MonteCarloModule({
         </div>
       )}
 
+      {/* R3.8 · confiabilidade: IC exato por probabilidade, n e método */}
+      {statisticalReport ? <StatisticalReportPanel report={statisticalReport} /> : null}
+
       {/* 4-Column KPI Strip */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-[#111827]">
@@ -654,6 +665,17 @@ export function MonteCarloModule({
               {kpi.evalPassPct}
             </span>{' '}
             · Stop: <span className="font-mono">{kpi.stopOutPct}</span>
+          </div>
+          <div
+            data-testid="mc-probability-ci"
+            className="mt-1 text-[10px] leading-snug font-mono text-sky-700 dark:text-sky-400"
+            title="R3.8 · intervalo binomial exato (Clopper–Pearson) — incerteza amostral, não predição"
+          >
+            1º payout: {kpi.payoutSuccessCi}
+            <br />
+            Avaliação: {kpi.evalPassCi}
+            <br />
+            Stop: {kpi.stopOutCi}
           </div>
         </div>
 
