@@ -63,7 +63,10 @@ export function buildMonteCarloKpiDisplay(summary: MonteCarloSummary): MonteCarl
         ? 'Resultado da Jornada (incondicional · stop ou horizonte)'
         : summary.statPopulation === 'all_runs_fallback'
           ? 'Média do Líquido (fallback: todos os runs)'
-          : 'Média do Líquido (1º Payout · runs terminais)',
+          : 'Média do Líquido (1º Payout · todos os runs)',
+    // R3.5 · em 'first_payout' a estatística e a taxa de sucesso usam a MESMA
+    // população (todos os runs) — a divulgação diz isso sem "censurados
+    // excluídos", que deixou de ser verdade.
     statDisclosure:
       summary.statPopulation === 'all_runs_fallback'
         ? `sem runs terminais — média sobre todos os ${summary.numRuns} runs`
@@ -75,10 +78,13 @@ export function buildMonteCarloKpiDisplay(summary: MonteCarloSummary): MonteCarl
             }d) · ${summary.payoutSuccessRatePct.toFixed(
               1
             )}% atingiram 1º payout`
-          : `${summary.statSampleSize} de ${summary.numRuns} runs terminais · ${(
-              (summary.incompleteCount / Math.max(1, summary.numRuns)) *
-              100
-            ).toFixed(1)}% censurados excluídos`,
+          : `${summary.statSampleSize} de ${
+              summary.numRuns
+            } runs (todos incluídos · horizonte ${
+              summary.horizonDays
+            }d) · ${summary.payoutCount} receberam o 1º payout · ${
+              summary.incompleteCount
+            } sem payout no horizonte (censurados)`,
     medianNet: formatUsd(summary.medianNetUsd, true),
     p10Net: formatUsd(summary.p10NetUsd, true),
     p25Net: formatUsd(summary.p25NetUsd, true),

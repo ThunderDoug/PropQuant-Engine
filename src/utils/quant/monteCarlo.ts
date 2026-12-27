@@ -119,10 +119,23 @@ export interface MonteCarloRunOutcome {
  * - contagens/rates (stop, payout, censurados, evalPass, negativos) sobre
  *   TODOS os runs;
  * - distribuições (média, mediana, p10/p90, min/max, avgDays, outlay,
- *   histograma, curva diária) somente sobre runs TERMINAIS (payout/stop) —
- *   censurados não misturam estados intermediários com terminais; fallback:
- *   sem terminal, usa todos (nunca vazio/NaN);
+ *   histograma, curva diária, IC) sobre a população estatística do modo:
+ *   · 'lifecycle': runs TERMINAIS (todo run termina por construção);
+ *   · 'first_payout': TODOS os runs (incondicional) — R3.5. Censurar por
+ *     horizonte excluía do numerador da média justamente os runs que não
+ *     receberam payout, enquanto a taxa de sucesso já usava todos os runs:
+ *     duas populações para o mesmo fenômeno.
  * - samplePaths mantém todos (ilustração com rótulo de status).
+ *
+ * R3.5 · CONTRATO DE SUCESSO DO 1º PAYOUT (fonte única de verdade):
+ *   sucesso ≡ o run registrou ≥1 RECEIPT no ledger de payouts
+ *   (`payoutsCount > 0`, i.e. `payouts.length > 0`).
+ *   - Elegibilidade contratual NÃO é sucesso (nem recebimento): só conta
+ *     quando o payout é efetivamente booked e debitado da conta;
+ *   - o ledger é a evidência: `payoutCount` = nº de ledgers com ≥1 payout;
+ *   - em 'first_payout' o run é terminal no 1º receipt, então todo sucesso
+ *     tem exatamente 1 payout; runs censurados/stop nunca contam como
+ *     sucesso, mas permanecem na população estatística.
  */
 export function aggregateMonteCarloRuns(
   results: readonly MonteCarloRunOutcome[],
@@ -178,27 +191,41 @@ export function aggregateMonteCarloRuns(
         // Em Andamento não deveria ocorrer em lifecycle (fecha no pós-loop).
         incompleteCount++;
       }
-    } else if (res.status === 'Aprovado para Saque') {
-      payoutCount++;
-      sumPayoutNet += res.finalNetUsd;
-    } else if (res.status === 'Reprovado (Stop)') {
-      sumStopNet += res.finalNetUsd;
-      if (res.stoppedInFunded) stopInFundedCount++;
-      else stopInEvalCount++;
     } else {
-      incompleteCount++;
+      // R3.5 · first_payout: sucesso = EVENTO de receipt (ledger), não a
+      // classificação terminal. Elegibilidade sem recebimento nunca conta.
+      if ((res.payoutsCount ?? 0) > 0) {
+        payoutCount++;
+        sumPayoutNet += res.finalNetUsd;
+      }
+      if (res.status === 'Reprovado (Stop)') {
+        sumStopNet += res.finalNetUsd;
+        if (res.stoppedInFunded) stopInFundedCount++;
+        else stopInEvalCount++;
+      } else if (res.status !== 'Aprovado para Saque') {
+        incompleteCount++;
+      }
     }
   }
 
-  // População estatística: apenas terminais; fallback para todos.
-  // lifecycle: terminais = stop + jornada concluída no horizonte (100% dos runs).
+  // População estatística por modo (R3.5).
+  // - lifecycle: terminais = stop + jornada concluída no horizonte (100% dos
+  //   runs por construção); fallback para todos se nada terminar.
+  // - first_payout: TODOS os runs. A média/percentis/IC passam a descrever a
+  //   MESMA população do denominador da taxa de sucesso (numRuns); runs
+  //   censurados entram pelo líquido interim do horizonte — nunca são
+  //   excluídos em silêncio.
   const terminalRuns = results.filter(
     (r) =>
       r.status === 'Aprovado para Saque' ||
       r.status === 'Reprovado (Stop)' ||
       (isLifecycle && r.status === 'Jornada Concluída')
   );
-  const statRuns = terminalRuns.length > 0 ? terminalRuns : [...results];
+  const statRuns = isLifecycle
+    ? terminalRuns.length > 0
+      ? terminalRuns
+      : [...results]
+    : [...results];
   const statNets = statRuns.map((r) => r.finalNetUsd);
   const statOutlays = statRuns.map((r) => r.maxBrokerOutlayUsd);
 
@@ -322,7 +349,11 @@ export function aggregateMonteCarloRuns(
     avgGrossAccountDebitUsd: roundCurrency(sumGrossDebits / Math.max(1, results.length)),
     avgEndingTradingEquityUsd: roundCurrency(sumEndingEquity / Math.max(1, results.length)),
     statSampleSize: statRuns.length,
-    statPopulation: terminalRuns.length > 0 ? ('terminal_only' as const) : ('all_runs_fallback' as const),
+    statPopulation: isLifecycle
+      ? terminalRuns.length > 0
+        ? ('terminal_only' as const)
+        : ('all_runs_fallback' as const)
+      : ('all_runs' as const),
     evalPassedCount,
     negativeOutcomeCount,
     expectedNetUsd,
@@ -799,6 +830,18 @@ export function runMonteCarloSimulation(
             cycleHistory = afterPayoutCycle(cycleHistory, fundedSteps.map((s) => s.netMesaPnlUsd));
             fundedSteps = [];
           };
+          // R3.5 · contrato do 1º payout: o modo 'first_payout' termina no
+          // PRIMEIRO RECEIPT registrado no ledger — qualquer que tenha sido a
+          // rota de aprovação (elegibilidade contratual ou payout sem
+          // cobertura permitido por `allowsUncoveredPayout`). Sem isso, um
+          // run que recebia o payout pela rota sem cobertura reiniciava o
+          // ciclo e seguia vivo, recebendo vários payouts em um modo chamado
+          // "1º payout" e sendo depois contado como censurado — evento
+          // invisível para `payoutCount` (que olhava só o status terminal).
+          const terminateAtFirstPayout = () => {
+            status = 'Aprovado para Saque';
+            terminalReason = 'first_payout_approved';
+          };
           if (eligibility.isEligible) {
             bookPayout();
             if (journeyMode === 'lifecycle') {
@@ -807,14 +850,19 @@ export function runMonteCarloSimulation(
               // STOP ou horizonte — subsequentes entram no líquido de vida.
               startNextPayoutCycle();
             } else {
-              status = 'Aprovado para Saque';
-              terminalReason = 'first_payout_approved';
+              terminateAtFirstPayout();
             }
           } else if (
             allowsUncoveredPayout(eligibility, requireHedgeCoverageForPayout, hedgeDuringFunded)
           ) {
             bookPayout();
-            startNextPayoutCycle();
+            if (journeyMode === 'lifecycle') {
+              startNextPayoutCycle();
+            } else {
+              // R3.5 · mesmo evento terminal: um recebimento encerra a vida
+              // simulada neste modo (a rota de aprovação não muda o contrato).
+              terminateAtFirstPayout();
+            }
           }
           if (payoutOccurredToday && status === 'Em Andamento') {
             if (journeyMode === 'lifecycle' && hasReachedPayoutLimit(firm, payoutsCount, payoutsGrossDebitedTotalUsd)) {

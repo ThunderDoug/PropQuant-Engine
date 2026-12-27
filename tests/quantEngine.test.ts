@@ -1297,8 +1297,10 @@ describe('B-06 · Characterization: stop-out trajectories, PRNG, method101 guard
     assert.equal(run.medianNetUsd, -4518.65);
     assert.equal(run.p10NetUsd, -5321);
     assert.equal(run.p90NetUsd, 150);
-    // Ciclo F · B: população estatística explícita no summary (golden sem censurados).
-    assert.equal(run.statPopulation, 'terminal_only');
+    // Ciclo F · B / R3.5: população explícita. Em 'first_payout' o contrato é
+    // TODOS os runs (aqui não há censurados, então os números do golden não
+    // mudam — só o rótulo da população).
+    assert.equal(run.statPopulation, 'all_runs');
     assert.equal(run.statSampleSize, 200);
     assert.equal(run.avgDaysToFinish, 6.59);
     assert.equal(run.avgMaxBrokerOutlayUsd, 3406.62);
@@ -1882,12 +1884,14 @@ describe('B-14 · política de runs censurados no MC', () => {
     status: 'Aprovado para Saque' | 'Reprovado (Stop)' | 'Em Andamento',
     finalNetUsd: number,
     daysTaken: number,
-    extra: { stoppedInEval?: boolean; stoppedInFunded?: boolean } = {}
+    extra: { stoppedInEval?: boolean; stoppedInFunded?: boolean; payoutsCount?: number } = {}
   ) => ({
     id: Math.round(Math.abs(finalNetUsd)),
     status,
     stoppedInEval: extra.stoppedInEval ?? false,
     stoppedInFunded: extra.stoppedInFunded ?? false,
+    // R3.5: o ledger é a evidência do sucesso — fixture explícita.
+    payoutsCount: extra.payoutsCount ?? 0,
     passedEval: status !== 'Reprovado (Stop)' || !extra.stoppedInEval,
     finalNetUsd,
     daysTaken,
@@ -1895,46 +1899,64 @@ describe('B-14 · política de runs censurados no MC', () => {
     series: [finalNetUsd / 2, finalNetUsd],
   });
 
-  it('distribuições excluem censurados; contagens permanecem inclusivas', () => {
+  // R3.5 · 'first_payout': TODOS os runs formam a população estatística (o
+  // mesmo denominador da taxa de sucesso). A exclusão de censurados da B-14
+  // continua valendo só para 'lifecycle', onde todo run é terminal.
+  it('R3.5 · first_payout: média/percentis incluem os censurados (denominador único)', () => {
     const results = [
-      outcome('Aprovado para Saque', 1000, 10),
+      outcome('Aprovado para Saque', 1000, 10, { payoutsCount: 1 }),
       outcome('Reprovado (Stop)', -500, 5, { stoppedInEval: true }),
       outcome('Em Andamento', -99999, 15), // censurado com valor extremo
     ];
     const agg = aggregateMonteCarloRuns(results, { numRuns: 3, longestDay: 15 });
 
-    // A política: a média NÃO mistura o censurado extremo.
-    assert.equal(agg.expectedNetUsd, 250); // (1000 + −500) / 2
-    assert.equal(agg.minNetUsd, -500); // não −99999
+    // Nada é excluído em silêncio: a média descreve os 3 runs.
+    assert.equal(agg.expectedNetUsd, -33166.33); // (1000 − 500 − 99999) / 3
+    assert.equal(agg.minNetUsd, -99999);
     assert.equal(agg.maxNetUsd, 1000);
-    assert.equal(agg.avgDaysToFinish, 7.5); // (10 + 5) / 2, não inclui 15
+    assert.equal(agg.avgDaysToFinish, 10); // (10 + 5 + 15) / 3
 
-    // Contagens continuam sobre TODOS os runs.
+    // Contagens sobre TODOS os runs; sucesso = receipt.
     assert.equal(agg.payoutCount, 1);
     assert.equal(agg.stopInEvalCount, 1);
     assert.equal(agg.stopInFundedCount, 0);
     assert.equal(agg.incompleteCount, 1);
 
-    // Histograma e curva diária sobre a população terminal.
+    // Histograma e curva diária sobre a mesma população (3 runs).
     const histTotal = agg.histogram.reduce((acc, bin) => acc + bin.count, 0);
-    assert.equal(histTotal, 2);
+    assert.equal(histTotal, 3);
     assert.ok(agg.percentilesByDay.length > 0);
-    assert.equal(agg.statPopulation, 'terminal_only');
-    assert.equal(agg.statSampleSize, 2);
+    assert.equal(agg.statPopulation, 'all_runs');
+    assert.equal(agg.statSampleSize, 3);
+
+    // B-14 preservada no modo multi-payout: lá a população é terminal.
+    const life = aggregateMonteCarloRuns(results, { numRuns: 3, longestDay: 15, journeyMode: 'lifecycle' });
+    assert.equal(life.expectedNetUsd, 250); // (1000 − 500) / 2
+    assert.equal(life.minNetUsd, -500);
+    assert.equal(life.avgDaysToFinish, 7.5);
+    const lifeHist = life.histogram.reduce((acc, bin) => acc + bin.count, 0);
+    assert.equal(lifeHist, 2);
+    assert.equal(life.statPopulation, 'terminal_only');
+    assert.equal(life.statSampleSize, 2);
   });
 
-  it('fallback: sem run terminal, distribuições usam todos (não NaN/vazio)', () => {
+  it('fallback do lifecycle: sem run terminal, usa todos (não NaN/vazio)', () => {
     const results = [
       outcome('Em Andamento', -100, 15),
       outcome('Em Andamento', -300, 15),
     ];
-    const agg = aggregateMonteCarloRuns(results, { numRuns: 2, longestDay: 15 });
+    const agg = aggregateMonteCarloRuns(results, { numRuns: 2, longestDay: 15, journeyMode: 'lifecycle' });
     assert.equal(agg.incompleteCount, 2);
     assert.equal(agg.expectedNetUsd, -200); // média de todos
     const histTotal = agg.histogram.reduce((acc, bin) => acc + bin.count, 0);
     assert.equal(histTotal, 2);
     assert.equal(agg.statPopulation, 'all_runs_fallback');
     assert.equal(agg.statSampleSize, 2);
+
+    // Em first_payout o rótulo é 'all_runs' (não é fallback: é o contrato).
+    const first = aggregateMonteCarloRuns(results, { numRuns: 2, longestDay: 15 });
+    assert.equal(first.statPopulation, 'all_runs');
+    assert.equal(first.statSampleSize, 2);
   });
 
   it('B-14/F: zero payouts → avgPayout 0 sem inventar valor', () => {
@@ -1945,7 +1967,8 @@ describe('B-14 · política de runs censurados no MC', () => {
     const agg = aggregateMonteCarloRuns(results, { numRuns: 2, longestDay: 10 });
     assert.equal(agg.payoutCount, 0);
     assert.equal(agg.avgPayoutNetUsd, 0);
-    assert.equal(agg.statPopulation, 'terminal_only');
+    assert.equal(agg.avgNetAtFirstPayoutUsd, null);
+    assert.equal(agg.statPopulation, 'all_runs');
     assert.equal(agg.statSampleSize, 2);
     assert.equal(agg.avgStopNetUsd, -650); // média só dos stops
   });

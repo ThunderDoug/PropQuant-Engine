@@ -1389,7 +1389,9 @@ export function MonteCarloModule({
                         {((summary.incompleteCount / summary.numRuns) * 100).toFixed(1)}%
                       </td>
                       <td className="px-6 py-3.5 text-right text-slate-500 dark:text-slate-400">
-                        Excluídos de médias/percentis (B-14)
+                        {summary.statPopulation === 'all_runs'
+                          ? 'Incluídos nas médias/percentis (valor interim)'
+                          : 'Excluídos de médias/percentis (B-14)'}
                       </td>
                     </tr>
                   )}
@@ -1397,10 +1399,22 @@ export function MonteCarloModule({
               </table>
               {summary.incompleteCount > 0 && (
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-2">
-                  Runs censurados (sem estado terminal no limite de dias): contam em todos os
-                  totais, mas ficam <strong>fora</strong> de médias, percentis, min/max,
-                  histograma e curva diária — essas métricas usam apenas runs terminais
-                  (payout/stop).
+                  {summary.statPopulation === 'all_runs' ? (
+                    <>
+                      Runs censurados (sem payout até o limite de dias): contam em todos os
+                      totais e <strong>também</strong> em médias, percentis, min/max,
+                      histograma e curva diária, pelo líquido interim do horizonte — a
+                      estatística descreve todos os runs simulados (mesmo denominador da
+                      taxa de sucesso).
+                    </>
+                  ) : (
+                    <>
+                      Runs censurados (sem estado terminal no limite de dias): contam em todos os
+                      totais, mas ficam <strong>fora</strong> de médias, percentis, min/max,
+                      histograma e curva diária — essas métricas usam apenas runs terminais
+                      (payout/stop).
+                    </>
+                  )}
                 </p>
               )}
             </div>

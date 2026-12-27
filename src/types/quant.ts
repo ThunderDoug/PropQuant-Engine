@@ -829,7 +829,10 @@ export type MonteCarloTerminalReason =
 /** O que um run fez, dia a dia: permite reproduzi-lo em outro motor. */
 export interface MonteCarloRunLedger {
   status: JourneyStatus;
-  /** `null` só em 'first_payout', quando o horizonte acaba com a conta em andamento. */
+  /**
+   * `null` só em 'first_payout', quando o horizonte acaba com a conta em
+   * andamento SEM payout (censurado — não é sucesso).
+   */
   terminalReason: MonteCarloTerminalReason | null;
   dailyPnlUsd: number[];
   payouts: { day: number; grossAccountDebitUsd: number; netReceiptUsd: number }[];
@@ -853,8 +856,10 @@ export interface MonteCarloSummary {
   runSeedStrategy: 'shared_stream' | 'per_run';
   /**
    * R1 · semântica da jornada:
-   * - 'first_payout' (legado): termina no 1º payout aprovado; censurados =
-   *   'Em Andamento' no horizonte (população B-14).
+   * - 'first_payout' (legado): termina no 1º RECEIPT de payout (R3.5) — a
+   *   rota de aprovação (elegibilidade contratual ou payout sem cobertura
+   *   permitido) não muda o contrato; censurados = 'Em Andamento' no
+   *   horizonte, sem payout.
    * - 'lifecycle' (default): segue após cada payout (novo ciclo contratual)
    *   até STOP ou horizonte fixo — todo run é terminal
    *   ('Jornada Concluída' no horizonte), estimando o líquido acumulado da
@@ -883,34 +888,56 @@ export interface MonteCarloSummary {
   /** Runs que completaram o horizonte sem breach (lifecycle; 0 em first_payout). */
   completedAtHorizonCount: number;
   evalPassRatePct: number;
+  /**
+   * R3.5 · taxa de SUCESSO do 1º payout = `payoutCount / numRuns` (mesmo
+   * denominador da média em 'first_payout'). Sucesso ≡ ≥1 receipt no ledger.
+   */
   payoutSuccessRatePct: number;
   stopOutRatePct: number;
   stopInEvalCount: number;
   stopInFundedCount: number;
   /** Parte de `stopInFundedCount`: contas que o próprio saque deixou no piso ou abaixo. */
   closedByPayoutCount: number;
+  /**
+   * R3.5 · nº de runs com ≥1 RECEIPT de payout registrado no ledger
+   * (`payoutsCount > 0`). Elegibilidade contratual sem recebimento NÃO conta.
+   * Em 'first_payout' cada sucesso tem exatamente 1 payout (o run encerra no
+   * 1º receipt); em 'lifecycle' é o nº de runs com ≥1 payout (eventos).
+   */
   payoutCount: number;
+  /**
+   * Runs censurados: chegaram ao horizonte sem payout e sem stop ('Em
+   * Andamento'). Contam no denominador e — em 'first_payout' (R3.5) — também
+   * nas distribuições, pelo líquido interim do horizonte.
+   */
   incompleteCount: number;
   /**
    * Denominador das métricas de distribuição (média, percentis, min/max,
-   * histograma, curva diária, outlay) — política B-14.
+   * histograma, curva diária, outlay, IC):
+   * - 'lifecycle': nº de runs terminais (B-14);
+   * - 'first_payout': numRuns (todos os runs — R3.5).
    */
   statSampleSize: number;
   /**
    * População estatística dessas métricas:
-   * - 'terminal_only': apenas runs terminais (payout/stop);
-   * - 'all_runs_fallback': nenhum run terminal — fallback para todos.
+   * - 'terminal_only': apenas runs terminais (payout/stop) — 'lifecycle';
+   * - 'all_runs_fallback': nenhum run terminal — fallback para todos;
+   * - 'all_runs': TODOS os runs (incondicional) — 'first_payout' (R3.5):
+   *   a média descreve a mesma população do denominador da taxa de sucesso,
+   *   com censurados incluídos pelo valor interim (nunca excluídos).
    */
-  statPopulation: 'terminal_only' | 'all_runs_fallback';
+  statPopulation: 'terminal_only' | 'all_runs_fallback' | 'all_runs';
   /**
-   * Média do líquido final sobre a população estatística acima — NÃO é uma
-   * expectativa incondicional quando há runs censurados (Ciclo F · B).
+   * Média do líquido final sobre a população estatística acima.
    *
-   * R1 · por modo:
+   * R1/R3.5 · por modo:
    * - 'lifecycle' (default): INCONDICIONAL — média sobre todos os runs do
    *   líquido acumulado da jornada até stop/horizonte (sem censurados);
-   * - 'first_payout': média dos runs terminais (payout/stop) — censurados
-   *   excluídos (disclosure statSampleSize/statPopulation).
+   * - 'first_payout': INCONDICIONAL sobre TODOS os runs (R3.5). Antes era a
+   *   média condicional dos runs terminais, incompatível com a taxa de
+   *   sucesso (que sempre usou numRuns) e com a exclusão silenciosa dos
+   *   runs censurados — a mesma população agora vale para numerador,
+   *   denominador, média, percentis e IC.
    */
   expectedNetUsd: number;
   medianNetUsd: number;
