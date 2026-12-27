@@ -44,6 +44,9 @@ export function withR9FundedRules(preset: PropFirmPreset): PropFirmPreset {
     lockAfterFirstPayout: undefined,
     resetAfterPayout: undefined,
     lockTrigger: undefined,
+    // A r9 encerrava ao tocar o piso; strictBelowBreach é regra atual (FTMO
+    // 1-Step) e não pode vazar para a linha de base congelada.
+    strictBelowBreach: undefined,
   };
   if (old.bufferUsd !== undefined) profitBufferUsd.value = old.bufferUsd;
   if (old.withdrawalPct !== undefined) maxWithdrawalPct.value = old.withdrawalPct;

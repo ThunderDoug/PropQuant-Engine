@@ -55,13 +55,21 @@ export const peakAfterPayout = (accountSize: number, rule: DrawdownRule, hwm: nu
   rule.resetAfterPayout ? accountSize : hwm;
 
 /**
- * O saque encerrou a conta? Mesma regra do pregão (`evaluateFloorBreach`): tocar
- * o piso já é violação. O piso é o que valerá no dia seguinte, com o pico de
- * `peakAfterPayout` e `hasPaidOut = true`. A folga absorve só o erro de
- * ponto flutuante.
+ * O saque encerrou a conta? Mesma regra do pregão (`evaluateFloorBreach`).
+ * Convenção geral: tocar o piso já é violação. Com `strictBelowBreach`
+ * (contrato que viola só abaixo do piso — FTMO 1-Step, "drops below"),
+ * terminar exatamente no piso NÃO encerra. O piso é o que valerá no dia
+ * seguinte, com o pico de `peakAfterPayout` e `hasPaidOut = true`. A folga
+ * absorve só o erro de ponto flutuante.
  */
-export const isClosedByPayout = (equityAfterPayoutUsd: number, floorAfterPayoutUsd: number): boolean =>
-  equityAfterPayoutUsd <= floorAfterPayoutUsd + 1e-8;
+export const isClosedByPayout = (
+  equityAfterPayoutUsd: number,
+  floorAfterPayoutUsd: number,
+  strictBelowBreach = false
+): boolean =>
+  strictBelowBreach
+    ? equityAfterPayoutUsd < floorAfterPayoutUsd - 1e-8
+    : equityAfterPayoutUsd <= floorAfterPayoutUsd + 1e-8;
 
 /** Como o piso da conta funded trava ou recomeça; `null` = só segue o pico, ou é fixo. */
 export function describeFundedFloorRule(firm: PropFirmPreset): string | null {

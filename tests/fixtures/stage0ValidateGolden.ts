@@ -381,7 +381,7 @@ export const STAGE0_VALIDATE_GOLDEN: readonly Stage0ValidateGoldenEntry[] = [
     "unverifiedWarnings": [
       "Buffer de Lucro (Funded) pendente de verificação oficial",
       "Teto de Payout pendente de verificação oficial",
-      "Versão da conta não confirmada: as páginas oficiais são da DAY de 2025 e não dizem se valem para a DAY 2.0, cujos preços o preset usa (Drawdown Máximo (Funded), fonte de 2025-06-11; Buffer de Lucro (Funded), fonte de 2025-07-03)"
+      "Versão da conta não confirmada: as páginas oficiais são da DAY de 2025 e não dizem se valem para a DAY 2.0, cujos preços o preset usa (Drawdown Máximo (Funded), fonte de 2025-06-11; Consistência (Funded), fonte de 2025-07-03; Buffer de Lucro (Funded), fonte de 2025-07-03)"
     ],
     "userAssumedFields": [],
     "verificationStatus": "unverified",
@@ -570,7 +570,7 @@ export const STAGE0_VALIDATE_GOLDEN: readonly Stage0ValidateGoldenEntry[] = [
       "Consistência (Avaliação) pendente de verificação oficial",
       "Consistência (Funded) pendente de verificação oficial",
       "Buffer de Lucro (Funded) pendente de verificação oficial",
-      "Mín. Dias Lucrativos (Payout) ausente (N/C)",
+      "Mín. Dias Lucrativos (Payout) ausente (N/C — a fonte oficial Elite só publica \"3 dias após o primeiro trade\" para o 1º saque; dias mínimos recorrentes não publicados)",
       "Lucro Mínimo Diário (Payout) ausente (N/C)",
       "Teto de Payout pendente de verificação oficial"
     ],
@@ -846,6 +846,8 @@ export const STAGE0_VALIDATE_GOLDEN: readonly Stage0ValidateGoldenEntry[] = [
     "missingCriticalFields": [],
     "unverifiedWarnings": [
       "Taxa de Ativação Funded pendente de verificação oficial",
+      "Drawdown Máximo (Funded) pendente de verificação oficial",
+      "Consistência (Funded) pendente de verificação oficial",
       "Buffer de Lucro (Funded) pendente de verificação oficial",
       "Teto de Payout pendente de verificação oficial"
     ],

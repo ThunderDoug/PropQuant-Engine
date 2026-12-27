@@ -489,6 +489,7 @@ export default function App() {
           calibrationParams: record.calibrationSnapshot?.params.length ?? 0,
           datasetName: record.datasetRef?.name ?? null,
           fingerprint: record.datasetRef?.fingerprint ?? null,
+          fundingPipsCycleHistory: record.mcContext?.payoutCycleHistory ?? null,
         },
       },
     });

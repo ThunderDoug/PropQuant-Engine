@@ -491,7 +491,10 @@ export function runContractualLifecycleSimulation(
       const dailyLossRemaining = dailyRules.dailyLossUsd === null
         ? null
         : dailyRules.dailyLossUsd - dailyLossUsed;
-      if (dailyRules.dailyLossUsd !== null) {
+      // strictBelowBreach: o piso é testado com o fechamento sem cap (a perda
+      // capada em exatamente X até o piso pode ter cruzado o piso de verdade).
+      const uncappedDailyPnl = dailyPnl;
+      if (dailyRules.dailyLossUsd !== null && !dailyRules.drawdown.strictBelowBreach) {
         dailyPnl = capDailyLossAtLimit({
           netPnlUsd: dailyPnl,
           dailyLossLimitUsd: dailyRules.dailyLossUsd,
@@ -506,7 +509,9 @@ export function runContractualLifecycleSimulation(
       const adverseEquity = openingEquity + adversePnl;
       const adverseBalance = openingBalance + adversePnl;
       const intradayDrawdown = dailyRules.drawdown.methodology.includes('intraday');
-      const closingValue = dailyRules.drawdown.basis === 'equity' ? candidateEquity : candidateBalance;
+      const closingValue = dailyRules.drawdown.strictBelowBreach
+        ? (dailyRules.drawdown.basis === 'equity' ? openingEquity : openingBalance) + uncappedDailyPnl
+        : dailyRules.drawdown.basis === 'equity' ? candidateEquity : candidateBalance;
       const adverseValue = dailyRules.drawdown.basis === 'equity' ? adverseEquity : adverseBalance;
       // Piso EOD verificado em tempo real: vale o pior entre excursão e fechamento.
       const drawdownTestValue = intradayDrawdown
@@ -537,7 +542,11 @@ export function runContractualLifecycleSimulation(
           violation = dailyBreach.violationReason ?? 'daily_loss_limit_breached';
         }
       }
-      if (drawdownTestValue <= floor + EPSILON) violation = violation
+      // strictBelowBreach (FTMO 1-Step): só viola estritamente abaixo do piso.
+      const floorBreached = dailyRules.drawdown.strictBelowBreach
+        ? drawdownTestValue < floor - EPSILON
+        : drawdownTestValue <= floor + EPSILON;
+      if (floorBreached) violation = violation
         ? `${violation};max_drawdown_breached`
         : 'max_drawdown_breached';
 
@@ -635,17 +644,25 @@ export function runContractualLifecycleSimulation(
           state.payoutCycleElapsedDays = 0;
           state.highWaterMarkUsd = peakAfterPayout(account.firm.accountSize, dailyRules.drawdown, state.highWaterMarkUsd);
           if (account.firm.fundedRules.requireCycleNetProfit ||
+              account.firm.fundedRules.resetQualifyingAfterPayout ||
               (account.firm.firmId === 'funding-pips' && Boolean(account.firm.fundedRules.payoutCycleProfileId))) {
+            // Qualifying days (and the cycle consistency window measured over
+            // the same days) restart after an approved payout where the
+            // program's terms say so (resetQualifyingAfterPayout, evidencia por
+            // programa — R3.11) or the cycle must carry positive net profit.
             // FP profiles evaluate qualifying days within each payout cycle;
             // Monte Carlo clears fundedSteps after a receipt, so lifecycle must
             // clear the corresponding daily-P&L evidence as well. The best day
-            // survives because On Demand consistency never resets.
+            // survives in payoutCycleHistory because FP On Demand consistency
+            // never resets. Only the cycle evidence is cleared: balances,
+            // payout records, cash totals and the cycle timer state handled
+            // above are untouched.
             state.payoutCycleHistory = afterPayoutCycle(state.payoutCycleHistory, state.priorDailyPnlUsd);
             state.priorDailyPnlUsd = [];
           }
           const postPayoutFloor = drawdownFloor(account, state, 0);
           const postPayoutValue = dailyRules.drawdown.basis === 'equity' ? state.equityUsd : state.balanceUsd;
-          if (isClosedByPayout(postPayoutValue, postPayoutFloor)) {
+          if (isClosedByPayout(postPayoutValue, postPayoutFloor, dailyRules.drawdown.strictBelowBreach)) {
             state.status = 'breached';
             violation = 'post_payout_drawdown_breached';
             transitions.push({ scenarioId: scenario.scenarioId, accountId: id, from: state.phase, to: 'breached', reason: violation });

@@ -165,10 +165,12 @@ test('FTMO: depois do saque a conta opera entre o piso novo e o antigo, e encerr
   assert.equal(runLifecycle(withR9FundedRules(funded(FTMO)), [...payoutPath, ...losses]).steps.length, 15);
   const end = (lastLossUsd: number) =>
     runLifecycle(funded(FTMO), [...payoutPath, ...losses, lastLossUsd]).terminalAccounts.A!;
-  // Um centavo acima do piso segue; no piso e um centavo abaixo, encerra (toque: ver doc).
+  // Um centavo acima do piso segue; exatamente no piso TAMBÉM segue (FTMO
+  // 1-Step viola só abaixo do piso: "drops below"); um centavo abaixo encerra.
   assert.deepEqual([end(-799.99).status, end(-799.99).equityUsd], ['active', 45_000.01]);
-  assert.deepEqual([end(-800).status, end(-800).equityUsd], ['breached', 45_000]);
-  assert.equal(end(-800.01).status, 'breached');
+  assert.deepEqual([end(-800).status, end(-800).equityUsd], ['active', 45_000]);
+  // Um centavo além: a perda fecha abaixo do piso e encerra.
+  assert.deepEqual([end(-800.01).status, end(-800.01).equityUsd], ['breached', 44_999.99]);
 });
 
 test('FTMO: cada ciclo tem o seu trailing, e um saque nunca guarda o pico do ciclo anterior', () => {
@@ -234,7 +236,10 @@ test('Alpha: o saque não move o piso (exemplo oficial: 49.200 antes e depois)',
 
 test('no nível travado: um centavo acima segue, no piso ou abaixo encerra', () => {
   // Lucro que leva o piso à trava sem fechar um saque, e a perda que sobra até ele.
-  for (const id of [PRIME, ALPHA, UPROFIT, APEX_25K, APEX_50K, FXIFY, PREMIER]) {
+  // UPROFIT sai desta lista: a DAY histórica tem DLL dura de US$ 1.100, menor que
+  // o drawdown de US$ 2.000 — a perda de um dia encerra pela diária antes de
+  // tocar o piso (ver o teste da DLL da UProfit logo abaixo).
+  for (const id of [PRIME, ALPHA, APEX_25K, APEX_50K, FXIFY, PREMIER]) {
     const firm = funded(id);
     const { drawdownUsd, lockUsd } = FLOORS[id]!;
     const profit = lockUsd! + drawdownUsd - firm.accountSize;
@@ -249,6 +254,17 @@ test('no nível travado: um centavo acima segue, no piso ou abaixo encerra', () 
     unlocked.fundedRules.maxDrawdown.methodology = 'trailing_eod';
     assert.equal(runLifecycle(unlocked, deeper).terminalAccounts.A!.status, 'breached', id);
   }
+});
+
+test('UProfit DAY histórica: a DLL dura de US$ 1.100 encerra antes do piso de US$ 2.000', () => {
+  // Páginas oficiais da DAY de 2025 (jun-jul/2025): DLL dura de US$ 1.100 na
+  // 50K, avaliação e funded. Um dia de perda acima disso encerra pela diária,
+  // mesmo longe do piso; abaixo dela a conta segue.
+  const firm = funded(UPROFIT);
+  const end = (lossUsd: number) => runLifecycle(firm, [lossUsd]).terminalAccounts.A!;
+  assert.deepEqual([end(-1099.99).status, end(-1099.99).equityUsd], ['active', 48_900.01]);
+  assert.equal(end(-1100).status, 'breached');
+  assert.equal(end(-1100.01).status, 'breached');
 });
 
 test('Elite: só o lucro REALIZADO de 2.100 trava; até lá o piso segue o pico flutuante', () => {
@@ -294,6 +310,8 @@ test('a diária aplica a mesma trava da Elite, com o pico intradiário', () => {
 function replay(id: string, ledger: MonteCarloRunLedger) {
   const rule = FLOORS[id]!;
   const { accountSize } = catalog(id);
+  // FTMO 1-Step viola só abaixo do piso ("drops below"); os demais, ao tocar.
+  const strictBelow = catalog(id).fundedRules.maxDrawdown.strictBelowBreach === true;
   let equity = accountSize;
   let peak = equity;
   let hasPaidOut = false;
@@ -302,12 +320,14 @@ function replay(id: string, ledger: MonteCarloRunLedger) {
     assert.equal(closedOnDay, null, `${id}: operou depois de encerrada`);
     equity = cents(equity + pnl);
     peak = Math.max(peak, equity);
-    if (equity <= referenceFloor(rule, peak, hasPaidOut) + 1e-8) closedOnDay = i + 1;
+    const floor = referenceFloor(rule, peak, hasPaidOut);
+    if (strictBelow ? equity < floor - 1e-8 : equity <= floor + 1e-8) closedOnDay = i + 1;
     for (const payout of ledger.payouts.filter((p) => p.day === i + 1)) {
       equity = cents(equity - payout.grossAccountDebitUsd);
       hasPaidOut = true;
       if (rule.trigger === 'reset_each_payout') peak = accountSize;
-      assert.ok(equity > referenceFloor(rule, peak, true), `${id}: o saque deixou a conta no piso`);
+      const floorAfter = referenceFloor(rule, peak, true);
+      assert.ok(strictBelow ? equity >= floorAfter - 1e-8 : equity > floorAfter, `${id}: o saque deixou a conta no piso`);
     }
   });
   return { equity, closedOnDay };
@@ -439,7 +459,8 @@ test('Apex 25K e UProfit DAY: só sai o que passa do safety net', () => {
 });
 
 test('Bulenox 25K e Apex 25K: US$ 1.000 de drawdown na avaliação', () => {
-  for (const id of [BULENOX_25K, APEX_25K]) {
+  // Apex: fronteira de um dia só (sem DLL além do drawdown).
+  for (const id of [APEX_25K]) {
     const firm = catalog(id);
     assert.equal(firm.maxDrawdownUsd, 1000, id);
     const status = (lossUsd: number) =>
@@ -447,6 +468,22 @@ test('Bulenox 25K e Apex 25K: US$ 1.000 de drawdown na avaliação', () => {
     assert.equal(status(-999.99), 'Em Andamento', id);
     assert.equal(status(-1000), 'Reprovado (Stop)', id);
   }
+  // Bulenox Momentum Option 2 (oficial) tem ainda DLL dura de US$ 600 na
+  // qualificação: um dia além disso encerra pela diária antes do drawdown.
+  // Dois dias sob a DLL cruzam os mesmos US$ 1.000 de drawdown.
+  const bulenox = catalog(BULENOX_25K);
+  assert.equal(bulenox.maxDrawdownUsd, 1000);
+  const statusOf = (entries: { id: string; mesaPnlUsd: number; intradayPeakOffsetUsd: number }[]) =>
+    runDailySimulation(entries, bulenox, arbitrage(bulenox), 0, false, undefined, false).status;
+  assert.equal(statusOf([{ id: 'd', mesaPnlUsd: -600, intradayPeakOffsetUsd: 0 }]), 'Reprovado (Stop)');
+  assert.equal(statusOf([
+    { id: 'd1', mesaPnlUsd: -599.99, intradayPeakOffsetUsd: 0 },
+    { id: 'd2', mesaPnlUsd: -400, intradayPeakOffsetUsd: 0 },
+  ]), 'Em Andamento');
+  assert.equal(statusOf([
+    { id: 'd1', mesaPnlUsd: -599.99, intradayPeakOffsetUsd: 0 },
+    { id: 'd2', mesaPnlUsd: -400.01, intradayPeakOffsetUsd: 0 },
+  ]), 'Reprovado (Stop)');
 });
 
 // ---------------------------------------------------------------------------
@@ -454,7 +491,9 @@ test('Bulenox 25K e Apex 25K: US$ 1.000 de drawdown na avaliação', () => {
 // ---------------------------------------------------------------------------
 
 test('regras sem confirmação oficial continuam como estavam', () => {
-  for (const [id, drawdownUsd] of [[BULENOX_25K, 1500], ['bulenox-momentum-50k', 2000], ['uprofit-25k-eod', 1500]] as const) {
+  // UProfit 25K não aparece em nenhuma tabela oficial DAY/DAY 2.0: o drawdown
+  // segue divulgado como ausente (null/unverified), nunca como regra verificada.
+  for (const [id, drawdownUsd] of [[BULENOX_25K, 1500], ['bulenox-momentum-50k', 2000], ['uprofit-25k-eod', null]] as const) {
     const rule = catalog(id).fundedRules.maxDrawdown;
     assert.deepEqual(
       [rule.amountUsd.value, rule.methodology, rule.lockOffsetUsd, rule.lockAfterFirstPayout, rule.resetAfterPayout, rule.lockTrigger],
@@ -462,6 +501,7 @@ test('regras sem confirmação oficial continuam como estavam', () => {
     );
   }
   assert.equal(catalog(BULENOX_25K).fundedRules.maxDrawdown.amountUsd.status, 'unverified');
+  assert.equal(catalog('uprofit-25k-eod').fundedRules.maxDrawdown.amountUsd.status, 'unverified');
 });
 
 test('os campos novos só existem nos presets verificados', () => {

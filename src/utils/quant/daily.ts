@@ -197,6 +197,9 @@ export function evaluateFloorBreach(args: {
   intradayWorstEquityUsd: number;
   intradayAdverseOffsetUsd: number;
   realTimeBreach?: boolean;
+  /** Contrato viola só estritamente abaixo do piso (FTMO 1-Step: "drops below").
+   *  Tocar exatamente o piso não viola. Ausente = tocar já viola. */
+  strictBelowBreach?: boolean;
 }): boolean {
   const {
     isIntradayMethodology,
@@ -206,13 +209,16 @@ export function evaluateFloorBreach(args: {
     intradayWorstEquityUsd,
     intradayAdverseOffsetUsd,
     realTimeBreach,
+    strictBelowBreach,
   } = args;
-  if (nextEquityUsd <= floorUsd) return true;
+  const breaches = (valueUsd: number, floorLevelUsd: number): boolean =>
+    strictBelowBreach ? valueUsd < floorLevelUsd - 1e-8 : valueUsd <= floorLevelUsd;
+  if (breaches(nextEquityUsd, floorUsd)) return true;
   if (!isIntradayMethodology) {
-    return Boolean(realTimeBreach) && intradayWorstEquityUsd <= floorBeforeUsd;
+    return Boolean(realTimeBreach) && breaches(intradayWorstEquityUsd, floorBeforeUsd);
   }
   const basisUsd = intradayAdverseOffsetUsd > 0 ? floorUsd : floorBeforeUsd;
-  return intradayWorstEquityUsd <= basisUsd;
+  return breaches(intradayWorstEquityUsd, basisUsd);
 }
 
 
@@ -412,12 +418,21 @@ export function runDailySimulation(
       intradayAdverseOffsetUsd: entry.intradayAdverseOffsetUsd,
       openingFloatingPnlUsd: entry.openingFloatingPnlUsd,
     });
-    netMesaPnlUsd = capDailyLossAtLimit({
-      netPnlUsd: netMesaPnlUsd,
-      dailyLossLimitUsd: activeRules.dailyLossLimit,
-      remainingDrawdownUsd: remainingToFloorBefore,
-      worstDailyLossUsd: observedWorstDailyLoss,
-    });
+    // strictBelowBreach: o fechamento é testado SEM o cap (a perda que o cap
+    // limita a US$ X até o piso pode ter cruzado o piso de verdade); os demais
+    // contratos mantêm o teste sobre a equity capada, como sempre.
+    const uncappedNetMesaPnlUsd = netMesaPnlUsd;
+    // strictBelowBreach: sem cap — a equity fecha abaixo do piso quando a perda
+    // cruza o piso (o cap pararia a equity exatamente no piso e o "abaixo"
+    // nunca aconteceria). O espelho do hedge segue capado à parte, abaixo.
+    netMesaPnlUsd = activeRules.ddRule.strictBelowBreach
+      ? netMesaPnlUsd
+      : capDailyLossAtLimit({
+          netPnlUsd: netMesaPnlUsd,
+          dailyLossLimitUsd: activeRules.dailyLossLimit,
+          remainingDrawdownUsd: remainingToFloorBefore,
+          worstDailyLossUsd: observedWorstDailyLoss,
+        });
 
     // O hedge espelha o P&L líquido operado na mesa. Em dias de perda, o TP do hedge na corretora
     // executa no limite máximo de stop/liquidação da mesa (slRiskDenominator), evitando lucro fantasma
@@ -455,7 +470,7 @@ export function runDailySimulation(
 
     const intradayWorstEquity = computeIntradayWorstEquity({
       openingEquityUsd: phaseEquity,
-      netMesaPnlUsd,
+      netMesaPnlUsd: activeRules.ddRule.strictBelowBreach ? uncappedNetMesaPnlUsd : netMesaPnlUsd,
       intradayAdverseOffsetUsd: entry.intradayAdverseOffsetUsd,
     });
 
@@ -514,12 +529,16 @@ export function runDailySimulation(
       !violationReason &&
       evaluateFloorBreach({
         isIntradayMethodology: isIntradayDd,
-        nextEquityUsd: nextEquity,
+        // strictBelow: fecha abaixo do piso só conta com a perda sem cap.
+        nextEquityUsd: activeRules.ddRule.strictBelowBreach
+          ? roundCurrency(phaseEquity + uncappedNetMesaPnlUsd)
+          : nextEquity,
         floorUsd,
         floorBeforeUsd: floorBefore,
         intradayWorstEquityUsd: intradayWorstEquity,
         intradayAdverseOffsetUsd: entry.intradayAdverseOffsetUsd ?? 0,
         realTimeBreach: activeRules.ddRule.realTimeBreach,
+        strictBelowBreach: activeRules.ddRule.strictBelowBreach,
       })
     ) {
       violationReason =

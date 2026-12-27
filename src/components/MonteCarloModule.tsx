@@ -5,6 +5,7 @@ import {
   ConsultIntent,
   FundedMethod101Inputs,
   MonteCarloSummary,
+  PayoutCycleHistory,
   PropFirmPreset,
   RandomSizingMode,
 } from '../types/quant';
@@ -77,6 +78,24 @@ export function MonteCarloModule({
   const [minDaysDivisor, setMinDaysDivisor] = useState<number>(Math.max(1, firm.minTradingDays));
   const [seedInput, setSeedInput] = useState<string>('202611');
   const [intradayAdverseOffsetUsd, setIntradayAdverseOffsetUsd] = useState<number>(0);
+  // FundingPips · histórico do ciclo (Striking/On Demand): AUSENTE = desconhecido
+  // e o On Demand fica bloqueado; ZERO só vale se declarado explicitamente.
+  const [fpHistoryDeclared, setFpHistoryDeclared] = useState<boolean>(false);
+  const [fpStrikeWarningsInput, setFpStrikeWarningsInput] = useState<string>('');
+  const [fpBestDayBeforeInput, setFpBestDayBeforeInput] = useState<string>('');
+  const payoutCycleHistory = useMemo<PayoutCycleHistory | undefined>(() => {
+    if (firm.firmId !== 'funding-pips' || !fpHistoryDeclared) return undefined;
+    const strikesRaw = fpStrikeWarningsInput.trim();
+    const bestDayRaw = fpBestDayBeforeInput.trim();
+    const strikes = strikesRaw === '' ? undefined : Number(strikesRaw);
+    const bestDay = bestDayRaw === '' ? undefined : Number(bestDayRaw);
+    return {
+      strikeWarnings:
+        strikes !== undefined && Number.isInteger(strikes) && strikes >= 0 ? strikes : undefined,
+      bestDayBeforeCycleUsd:
+        bestDay !== undefined && Number.isFinite(bestDay) && bestDay >= 0 ? bestDay : undefined,
+    };
+  }, [firm.firmId, fpHistoryDeclared, fpStrikeWarningsInput, fpBestDayBeforeInput]);
   const [runNonce, setRunNonce] = useState<number>(1);
   const [hoveredBinIndex, setHoveredBinIndex] = useState<number | null>(null);
   // R6 §8 · grade de sensibilidade de E em função do funded win rate (sob demanda)
@@ -118,6 +137,7 @@ export function MonteCarloModule({
       protectDoubleLoss,
       requireHedgeCoverageForPayout,
       executionCostPerDayUsd,
+      payoutCycleHistory,
     });
   }, [
     contractValidation,
@@ -142,6 +162,7 @@ export function MonteCarloModule({
     protectDoubleLoss,
     requireHedgeCoverageForPayout,
     executionCostPerDayUsd,
+    payoutCycleHistory,
   ]);
 
   useEffect(() => {
@@ -276,6 +297,13 @@ export function MonteCarloModule({
       requireHedgeCoverageForPayout,
       hedgeDuringFunded,
       funded101Enabled,
+      payoutCycleHistory:
+        payoutCycleHistory === undefined
+          ? undefined
+          : {
+              strikeWarnings: payoutCycleHistory.strikeWarnings ?? null,
+              bestDayBeforeCycleUsd: payoutCycleHistory.bestDayBeforeCycleUsd ?? null,
+            },
     });
   }, [
     numRuns,
@@ -295,6 +323,7 @@ export function MonteCarloModule({
     requireHedgeCoverageForPayout,
     hedgeDuringFunded,
     funded101Enabled,
+    payoutCycleHistory,
     onOptionsChange,
   ]);
 
@@ -388,6 +417,71 @@ export function MonteCarloModule({
         <span className="font-mono">{scenarioEvidence.registryVersion}</span> · matriz de
         evidências em <span className="font-mono">docs/audit/r3-scenario-evidence-matrix.md</span>
       </div>
+      {firm.firmId === 'funding-pips' && (
+        <div
+          role="status"
+          data-testid="mc-fundingpips-history"
+          className="rounded-lg border border-slate-300 bg-slate-50 px-4 py-2.5 text-xs leading-relaxed text-slate-600 dark:border-slate-700 dark:bg-[#0B0F17] dark:text-slate-300"
+        >
+          <span className="font-semibold text-slate-700 dark:text-slate-200">
+            FundingPips · Striking System / histórico do ciclo:
+          </span>{' '}
+          a Striking conta avisos por trade idea com perda ≥ 1% da conta Master — as simulações
+          nunca inventam avisos a partir de perdas genéricas. Avisos são cumulativos por toda a
+          vida da conta e nunca somem; sem declaração explícita, o On Demand fica bloqueado
+          (ausente ≠ zero). Tabela do ciclo: escolhido a partir de 07/12/2026 →
+          1º aviso corta o split pela metade, 2º deixa 20%, 3º encerra; escolhido antes →
+          1º aviso só é registrado, 2º metade, 3º 20%, 4º encerra. O lucro de trade ideas
+          avisadas é deduzido pela mesa (não modelado aqui). Sem máximo de recompensa publicado
+          para Standard/Pro — tetos permanecem desconhecidos, nunca ilimitados.
+          <div className="mt-2 flex flex-wrap items-center gap-3">
+            <label className="flex items-center gap-1.5">
+              <input
+                type="checkbox"
+                data-testid="mc-fp-history-declared"
+                checked={fpHistoryDeclared}
+                onChange={(event) => setFpHistoryDeclared(event.target.checked)}
+              />
+              Declaro o histórico da conta
+            </label>
+            <label className="flex items-center gap-1.5">
+              Avisos Striking acumulados
+              <input
+                type="number"
+                min={0}
+                step={1}
+                data-testid="mc-fp-strike-warnings"
+                value={fpStrikeWarningsInput}
+                onChange={(event) => setFpStrikeWarningsInput(event.target.value)}
+                disabled={!fpHistoryDeclared}
+                placeholder="não declarado"
+                className="w-28 rounded border border-slate-300 bg-white px-1.5 py-0.5 dark:border-slate-600 dark:bg-slate-900"
+              />
+            </label>
+            <label className="flex items-center gap-1.5">
+              Melhor dia antes do ciclo (US$)
+              <input
+                type="number"
+                min={0}
+                step={1}
+                data-testid="mc-fp-best-day-before"
+                value={fpBestDayBeforeInput}
+                onChange={(event) => setFpBestDayBeforeInput(event.target.value)}
+                disabled={!fpHistoryDeclared}
+                placeholder="não informado"
+                className="w-32 rounded border border-slate-300 bg-white px-1.5 py-0.5 dark:border-slate-600 dark:bg-slate-900"
+              />
+            </label>
+          </div>
+          <p className="mt-1.5">
+            {fpHistoryDeclared
+              ? payoutCycleHistory?.strikeWarnings !== undefined
+                ? `Avisos declarados: ${payoutCycleHistory.strikeWarnings} (vale para todas as simulações; nunca inferido).`
+                : 'Marque a declaração e informe os avisos acumulados — vazio continua desconhecido e bloqueia o On Demand.'
+              : 'Histórico não declarado: avisos desconhecidos (nunca presumidos zero); On Demand bloqueado.'}
+          </p>
+        </div>
+      )}
       {contractWarning.show && (
         <div
           role="status"
@@ -437,6 +531,7 @@ export function MonteCarloModule({
                 protectDoubleLoss,
                 requireHedgeCoverageForPayout,
                 executionCostPerDayUsd,
+                payoutCycleHistory,
               });
               return { p: pw, e: s.expectedNetUsd };
             });

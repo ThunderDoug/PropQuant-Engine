@@ -195,6 +195,11 @@ export interface DrawdownRule {
    *  piso. 'realized_profit' = lucro realizado (saldo de fechamento) de DD +
    *  lockOffsetUsd; até lá o piso segue o pico flutuante sem teto — ex.: Elite. */
   lockTrigger?: 'realized_profit';
+  /** Violação só quando o valor fica estritamente ABAIXO do piso ("drops below" —
+   *  FTMO 1-Step, Trading Objectives oficiais). Tocar exatamente o piso não viola.
+   *  Ausente = tocar o piso já viola (convenção dos demais programas). Por regra,
+   *  nunca por firma inteira: não generalizar para outros programas FTMO. */
+  strictBelowBreach?: boolean;
 }
 
 export interface ConsistencyRule {
@@ -245,6 +250,12 @@ export interface FundedAccountRules {
   /** O saque exige lucro líquido positivo no ciclo (desde o último saque) e a
    *  consistência funded é medida sobre esse lucro, não sobre o saldo acumulado. */
   requireCycleNetProfit?: boolean;
+  /** Dias qualificados (e a janela de consistência do ciclo, medida sobre os
+   *  mesmos dias) reiniciam após cada saque aprovado — exigência contratual do
+   *  programa (ex.: LucidFlex, Apex PA, Tradeify, Alpha Zero, FFF, FundedNext
+   *  Flex, FTMO 1-Step conta nova). Sem esta marca o lifecycle mantém os dias de
+   *  ciclos anteriores, divergindo do MC. Só com evidência do programa. */
+  resetQualifyingAfterPayout?: boolean;
   /** Lucro líquido mínimo do CICLO de saque (reinicia a cada saque) — ex.:
    *  LucidPro $500; LucidDirect 50K $3.000 no 1º ciclo e $2.500 nos seguintes. */
   cycleProfitGoalUsd?: CycleProfitGoal;

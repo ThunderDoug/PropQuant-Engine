@@ -592,7 +592,12 @@ export function runMonteCarloSimulation(
       }
 
       const isWin = rand() < (isFunded101Day ? fundedWinRate : evalWinRate);
-      let mesaPnlUsd = isWin ? tpUsd : -Math.min(slUsd, remainingToFloorBefore);
+      // strictBelowBreach: o piso é testado com a perda pretendida (sem o cap
+      // no espaço restante); tocar o piso pelo cap não encerra nesses contratos.
+      const uncappedMesaPnlUsd = isWin ? tpUsd : -slUsd;
+      // strictBelowBreach: a perda pretendida atravessa o piso (sem cap no
+      // espaço restante) — tocar exatamente o piso não encerra, cruzar encerra.
+      let mesaPnlUsd = isWin ? tpUsd : activeDdRule.strictBelowBreach ? -slUsd : -Math.min(slUsd, remainingToFloorBefore);
       const isIntraday =
         activeDdRule.methodology === 'trailing_intraday' ||
         activeDdRule.methodology === 'trailing_intraday_locked';
@@ -612,12 +617,14 @@ export function runMonteCarloSimulation(
         intradayAdverseOffsetUsd,
         openingFloatingPnlUsd: 0,
       });
-      mesaPnlUsd = capDailyLossAtLimit({
-        netPnlUsd: mesaPnlUsd,
-        dailyLossLimitUsd: activeDailyLoss,
-        remainingDrawdownUsd: remainingToFloorBefore,
-        worstDailyLossUsd: generatedWorstDailyLoss,
-      });
+      mesaPnlUsd = activeDdRule.strictBelowBreach
+        ? mesaPnlUsd
+        : capDailyLossAtLimit({
+            netPnlUsd: mesaPnlUsd,
+            dailyLossLimitUsd: activeDailyLoss,
+            remainingDrawdownUsd: remainingToFloorBefore,
+            worstDailyLossUsd: generatedWorstDailyLoss,
+          });
 
       // Same hedge mirror as runDailySimulation: on losing days the broker TP
       // executes at most at the day's stop/liquidation limit (slRiskDenominator),
@@ -674,7 +681,7 @@ export function runMonteCarloSimulation(
 
       const intradayWorstEquity = computeIntradayWorstEquity({
         openingEquityUsd: phaseEquity,
-        netMesaPnlUsd: mesaPnlUsd,
+        netMesaPnlUsd: activeDdRule.strictBelowBreach ? uncappedMesaPnlUsd : mesaPnlUsd,
         intradayAdverseOffsetUsd,
       });
       const activeDailyRule = isFunded
@@ -707,12 +714,13 @@ export function runMonteCarloSimulation(
       const violatedDaily = dailyBreach.isTerminalDailyBreach;
       const violatedFloor = evaluateFloorBreach({
         isIntradayMethodology: isIntraday,
-        nextEquityUsd: nextEquity,
+        nextEquityUsd: activeDdRule.strictBelowBreach ? phaseEquity + uncappedMesaPnlUsd : nextEquity,
         floorUsd,
         floorBeforeUsd: floorBefore,
         intradayWorstEquityUsd: intradayWorstEquity,
         intradayAdverseOffsetUsd: intradayAdverseOffsetUsd,
         realTimeBreach: activeDdRule.realTimeBreach,
+        strictBelowBreach: activeDdRule.strictBelowBreach,
       });
 
       if (violatedDaily || violatedFloor) {
@@ -829,7 +837,8 @@ export function runMonteCarloSimulation(
                 phaseEquity,
                 computePhaseDrawdownFloor(
                   firm.accountSize, activeDdLimit, activeDdRule, phaseHighWaterMark, true, phaseHighestCloseUsd
-                )
+                ),
+                activeDdRule.strictBelowBreach
               )
             ) {
               status = 'Reprovado (Stop)';
