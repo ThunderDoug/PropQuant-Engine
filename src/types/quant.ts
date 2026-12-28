@@ -887,6 +887,32 @@ export interface MonteCarloSummary {
   cashAccountingDisclosure: string;
   /** Runs que completaram o horizonte sem breach (lifecycle; 0 em first_payout). */
   completedAtHorizonCount: number;
+  /**
+   * R3.9 · Runs cuja conta CONTINUOU ABERTA no horizonte (`Jornada Concluída`
+   * em lifecycle, `Em Andamento` em first_payout). O caixa publicado para eles
+   * é apenas o realizado até o horizonte: **nenhum valor terminal é atribuído**.
+   */
+  openAtHorizonCount?: number;
+  /** R3.9 · Subconjunto acima que já estava na conta funded no horizonte. */
+  openFundedAtHorizonCount?: number;
+  /** R3.9 · % de runs abertos no horizonte sobre `numRuns`. */
+  openAtHorizonRatePct?: number;
+  /**
+   * R3.9 · Equity de TRADING médio das contas abertas no horizonte. Informativo:
+   * não é caixa, não é valor terminal e nunca é somado ao resultado.
+   */
+  avgOpenAccountTradingEquityUsd?: number;
+  /**
+   * R3.9 · Valor terminal atribuído a cada conta aberta no horizonte. É `0` por
+   * construção (não há modelo de liquidação/venda/continuação — de propósito).
+   */
+  terminalAccountValueUsd?: number;
+  /** R3.9 · Como o valor terminal é tratado ('none_zero_by_construction'). */
+  terminalValueAssumption?: 'none_zero_by_construction';
+  /** R3.9 · O caixa publicado é limitado ao horizonte (realizado, não avaliado). */
+  realizedCashIsHorizonBounded?: boolean;
+  /** R3.9 · Texto de divulgação da avaliação limitada ao horizonte. */
+  horizonValuationDisclosure?: string;
   evalPassRatePct: number;
   /**
    * R3.5 · taxa de SUCESSO do 1º payout = `payoutCount / numRuns` (mesmo

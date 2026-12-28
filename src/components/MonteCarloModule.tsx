@@ -696,6 +696,13 @@ export function MonteCarloModule({
           <div className="mt-1 text-[11px] leading-snug text-slate-500 dark:text-slate-400">
             {kpi.statDisclosure}
           </div>
+          {/* R3.9 · a fronteira do horizonte é dita ao lado do número */}
+          <div
+            data-testid="mc-horizon-valuation"
+            className="mt-1 text-[10px] leading-snug text-amber-700 dark:text-amber-400"
+          >
+            {kpi.horizonValuationDisclosure}
+          </div>
           <div
             className="mt-1 text-[11px] leading-snug font-mono text-sky-700 dark:text-sky-400"
             data-testid="mc-uncertainty"

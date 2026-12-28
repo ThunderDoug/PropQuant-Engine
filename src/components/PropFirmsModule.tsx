@@ -920,6 +920,16 @@ export function PropFirmsModule({
                             <div>bruto debitado: {show(cash?.grossAccountDebitUsd)}</div>
                             <div>líquido recebido: {show(cash?.netPayoutReceiptUsd)}</div>
                             <div>equity de trading final: {show(cash?.endingTradingEquityUsd)}</div>
+                            <div>
+                              abertas no horizonte:{' '}
+                              {sim.keyOutputs?.openAtHorizonCount == null
+                                ? 'não registrado'
+                                : `${sim.keyOutputs.openAtHorizonCount} (${
+                                    sim.keyOutputs.openAtHorizonRatePct?.toFixed(1) ?? '0.0'
+                                  }%) · valor terminal ${formatUsd(
+                                    sim.keyOutputs.terminalAccountValueUsd ?? 0
+                                  )}`}
+                            </div>
                           </>
                         );
                       })()}

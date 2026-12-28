@@ -405,6 +405,27 @@ export function buildMonteCarloStatisticalReport(summary: MonteCarloSummary): St
       })
     );
   }
+  if (summary.openAtHorizonCount !== undefined) {
+    // R3.9 · conta aberta no horizonte: caixa realizado, valor terminal zero.
+    rows.push(
+      proportionRow({
+        id: 'open_at_horizon',
+        label: 'Contas ainda ABERTAS no horizonte (valor terminal zero)',
+        estimand: 'P(run termina com a conta aberta)',
+        population: `todos os ${n} runs`,
+        successes: summary.openAtHorizonCount,
+        n,
+        notes: [
+          'o caixa desses runs é apenas o realizado; nenhum valor de liquidação/continuação é atribuído',
+          summary.openFundedAtHorizonCount !== undefined
+            ? `${summary.openFundedAtHorizonCount} já estavam na funded · equity de trading médio ${(
+                summary.avgOpenAccountTradingEquityUsd ?? 0
+              ).toFixed(2)} (informativo)`
+            : 'contagem por fase não registrada (resultado anterior a R3.9)',
+        ],
+      })
+    );
+  }
   if (summary.journeyMode === 'lifecycle') {
     rows.push(
       proportionRow({
@@ -439,7 +460,10 @@ export function buildMonteCarloStatisticalReport(summary: MonteCarloSummary): St
   const meanHalfWidth = (summary.meanCi95HighUsd - summary.meanCi95LowUsd) / 2;
   const meanRow: StatisticalRow = {
     id: 'mean_net_cash',
-    label: 'Caixa líquido consolidado por jornada (média)',
+    label:
+      summary.realizedCashIsHorizonBounded === true
+        ? 'Caixa líquido REALIZADO até o horizonte (média)'
+        : 'Caixa líquido consolidado por jornada (média)',
     kind: 'mean',
     estimand: 'E[caixa líquido consolidado de UMA jornada]',
     population: `${summary.statSampleSize} de ${n} runs (${summary.statPopulation})`,

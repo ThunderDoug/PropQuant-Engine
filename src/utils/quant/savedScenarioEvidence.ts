@@ -83,6 +83,12 @@ export interface KeyOutputsSnapshot {
   avgAssumedPaidNetPayoutUsd?: number;
   avgGrossAccountDebitUsd?: number;
   avgEndingTradingEquityUsd?: number;
+  /** R3.9 · contas abertas no horizonte e seu equity (informativo, fora do caixa). */
+  openAtHorizonCount?: number;
+  openAtHorizonRatePct?: number;
+  avgOpenAccountTradingEquityUsd?: number;
+  /** R3.9 · valor terminal atribuído (sempre 0 — nenhum modelo de avaliação). */
+  terminalAccountValueUsd?: number;
 }
 
 export interface CalibrationParamSnapshot {
@@ -153,6 +159,15 @@ export function buildKeyOutputs(summary: MonteCarloSummary): KeyOutputsSnapshot 
     avgAssumedPaidNetPayoutUsd: summary.avgAssumedPaidNetPayoutUsd,
     avgGrossAccountDebitUsd: summary.avgGrossAccountDebitUsd,
     avgEndingTradingEquityUsd: summary.avgEndingTradingEquityUsd,
+    // R3.9 · só aparecem quando o resumo tem a contagem (resultados novos).
+    ...(summary.openAtHorizonCount === undefined
+      ? {}
+      : {
+          openAtHorizonCount: summary.openAtHorizonCount,
+          openAtHorizonRatePct: summary.openAtHorizonRatePct ?? 0,
+          avgOpenAccountTradingEquityUsd: summary.avgOpenAccountTradingEquityUsd ?? 0,
+          terminalAccountValueUsd: summary.terminalAccountValueUsd ?? 0,
+        }),
   };
 }
 
