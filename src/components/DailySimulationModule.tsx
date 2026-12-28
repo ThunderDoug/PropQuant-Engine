@@ -682,6 +682,11 @@ export function DailySimulationModule({
                   >
                     Pico Flutuante Intradiário (+USD antes de fechar)
                   </label>
+                  {/* R3.10 · aqui o pico é OBSERVADO; no Monte Carlo é sintético. */}
+                  <p className="mt-1 text-[11px] leading-snug text-slate-500 dark:text-slate-400">
+                    Informado por você (dado observado) — nada é sorteado nesta simulação. O Monte Carlo, sem
+                    esse dado, usa pico sintético U(0,25; 0,85)×TP como premissa.
+                  </p>
                   <div className="relative mt-1.5">
                     <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 font-mono text-xs text-slate-400">
                       +$

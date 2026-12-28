@@ -21,6 +21,13 @@ import {
   hasReachedPayoutLimit,
 } from './eligibility';
 import { afterPayoutCycle } from './payoutCycle.ts';
+import {
+  describeIntradayPeakSource,
+  isIntradayDrawdownMethodology,
+  SYNTHETIC_INTRADAY_PEAK,
+  syntheticIntradayPeakOffsetUsd,
+  type IntradayPeakSource,
+} from './intradayPeak.ts';
 import { assertNoInputIssues, resolveMonteCarloInputs } from './inputValidation.ts';
 import {
   PAYOUT_INDUCED_CLOSURE_REASON,
@@ -117,6 +124,10 @@ export interface MonteCarloRunOutcome {
   /** R1 · líquido consolidado no momento do 1º payout (null se nenhum). */
   netAtFirstPayoutUsd?: number | null;
   terminalReason?: MonteCarloTerminalReason | null;
+  /** R3.10 · dias do run em que o pico intradiário SINTÉTICO foi usado. */
+  syntheticIntradayPeakDays?: number;
+  /** R3.10 · soma desses picos em USD (informativo; nunca entra no caixa). */
+  syntheticIntradayPeakSumUsd?: number;
 }
 
 /**
@@ -171,6 +182,9 @@ export function aggregateMonteCarloRuns(
   let openAtHorizonCount = 0;
   let openFundedAtHorizonCount = 0;
   let sumOpenEquity = 0;
+  // R3.10 · pico intradiário sintético: dias e soma, para publicar a premissa.
+  let syntheticIntradayPeakDays = 0;
+  let syntheticIntradayPeakSumUsd = 0;
 
   let positiveOutcomeCount = 0;
   let zeroOutcomeCount = 0;
@@ -185,6 +199,8 @@ export function aggregateMonteCarloRuns(
     sumGrossDebits += res.payoutsGrossDebitedUsd ?? 0;
     sumEndingEquity += res.endingTradingEquityUsd ?? 0;
     if (res.terminalReason === 'post_payout_drawdown_breached') closedByPayoutCount++;
+    syntheticIntradayPeakDays += res.syntheticIntradayPeakDays ?? 0;
+    syntheticIntradayPeakSumUsd += res.syntheticIntradayPeakSumUsd ?? 0;
 
     // R3.9 · aberta no horizonte = chegou ao fim da jornada sem stop
     // ('Jornada Concluída' em lifecycle, 'Em Andamento' em first_payout).
@@ -275,6 +291,10 @@ export function aggregateMonteCarloRuns(
   const stopCount = stopInEvalCount + stopInFundedCount;
   const avgOpenAccountTradingEquityUsd =
     openAtHorizonCount > 0 ? roundCurrency(sumOpenEquity / openAtHorizonCount) : 0;
+  const avgSyntheticIntradayPeakOffsetUsd =
+    syntheticIntradayPeakDays > 0 ? roundCurrency(syntheticIntradayPeakSumUsd / syntheticIntradayPeakDays) : 0;
+  const intradayPeakSource: IntradayPeakSource =
+    syntheticIntradayPeakDays > 0 ? SYNTHETIC_INTRADAY_PEAK.source : 'not_applicable';
   const avgPayoutNetUsd = payoutCount > 0
     ? roundCurrency((isLifecycle ? sumNetAtFirstPayout : sumPayoutNet) / payoutCount)
     : 0;
@@ -365,6 +385,10 @@ export function aggregateMonteCarloRuns(
     openAtHorizonCount,
     openFundedAtHorizonCount,
     avgOpenAccountTradingEquityUsd,
+    syntheticIntradayPeakDays,
+    avgSyntheticIntradayPeakOffsetUsd,
+    intradayPeakSource,
+    intradayPeakModelDisclosure: describeIntradayPeakSource(intradayPeakSource),
     avgNetAtFirstPayoutUsd: payoutCount > 0
       ? roundCurrency((isLifecycle ? sumNetAtFirstPayout : sumPayoutNet) / payoutCount)
       : null,
@@ -528,6 +552,9 @@ export function runMonteCarloSimulation(
     let stoppedInFunded = false;
     let maxBrokerOutlayUsd = feesPaidCumulativeUsd;
     let finalNetUsd = -feesPaidCumulativeUsd;
+    // R3.10 · dias em que o pico intradiário SINTÉTICO foi usado e sua soma.
+    let syntheticIntradayPeakDays = 0;
+    let syntheticIntradayPeakSumUsd = 0;
     let daysTaken = 0;
     const series: number[] = [];
     // B-01: o MC agora obedece breachMode soft com a MESMA semântica do daily
@@ -632,16 +659,19 @@ export function runMonteCarloSimulation(
 
       const isWin = rand() < (isFunded101Day ? fundedWinRate : evalWinRate);
       let mesaPnlUsd = isWin ? tpUsd : -Math.min(slUsd, remainingToFloorBefore);
-      const isIntraday =
-        activeDdRule.methodology === 'trailing_intraday' ||
-        activeDdRule.methodology === 'trailing_intraday_locked';
+      // R3.10 · a lista de metodologias vive em `intradayPeak.ts` (fonte única).
+      const isIntraday = isIntradayDrawdownMethodology(activeDdRule.methodology);
       const isTrailing =
         isIntraday ||
         activeDdRule.methodology === 'trailing_eod' ||
         activeDdRule.methodology === 'trailing_eod_locked';
 
+      // R3.10 · PICO SINTÉTICO (premissa, não observação): U(0,25; 0,85) × TP do
+      // dia, extraído para `intradayPeak.ts`. O ramo `trailing_eod` abaixo NÃO
+      // entra no piso — o sorteio é mantido só para não deslocar o PRNG
+      // (reprodutibilidade bit-a-bit).
       const intradayPeakOffsetUsd = isIntraday
-        ? Math.round(tpUsd * (0.25 + rand() * 0.6))
+        ? syntheticIntradayPeakOffsetUsd(tpUsd, rand)
         : isWin
         ? Math.round(tpUsd * (0.05 + rand() * 0.15))
         : 0;
@@ -687,6 +717,10 @@ export function runMonteCarloSimulation(
       let effectiveHwm = phaseHighWaterMark;
       if (isIntraday && intradayPeakOffsetUsd > 0) {
         effectiveHwm = Math.max(effectiveHwm, phaseEquity + intradayPeakOffsetUsd);
+        // R3.10 · só aqui o pico SINTÉTICO é de fato usado: o ramo `trailing_eod`
+        // sorteia um valor que nunca entra no piso (resíduo de PRNG) e não conta.
+        syntheticIntradayPeakDays += 1;
+        syntheticIntradayPeakSumUsd += intradayPeakOffsetUsd;
       }
 
       const nextEquity = phaseEquity + mesaPnlUsd;
@@ -948,6 +982,8 @@ export function runMonteCarloSimulation(
       endingTradingEquityUsd: phaseEquity,
       netAtFirstPayoutUsd,
       terminalReason,
+      syntheticIntradayPeakDays,
+      syntheticIntradayPeakSumUsd,
     };
     if (options.collectRunLedgers) {
       runLedgers.push({ status, terminalReason, dailyPnlUsd, payouts, endingTradingEquityUsd: phaseEquity });
@@ -965,6 +1001,10 @@ export function runMonteCarloSimulation(
     openAtHorizonCount,
     openFundedAtHorizonCount,
     avgOpenAccountTradingEquityUsd,
+    syntheticIntradayPeakDays,
+    avgSyntheticIntradayPeakOffsetUsd,
+    intradayPeakSource,
+    intradayPeakModelDisclosure,
     avgNetAtFirstPayoutUsd,
     avgPayoutsPerRun,
     avgAssumedPaidNetPayoutUsd,
@@ -1024,6 +1064,11 @@ export function runMonteCarloSimulation(
     openFundedAtHorizonCount,
     openAtHorizonRatePct: roundTo((openAtHorizonCount / numRuns) * 100, 2),
     avgOpenAccountTradingEquityUsd,
+    // R3.10 · pico intradiário é PREMISSA sintética, publicada com o resultado.
+    syntheticIntradayPeakDays,
+    avgSyntheticIntradayPeakOffsetUsd,
+    intradayPeakSource,
+    intradayPeakModelDisclosure,
     // R3.9: valor terminal atribuído a contas ainda abertas no horizonte — zero explícito.
     terminalAccountValueUsd: 0,
     terminalValueAssumption: 'none_zero_by_construction' as const,

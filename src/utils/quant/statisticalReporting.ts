@@ -541,6 +541,16 @@ export function buildMonteCarloStatisticalReport(summary: MonteCarloSummary): St
     'runs com `shared_stream` vêm de um único PRNG: independentes sob a hipótese de gerador válido; `per_run` torna a independência explícita',
     'IC de média supõe amostra aproximadamente simétrica; com caudas pesadas o Student-t fica otimista (bootstrap percentil disponível em `bootstrapCi95`)',
   ];
+  // R3.10 · o pico intradiário é premissa sintética: entra nas ressalvas do relatório.
+  if (summary.intradayPeakSource === 'synthetic_uniform_of_tp') {
+    caveats.push(
+      `pico intradiário SINTÉTICO em ${(summary.syntheticIntradayPeakDays ?? 0).toLocaleString(
+        'pt-BR'
+      )} dias-runs (U(0,25; 0,85)×TP, média ${(summary.avgSyntheticIntradayPeakOffsetUsd ?? 0).toFixed(
+        2
+      )}/dia): essa premissa sobe o piso trailing — não é dado observado e não há modelo intradiário do usuário nesta simulação`
+    );
+  }
   if (!paths.sumMatchesTotal) {
     caveats.push(
       `contagens de desfecho não fecham com o total (${paths.terminatedByStop}+${paths.atHorizon}+${paths.incomplete} ≠ ${paths.total}) — resumo inconsistente, intervalos não confiáveis`

@@ -42,6 +42,13 @@ export interface MonteCarloKpiDisplay {
    * continuaram abertas e por que elas recebem valor terminal ZERO.
    */
   horizonValuationDisclosure: string;
+  /**
+   * R3.10 · premissa do pico intradiário: sintética (sorteada) ou não aplicável.
+   * O texto diz explicitamente que não é dado observado.
+   */
+  intradayPeakDisclosure: string;
+  /** Resultado gravado antes da R3.10? (o pico sintético aparece como não registrado) */
+  intradayPeakNotRegistered: boolean;
   /** Divulgação do denominador/população usado pela média e percentis. */
   statDisclosure: string;
   /** Mediana P50 formatada com sinal. */
@@ -113,6 +120,20 @@ export function buildMonteCarloKpiDisplay(summary: MonteCarloSummary): MonteCarl
           )} (informativo, NÃO é caixa). Valor terminal atribuído a cada conta aberta: ` +
           `${formatUsdJustified(summary.terminalAccountValueUsd ?? 0, 'dólar')} — nenhum modelo de ` +
           `liquidação, venda ou continuação é inventado.`, 
+    // R3.10 · premissa sintética declarada AO LADO do resultado; resultado
+    // anterior à R3.10 não ganha número inventado (dias = 0 não é "não houve").
+    intradayPeakNotRegistered: summary.intradayPeakSource === undefined,
+    intradayPeakDisclosure:
+      summary.intradayPeakSource === undefined
+        ? 'Pico intradiário: não registrado (resultado anterior a R3.10) — o motor atual usa pico SINTÉTICO nas contas trailing intradiário.'
+        : summary.intradayPeakSource === 'synthetic_uniform_of_tp'
+          ? `Pico intradiário: SINTÉTICO (não observado) · ${(summary.syntheticIntradayPeakDays ?? 0).toLocaleString(
+              'pt-BR'
+            )} dias-runs sorteados em U(0,25; 0,85)×TP · média ${formatUsdJustified(
+              summary.avgSyntheticIntradayPeakOffsetUsd ?? 0,
+              'dólar'
+            )} por dia · essa premissa sobe o piso trailing e é limitação do resultado.`
+          : 'Pico intradiário: não se aplica (nenhum dia sob drawdown trailing intradiário) — nenhum pico foi sorteado nem usado.',
     evalPassPct: `${summary.evalPassRatePct.toFixed(1)}%`,
     stopOutPct: `${summary.stopOutRatePct.toFixed(1)}%`,
     expectedNet: formatUsd(summary.expectedNetUsd, true),

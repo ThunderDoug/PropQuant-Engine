@@ -89,6 +89,14 @@ export interface KeyOutputsSnapshot {
   avgOpenAccountTradingEquityUsd?: number;
   /** R3.9 · valor terminal atribuído (sempre 0 — nenhum modelo de avaliação). */
   terminalAccountValueUsd?: number;
+  /** R3.10 · o pico intradiário foi sorteado? ('synthetic_uniform_of_tp' = premissa). */
+  intradayPeakSource?: 'synthetic_uniform_of_tp' | 'not_applicable';
+  /** R3.10 · dias-runs com pico sintético (0 com `not_applicable`). */
+  syntheticIntradayPeakDays?: number;
+  /** R3.10 · pico sintético médio por dia, informativo. */
+  avgSyntheticIntradayPeakOffsetUsd?: number;
+  /** R3.10 · texto que nomeia a premissa do pico. */
+  intradayPeakModelDisclosure?: string;
 }
 
 export interface CalibrationParamSnapshot {
@@ -167,6 +175,15 @@ export function buildKeyOutputs(summary: MonteCarloSummary): KeyOutputsSnapshot 
           openAtHorizonRatePct: summary.openAtHorizonRatePct ?? 0,
           avgOpenAccountTradingEquityUsd: summary.avgOpenAccountTradingEquityUsd ?? 0,
           terminalAccountValueUsd: summary.terminalAccountValueUsd ?? 0,
+        }),
+    // R3.10 · premissa do pico intradiário, gravada com o resultado.
+    ...(summary.intradayPeakSource === undefined
+      ? {}
+      : {
+          intradayPeakSource: summary.intradayPeakSource,
+          syntheticIntradayPeakDays: summary.syntheticIntradayPeakDays ?? 0,
+          avgSyntheticIntradayPeakOffsetUsd: summary.avgSyntheticIntradayPeakOffsetUsd ?? 0,
+          intradayPeakModelDisclosure: summary.intradayPeakModelDisclosure ?? '',
         }),
   };
 }

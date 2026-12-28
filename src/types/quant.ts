@@ -519,8 +519,12 @@ export interface SavedSimulation {
   };
   /** Opções efetivas do Monte Carlo no momento do salvamento. */
   mcContext?: Record<string, unknown>;
-  /** Saídas-chave do MC (E, IC95, payout, neg, breach, horizonte, outlay). */
-  keyOutputs?: Record<string, number>;
+  /**
+   * Saídas-chave do MC (E, IC95, payout, neg, breach, horizonte, outlay).
+   * R3.10 · também carrega rótulos textuais de premissa (`intradayPeakSource`,
+   * `intradayPeakModelDisclosure`) — resultados antigos seguem só numéricos.
+   */
+  keyOutputs?: Record<string, number | string>;
   /** Referência do dataset associado (quando houver) — fingerprint incluído. */
   datasetRef?: {
     id: string;
@@ -913,6 +917,22 @@ export interface MonteCarloSummary {
   realizedCashIsHorizonBounded?: boolean;
   /** R3.9 · Texto de divulgação da avaliação limitada ao horizonte. */
   horizonValuationDisclosure?: string;
+  /**
+   * R3.10 · Dias (somados em todos os runs) em que o pico intradiário
+   * **SINTÉTICO** — `round(TP × U(0,25; 0,85))` — foi usado para subir o
+   * high-water mark de uma conta `trailing_intraday(_locked)`.
+   */
+  syntheticIntradayPeakDays?: number;
+  /** R3.10 · Pico sintético médio por dia (USD, informativo — nunca é caixa). */
+  avgSyntheticIntradayPeakOffsetUsd?: number;
+  /**
+   * R3.10 · De onde veio o pico intradiário: `'synthetic_uniform_of_tp'` quando
+   * o motor sorteou (premissa), `'not_applicable'` quando nenhum dia foi
+   * simulado sob drawdown trailing intradiário.
+   */
+  intradayPeakSource?: 'synthetic_uniform_of_tp' | 'not_applicable';
+  /** R3.10 · Texto que nomeia a premissa (ou a ausência dela) para o usuário. */
+  intradayPeakModelDisclosure?: string;
   evalPassRatePct: number;
   /**
    * R3.5 · taxa de SUCESSO do 1º payout = `payoutCount / numRuns` (mesmo
