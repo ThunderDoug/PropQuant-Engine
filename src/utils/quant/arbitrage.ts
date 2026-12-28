@@ -11,7 +11,7 @@ export function calculateArbitrage(inputs: ArbitrageInputs): ArbitrageOutputs {
     hedgeFactorMode = 'include_dd',
     drawdownUsd,
     evaluationFeeUsd,
-    activationFeeUsd = 0,
+    activationFeeUsd,
     additionalProfitUsd,
     totalTargetUsd,
     payoutGrossProfitUsd,
@@ -41,6 +41,10 @@ export function calculateArbitrage(inputs: ArbitrageInputs): ArbitrageOutputs {
       breakEvenProfitNeeded: 0,
     },
   });
+
+  if (activationFeeUsd === null) {
+    return emptyResult('Taxa de Ativação Funded não informada; informe um valor ou confirme explicitamente zero.');
+  }
 
   if (!Number.isFinite(drawdownUsd) || drawdownUsd <= 0) {
     return emptyResult('O Limite de Drawdown Total (DD) deve ser maior que $0.');

@@ -297,8 +297,11 @@ export function ArbitrageModule({
                   type="number"
                   min={0}
                   step="10"
-                  value={inputs.activationFeeUsd}
-                  onChange={(e) => updateField('activationFeeUsd', Number(e.target.value))}
+                  value={inputs.activationFeeUsd ?? ''}
+                  placeholder="não informada"
+                  onChange={(e) =>
+                    updateField('activationFeeUsd', e.target.value === '' ? null : Number(e.target.value))
+                  }
                   className="h-10 w-full rounded-lg border border-slate-300 bg-slate-50 pl-7 pr-3 font-mono text-sm text-slate-900 focus:border-emerald-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-[#0B0F17] dark:text-slate-100"
                 />
               </div>

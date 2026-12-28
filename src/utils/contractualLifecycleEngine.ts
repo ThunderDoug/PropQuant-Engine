@@ -13,7 +13,12 @@ import type {
   PayoutCycleHistory,
   SoftBreachEvent,
 } from '../types/quant.ts';
-import { capDailyLossAtLimit, evaluateDailyBreach, resolveDailyLossLimitUsd } from './quant/daily.ts';
+import {
+  capDailyLossAtLimit,
+  dailyLossProfitBasisUsd,
+  evaluateDailyBreach,
+  resolveDailyLossLimitUsd,
+} from './quant/daily.ts';
 import { getPayoutCycleTradingDays } from './quant/eligibility.ts';
 import { afterPayoutCycle, withStrikeWarnings } from './quant/payoutCycle.ts';
 import {
@@ -475,7 +480,11 @@ export function runContractualLifecycleSimulation(
             : resolveDailyLossLimitUsd(
                 phaseRules.dailyLoss,
                 phaseRules.dailyLossUsd,
-                state.highWaterMarkUsd - account.firm.accountSize
+                dailyLossProfitBasisUsd(
+                  phaseRules.dailyLoss,
+                  openingBalance - account.firm.accountSize,
+                  state.highWaterMarkUsd - account.firm.accountSize
+                )
               ),
       };
       const dailyLossUsed = dailyRules.dailyLossUsd === null ? 0 : Math.max(
@@ -645,6 +654,7 @@ export function runContractualLifecycleSimulation(
           state.highWaterMarkUsd = peakAfterPayout(account.firm.accountSize, dailyRules.drawdown, state.highWaterMarkUsd);
           if (account.firm.fundedRules.requireCycleNetProfit ||
               account.firm.fundedRules.resetQualifyingAfterPayout ||
+              account.firm.fundedRules.consistency.profitBasis === 'cycle_net_profit' ||
               (account.firm.firmId === 'funding-pips' && Boolean(account.firm.fundedRules.payoutCycleProfileId))) {
             // Qualifying days (and the cycle consistency window measured over
             // the same days) restart after an approved payout where the

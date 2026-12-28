@@ -39,13 +39,45 @@ import type {
 export function resolveDailyLossLimitUsd(
   rule: DailyLossRule,
   baseLimitUsd: number,
-  peakProfitUsd: number
+  profitUsd: number
 ): number {
+  const tiered = rule.tieredDailyLoss;
+  if (tiered) {
+    if (
+      tiered.status === 'missing' ||
+      !Array.isArray(tiered.tiers) ||
+      tiered.tiers.length === 0 ||
+      !Number.isFinite(profitUsd)
+    ) {
+      throw new Error('Cannot resolve an missing or invalid tiered daily-loss rule.');
+    }
+    const tiers = [...tiered.tiers].sort((a, b) => a.fromProfitUsd - b.fromProfitUsd);
+    const selected = [...tiers]
+      .reverse()
+      .find((tier) => Number.isFinite(tier.fromProfitUsd) && profitUsd >= tier.fromProfitUsd);
+    if (!selected || !Number.isFinite(selected.dailyLossLimitUsd) || selected.dailyLossLimitUsd <= 0) {
+      throw new Error('Cannot resolve an invalid tiered daily-loss rule.');
+    }
+    return selected.dailyLossLimitUsd;
+  }
+
   const { scaling } = rule;
-  if (!scaling || baseLimitUsd <= 0 || peakProfitUsd <= scaling.activationProfitUsd) {
+  if (!scaling || baseLimitUsd <= 0 || profitUsd <= scaling.activationProfitUsd) {
     return baseLimitUsd;
   }
-  return Math.max(baseLimitUsd, roundCurrency((peakProfitUsd * scaling.pctOfPeakProfit) / 100));
+  return Math.max(baseLimitUsd, roundCurrency((profitUsd * scaling.pctOfPeakProfit) / 100));
+}
+
+/**
+ * Apex PA tiers are reviewed at the previous end-of-day close. LucidScale and
+ * other existing scaling rules continue to use the phase high-water mark.
+ */
+export function dailyLossProfitBasisUsd(
+  rule: DailyLossRule,
+  balanceProfitUsd: number,
+  highWaterMarkProfitUsd: number
+): number {
+  return rule.tieredDailyLoss ? Math.max(0, balanceProfitUsd) : highWaterMarkProfitUsd;
 }
 
 /**
@@ -241,13 +273,23 @@ export function runDailySimulation(
   if (!contractValidation.isCompleteForSimulation) {
     throw new ContractIncompleteError(contractValidation.missingCriticalFields);
   }
+  if (arbitrageInputs.activationFeeUsd === null) {
+    throw new ContractIncompleteError([
+      'Taxa de Ativação Funded não informada; confirme explicitamente zero ou informe o valor',
+    ]);
+  }
   const isFeeOnly = (arbitrageInputs.hedgeFactorMode ?? 'include_dd') === 'fee_only';
   const evalFeeUsd = isFiniteNonNegative(arbitrageInputs.evaluationFeeUsd)
     ? roundCurrency(arbitrageInputs.evaluationFeeUsd)
     : firm.evaluationFeeUsd;
   const activationFeeUsd = isFiniteNonNegative(arbitrageInputs.activationFeeUsd)
     ? roundCurrency(arbitrageInputs.activationFeeUsd)
-    : firm.activationFeeUsd;
+    : firm.pricing.activationFee.value;
+  if (activationFeeUsd === null || !isFiniteNonNegative(activationFeeUsd)) {
+    throw new ContractIncompleteError([
+      'Taxa de Ativação Funded inválida ou desconhecida; nenhuma taxa zero foi assumida',
+    ]);
+  }
 
   const evalDdLimit = Math.max(
     1,
@@ -355,7 +397,11 @@ export function runDailySimulation(
       dailyLossLimit: resolveDailyLossLimitUsd(
         phaseRules.dailyLossRule,
         phaseRules.dailyLossLimit,
-        phaseHighWaterMark - firm.accountSize
+        dailyLossProfitBasisUsd(
+          phaseRules.dailyLossRule,
+          phaseEquity - firm.accountSize,
+          phaseHighWaterMark - firm.accountSize
+        )
       ),
     };
     const isHedgeActiveToday = activePhase !== 'Funded' || hedgeDuringFunded;

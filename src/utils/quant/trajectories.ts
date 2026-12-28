@@ -27,6 +27,7 @@ export function generateApprovalTrajectory(
   }
 ): DailyTradeEntry[] {
   const entries: DailyTradeEntry[] = [];
+  if (arbitrageInputs.activationFeeUsd === null) return entries;
   const p1Target =
     (firm.evaluationRules.phase1TargetUsd.value ?? firm.phase1TargetUsd) > 0
       ? (firm.evaluationRules.phase1TargetUsd.value ?? firm.phase1TargetUsd)
@@ -244,6 +245,7 @@ export function generateRandomTrajectory(
   hedgeFactor: number,
   options: RandomSimulationOptions = {}
 ): DailyTradeEntry[] {
+  if (arbitrageInputs.activationFeeUsd === null) return [];
   const { next: rand, seed } = createSeededPrng(options.seed);
   const sizingMode: RandomSizingMode = options.sizingMode ?? 'dd_max_meta_dias';
   const evalWinRate = Math.max(5, Math.min(95, options.winRatePct ?? 58)) / 100;

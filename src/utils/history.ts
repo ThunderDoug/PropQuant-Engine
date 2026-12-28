@@ -561,6 +561,18 @@ function asFiniteNumber(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 
+/** Custo de entrada histórico sem transformar taxa ausente em custo zero. */
+function historicalEntryCostUsd(snapshot: Record<string, unknown>): number | null {
+  const parse = (value: unknown): number | null => {
+    if (value === null || value === undefined || value === '') return null;
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : null;
+  };
+  const evaluationFee = parse(snapshotField(snapshot, ['evaluationFeeUsd']));
+  const activationFee = parse(snapshotField(snapshot, ['activationFeeUsd']));
+  return evaluationFee === null || activationFee === null ? null : evaluationFee + activationFee;
+}
+
 /** Resultado monetário do registro para ordenação/exibição (null quando não há). */
 export function recordResultUsd(record: HistoryRecord): number | null {
   const s = record.snapshot;
@@ -795,8 +807,7 @@ export function buildHistoryCsv(records: HistoryRecord[]): string {
               typeof snapshotField(s, ['ratings', 'economic']) === 'string'
                 ? snapshotField(s, ['ratings', 'economic']) as string
                 : rateEconomicViability(
-                    Number(snapshotField(s, ['evaluationFeeUsd']) ?? 0) +
-                      Number(snapshotField(s, ['activationFeeUsd']) ?? 0),
+                    historicalEntryCostUsd(s),
                     Number(snapshotField(s, ['drawdownUsd']) ?? 0),
                   ).economic,
               rateHedging(firmIdFromName(String(firm))).contractual,
@@ -829,7 +840,7 @@ export function buildHistoryJson(records: HistoryRecord[], exportedAt = new Date
         ? {
             ...record,
             ...rateEconomicViability(
-              Number(record.snapshot.evaluationFeeUsd ?? 0) + Number(record.snapshot.activationFeeUsd ?? 0),
+              historicalEntryCostUsd(record.snapshot),
               Number(record.snapshot.drawdownUsd ?? 0),
             ),
             ...rateHedging(firmIdFromName(record.snapshot.firmName)),

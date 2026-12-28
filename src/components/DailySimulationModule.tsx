@@ -118,6 +118,9 @@ export function DailySimulationModule({
   // (Todos os hooks já executaram acima — retorno seguro aqui.)
   if (!summary) {
     const missing = validateFirmContract(firm).missingCriticalFields;
+    if (arbitrageInputs.activationFeeUsd === null) {
+      missing.push('Taxa de Ativação Funded não informada; confirme explicitamente zero ou informe o valor');
+    }
     return (
       <div className="space-y-6">
         <div

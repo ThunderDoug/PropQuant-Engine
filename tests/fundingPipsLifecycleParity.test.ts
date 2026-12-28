@@ -99,4 +99,3 @@ test('unknown FundingPips cap blocks eligibility; missing or invalid profile fai
     assert.match(result.blockedReasons.join(' '), /profile selection|Unknown FundingPips/);
   }
 });
-

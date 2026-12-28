@@ -64,7 +64,7 @@ The $5,000 FXIFY total is counted on gross payouts. The amount is verified; coun
 | FXIFY Expert | same text in an archived copy of 2026-08-04. FXIFY Futures became Futureify on 2026-10-22 and [existing accounts keep their rules](https://futureify.com/blog/fxify-futures-becomes-futureify/). Expert is no longer sold, so the preset is labelled `LEGADO` and is kept |
 | Premier+ | current text. One FFF page lists a $2,000 drawdown without saying for which version, so $1,500 stays unverified |
 | Apex 25K | the $1,000 drawdown is in archived copies of [EOD evaluations](https://web.archive.org/web/20260325193319/https://apextraderfunding.com/help-center/eod-trailing-drawdown-accounts/eod-evaluations/) and [EOD performance accounts](https://web.archive.org/web/20260325193329/https://apextraderfunding.com/help-center/eod-trailing-drawdown-accounts/eod-performance-accounts-pa/) from 2026-03-25. The $26,100 safety net is in a copy of [EOD payouts](https://web.archive.org/web/20260504202951/https://apextraderfunding.com/help-center/eod-trailing-drawdown-accounts/eod-payouts/) from 2026-05-04. These are the earliest copies opened, not effective dates: no page says when the values started or which accounts they cover. **Do not read the old $1,500 and $1,600 as proven wrong for older accounts** |
-| UProfit DAY | pages dated 2025-06-11 and 2025-07-03. The preset pairs these DAY terms with DAY 2.0 pricing, and whether they apply to DAY 2.0 is not confirmed |
+| UProfit DAY | pages dated 2025-06-09 and 2025-07-03. The preset pairs these DAY terms with DAY 2.0 pricing, and whether they apply to DAY 2.0 is not confirmed |
 | Bulenox 25K | same amount on 2026-09-04; earlier values unknown |
 | Alpha Zero, Prime, Elite | current text, with no claim about older accounts |
 
@@ -74,7 +74,7 @@ Three presets carried a doubt that only this document mentioned. The product now
 
 | Preset | Rule | What is not known |
 |---|---|---|
-| `uprofit-day-eod-50k` | the $2,000 floor is `historical` (2025-06-11); the $2,500 safety net stays `unverified` (2025-07-03). The preset itself goes from `verified` to `unverified` | whether either applies to DAY 2.0, whose prices the preset uses. No DAY 2.0 rule was assumed |
+| `uprofit-day-eod-50k` | the $2,000 floor is `historical` (2025-06-09); the $2,500 safety net stays `unverified` (2025-07-03). The preset itself goes from `verified` to `unverified` | whether either applies to DAY 2.0, whose prices the preset uses. No DAY 2.0 rule was assumed |
 | `fxify-futures-expert-50k` | the $5,000 cap and the 60/70/80/90/100% progression stay `verified` | whether the cap counts gross or net payouts. Gross is an operational assumption |
 | `apex-25k-eod` | $1,000 in both phases and the $1,100 safety net stay `verified` | when they started, and which accounts they cover |
 

@@ -209,6 +209,18 @@ export function calculateContractualPayoff(
     );
   }
 
+  // Pure fail-closed boundary: an incomplete contract cannot produce contractual
+  // payout evidence, even when a caller supplies an explicit zero fee. This is a
+  // blocked result, not a global exception; optimization can still compare it.
+  if (!validation.isCompleteForSimulation) {
+    return blockedResult(
+      input,
+      validation.missingCriticalFields.map((field) => `Contract incomplete: ${field}`),
+      warnings,
+      false
+    );
+  }
+
   const cumulativeProfit = roundCurrency(
     accountState.cumulativeProfitUsd + scenarioOutcome.grossPnlUsd
   );

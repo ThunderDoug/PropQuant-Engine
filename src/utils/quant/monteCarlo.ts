@@ -8,6 +8,7 @@ import {
   capDailyLossAtLimit,
   computeIntradayWorstEquity,
   computeWorstDailyLossUsd,
+  dailyLossProfitBasisUsd,
   evaluateDailyBreach,
   evaluateFloorBreach,
   resolveDailyLossLimitUsd,
@@ -360,6 +361,11 @@ export function runMonteCarloSimulation(
   if (!contractValidation.isCompleteForSimulation) {
     throw new ContractIncompleteError(contractValidation.missingCriticalFields);
   }
+  if (arbitrageInputs.activationFeeUsd === null) {
+    throw new ContractIncompleteError([
+      'Taxa de Ativação Funded não informada; confirme explicitamente zero ou informe o valor',
+    ]);
+  }
   // R1 · default 'lifecycle' (jornada de vida); goldens legados pinam 'first_payout'.
   const journeyMode: 'first_payout' | 'lifecycle' = options.journeyMode ?? 'lifecycle';
   const { next: sharedRand, seed: seedUsed } = createSeededPrng(options.seed);
@@ -410,7 +416,12 @@ export function runMonteCarloSimulation(
     : firm.evaluationFeeUsd;
   const activationFee = isFiniteNonNegative(arbitrageInputs.activationFeeUsd)
     ? arbitrageInputs.activationFeeUsd
-    : firm.activationFeeUsd;
+    : firm.pricing.activationFee.value;
+  if (activationFee === null || !isFiniteNonNegative(activationFee)) {
+    throw new ContractIncompleteError([
+      'Taxa de Ativação Funded inválida ou desconhecida; nenhuma taxa zero foi assumida',
+    ]);
+  }
   const addProfit = isFiniteNonNegative(arbitrageInputs.additionalProfitUsd)
     ? arbitrageInputs.additionalProfitUsd
     : 0;
@@ -511,7 +522,11 @@ export function runMonteCarloSimulation(
       const activeDailyLoss = resolveDailyLossLimitUsd(
         activeDailyLossRule,
         activeDailyLossRule.amountUsd.value ?? 0,
-        phaseHighWaterMark - firm.accountSize
+        dailyLossProfitBasisUsd(
+          activeDailyLossRule,
+          phaseEquity - firm.accountSize,
+          phaseHighWaterMark - firm.accountSize
+        )
       );
       const isHedgeActiveToday = !isFunded || hedgeDuringFunded;
 

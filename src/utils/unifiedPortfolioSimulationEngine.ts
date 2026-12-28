@@ -28,8 +28,11 @@ export interface UnifiedPortfolioAccount extends JointAccountDefinition {
   hedgeRatio: number;
   /** Positive cumulative account loss threshold. */
   maxLossUsd: number;
-  /** Explicit upfront cash commitment (fees, activation, or other user-defined costs). */
-  upfrontCashCommitmentUsd?: number;
+  /**
+   * Explicit upfront cash commitment (fees, activation, or other user-defined
+   * costs). `null` is unknown, never zero.
+   */
+  upfrontCashCommitmentUsd?: number | null;
   /** P&L accumulated before the simulation horizon. */
   initialCumulativePnlUsd?: number;
 }
@@ -153,7 +156,17 @@ function validateConfig(config: UnifiedPortfolioSimulationConfig): void {
     if (!Number.isFinite(account.hedgeRatio) || account.hedgeRatio < 0) errors.push(`Account "${account.accountId}" hedgeRatio must be finite and non-negative.`);
     if (!Number.isFinite(account.maxLossUsd) || account.maxLossUsd <= 0) errors.push(`Account "${account.accountId}" maxLossUsd must be positive and finite.`);
     if (!Number.isFinite(account.accountState?.cumulativeProfitUsd)) errors.push(`Account "${account.accountId}" requires finite cumulative contractual P&L.`);
-    if (account.upfrontCashCommitmentUsd !== undefined && (!Number.isFinite(account.upfrontCashCommitmentUsd) || account.upfrontCashCommitmentUsd < 0)) errors.push(`Account "${account.accountId}" upfrontCashCommitmentUsd must be non-negative.`);
+    if (account.upfrontCashCommitmentUsd === null) {
+      errors.push(`Account "${account.accountId}" upfrontCashCommitmentUsd is unknown.`);
+    } else if (account.upfrontCashCommitmentUsd !== undefined && (!Number.isFinite(account.upfrontCashCommitmentUsd) || account.upfrontCashCommitmentUsd < 0)) {
+      errors.push(`Account "${account.accountId}" upfrontCashCommitmentUsd must be non-negative.`);
+    } else if (
+      account.upfrontCashCommitmentUsd === undefined &&
+      (account.firm.pricing.activationFee.value === null ||
+        account.firm.pricing.evaluationFee.value === null)
+    ) {
+      errors.push(`Account "${account.accountId}" omits upfrontCashCommitmentUsd while a contractual fee is unknown.`);
+    }
     if (account.initialCumulativePnlUsd !== undefined && !Number.isFinite(account.initialCumulativePnlUsd)) errors.push(`Account "${account.accountId}" initialCumulativePnlUsd must be finite.`);
   }
 

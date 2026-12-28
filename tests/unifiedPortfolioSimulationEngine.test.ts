@@ -107,3 +107,62 @@ test('rejects incomplete matrices, invalid ratios and unknown cash-flow account 
     scenarios: [{ ...flat, cashFlows: { UNKNOWN: { cashOutflowUsd: 1 } } }],
   }), /unknown account/);
 });
+
+test('rejects null or omitted commitments when a contractual fee is unknown', () => {
+  assert.throws(
+    () => run({ accounts: [{ ...accounts[0], upfrontCashCommitmentUsd: null }] }),
+    /upfrontCashCommitmentUsd is unknown/,
+  );
+  const unknownFeeFirm = {
+    ...firm,
+    pricing: {
+      ...firm.pricing,
+      activationFee: { ...firm.pricing.activationFee, value: null, status: 'missing' as const },
+    },
+  };
+  assert.throws(
+    () => run({
+      accounts: [{
+        ...accounts[0],
+        firm: unknownFeeFirm,
+        upfrontCashCommitmentUsd: undefined,
+      }],
+    }),
+    /omits upfrontCashCommitmentUsd while a contractual fee is unknown/,
+  );
+});
+
+test('explicit zero cash commitment cannot create Apex payout evidence', () => {
+  const apex = DEFAULT_PROP_FIRMS_2026.find((item) => item.id === 'apex-50k-eod-pa');
+  assert.ok(apex);
+  const result = run({
+    accounts: [{
+      ...accounts[0],
+      firmId: apex.firmId,
+      firm: apex,
+      accountState: {
+        phase: 'funded',
+        cumulativeProfitUsd: 10_000,
+        priorTradingDays: 5,
+        priorDailyPnlUsd: [100, 100, 100, 100, 100],
+      },
+      upfrontCashCommitmentUsd: 0,
+    }],
+    scenarios: [{
+      ...flat,
+      outcomes: {
+        'A-1': {
+          grossPnlUsd: 1_000,
+          outcomeType: 'win',
+          accountStatus: 'active',
+          payoutStatus: 'eligible',
+        },
+      },
+    }],
+    iterations: 1,
+    horizonPeriods: 1,
+    samplePathCount: 1,
+  });
+  assert.equal(result.expectedMaximumContractualPayoutOpportunityUsd, 0);
+  assert.equal(result.payoutOpportunityProbability, 0);
+});

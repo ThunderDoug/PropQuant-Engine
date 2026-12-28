@@ -37,19 +37,23 @@ export interface ClassifiedSimulation extends SavedSimulation {
 
 /** Anota cada simulação com sua classificação (aditivo — campos originais intactos). */
 export function classifySimulations(simulations: SavedSimulation[]): ClassifiedSimulation[] {
-  return simulations.map((sim) => ({
+  return simulations.map((sim) => {
+    const rawActivationFee = sim.arbitrageInputs.activationFeeUsd;
+    const activationFee = rawActivationFee == null || !Number.isFinite(rawActivationFee) ? null : rawActivationFee;
+    return {
     ...sim,
     dataClassification: SIMULATION_DATA_CLASSIFICATION,
     ratings: {
       ...rateEconomicViability(
-        sim.arbitrageInputs.evaluationFeeUsd + (sim.arbitrageInputs.activationFeeUsd ?? 0),
+        activationFee === null ? null : sim.arbitrageInputs.evaluationFeeUsd + activationFee,
         sim.arbitrageInputs.drawdownUsd,
       ),
       ...rateHedging(firmIdFromName(sim.firmName)),
     },
-    payoutCash: payoutCashFromKeyOutputs(sim.keyOutputs),
-    payoutCashDisclosure: PAYOUT_CASH_DISCLOSURE,
-  }));
+      payoutCash: payoutCashFromKeyOutputs(sim.keyOutputs),
+      payoutCashDisclosure: PAYOUT_CASH_DISCLOSURE,
+    };
+  });
 }
 
 export interface ExportedScenarioClassification {

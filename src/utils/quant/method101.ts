@@ -22,7 +22,9 @@ export function calculateFundedMethod101(
       ? customPointValueUsd
       : (spec?.pointValuePerStandardLot ?? 1);
 
+  const missingActivationFee = arbitrageInputs.activationFeeUsd === null;
   if (
+    missingActivationFee ||
     !Number.isFinite(inputs.shortTargetUsd) ||
     inputs.shortTargetUsd <= 0 ||
     !Number.isFinite(inputs.remainingDrawdownUsd) ||
@@ -34,8 +36,9 @@ export function calculateFundedMethod101(
   ) {
     return {
       isValid: false,
-      validationError:
-        'Alvo curto, drawdown remanescente, stop loss em pontos e valor do ponto devem ser maiores que zero.',
+      validationError: missingActivationFee
+        ? 'Taxa de Ativação Funded não informada; confirme explicitamente zero ou informe o valor.'
+        : 'Alvo curto, drawdown remanescente, stop loss em pontos e valor do ponto devem ser maiores que zero.',
       effectiveHedgeFactor: 0,
       propFirmLot: 0,
       brokerHedgeLot: 0,
@@ -61,7 +64,10 @@ export function calculateFundedMethod101(
   const isFeeOnly = (arbitrageInputs.hedgeFactorMode ?? 'include_dd') === 'fee_only';
   const totalFees =
     (isFiniteNonNegative(arbitrageInputs.evaluationFeeUsd) ? arbitrageInputs.evaluationFeeUsd : 0) +
-    (isFiniteNonNegative(arbitrageInputs.activationFeeUsd) ? arbitrageInputs.activationFeeUsd : 0);
+    (arbitrageInputs.activationFeeUsd !== null &&
+    isFiniteNonNegative(arbitrageInputs.activationFeeUsd)
+      ? arbitrageInputs.activationFeeUsd
+      : 0);
 
   const effectiveHedgeFactor = protectDoubleLoss
     ? roundTo(

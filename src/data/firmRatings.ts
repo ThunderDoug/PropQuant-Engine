@@ -33,10 +33,10 @@ export interface FirmRatings {
 export const ECONOMIC_BANDS = { favorableMaxPct: 7.5, moderateMaxPct: 15 } as const;
 
 export function rateEconomicViability(
-  entryCostUsd: number,
+  entryCostUsd: number | null | undefined,
   drawdownUsd: number
 ): Pick<FirmRatings, 'economic' | 'entryCostPct'> {
-  if (!Number.isFinite(entryCostUsd) || entryCostUsd < 0 || !(drawdownUsd > 0)) {
+  if (entryCostUsd == null || !Number.isFinite(entryCostUsd) || entryCostUsd < 0 || !(drawdownUsd > 0)) {
     return { economic: 'Não calculada', entryCostPct: null };
   }
   const entryCostPct = Math.round((entryCostUsd / drawdownUsd) * 1000) / 10;
@@ -68,10 +68,15 @@ export function rateHedging(
 }
 
 export function rateFirm(
-  firm: Pick<PropFirmPreset, 'firmId' | 'evaluationFeeUsd' | 'activationFeeUsd' | 'maxDrawdownUsd'>
+  firm: Pick<PropFirmPreset, 'firmId' | 'evaluationFeeUsd' | 'activationFeeUsd' | 'maxDrawdownUsd'> & {
+    pricing?: PropFirmPreset['pricing'];
+  }
 ): FirmRatings {
+  const evaluationFee = firm.pricing ? firm.pricing.evaluationFee.value : firm.evaluationFeeUsd;
+  const activationFee = firm.pricing ? firm.pricing.activationFee.value : firm.activationFeeUsd;
+  const entryCost = evaluationFee == null || activationFee == null ? null : evaluationFee + activationFee;
   return {
-    ...rateEconomicViability(firm.evaluationFeeUsd + firm.activationFeeUsd, firm.maxDrawdownUsd),
+    ...rateEconomicViability(entryCost, firm.maxDrawdownUsd),
     ...rateHedging(firm.firmId),
   };
 }

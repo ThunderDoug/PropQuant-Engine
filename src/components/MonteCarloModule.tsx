@@ -106,6 +106,7 @@ export function MonteCarloModule({
   }, [firm.id, firm.minTradingDays]);
 
   const contractValidation = useMemo(() => validateFirmContract(firm), [firm]);
+  const scenarioEvidence = useMemo(() => buildScenarioEvidence(firm), [firm]);
 
   const parsedSeed = useMemo(() => {
     const trimmed = seedInput.trim();
@@ -117,7 +118,7 @@ export function MonteCarloModule({
   const summary = useMemo(() => {
     // Fail-closed: o motor lança ContractIncompleteError para contrato
     // incompleto — nunca chega a rodar sem os campos críticos.
-    if (!contractValidation.isCompleteForSimulation) return null;
+    if (!contractValidation.isCompleteForSimulation || arbitrageInputs.activationFeeUsd === null) return null;
     const effectiveSeed = parsedSeed !== undefined ? parsedSeed + (runNonce - 1) : undefined;
     return runMonteCarloSimulation(firm, arbitrageInputs, hedgeFactor, {
       numRuns,
@@ -214,6 +215,8 @@ export function MonteCarloModule({
           plan: firm.model,
           contractVersion: firm.contractVersion,
           failureReason: 'contract_incomplete',
+          ruleCaveats: joinRuleCaveats(contractValidation.ruleCaveats),
+          missingCriticalFields: contractValidation.missingCriticalFields,
           versions: { app: APP_VERSION, engine: ENGINE_VERSION },
         },
       });
@@ -339,10 +342,32 @@ export function MonteCarloModule({
           <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" />
           <div>
             <span className="font-semibold">Simulação Monte Carlo bloqueada — contrato incompleto (fail-closed):</span>{' '}
-            {contractValidation.missingCriticalFields.join(' · ') || 'Campos críticos do contrato ausentes.'} Complete os dados
-            contratuais para habilitar a simulação.
+            {contractValidation.missingCriticalFields.join(' · ')}
+            {arbitrageInputs.activationFeeUsd === null
+              ? ' Taxa de Ativação Funded não informada; confirme explicitamente zero ou informe o valor.'
+              : contractValidation.missingCriticalFields.length === 0
+                ? ' Campos críticos do contrato ausentes.'
+                : ''}{' '}
+            Complete os dados contratuais para habilitar a simulação.
           </div>
         </div>
+        <div
+          role="status"
+          data-testid="mc-evidence-summary"
+          className="rounded-lg border border-slate-300 bg-slate-50 px-4 py-2.5 text-xs text-slate-600 dark:border-slate-700 dark:bg-[#0B0F17] dark:text-slate-300"
+        >
+          <span className="font-semibold">Premissas do cenário:</span> {scenarioEvidence.label} ·
+          registro <span className="font-mono">{scenarioEvidence.registryVersion}</span>
+        </div>
+        {contractValidation.ruleCaveats.length > 0 && (
+          <div
+            role="status"
+            className="rounded-xl border border-dashed border-amber-500/50 bg-amber-500/5 px-4 py-3 text-xs text-amber-800 dark:border-amber-500/50 dark:text-amber-200"
+          >
+            <span className="font-semibold">Regras e premissas a confirmar:</span>{' '}
+            {contractValidation.ruleCaveats.join(' · ')}
+          </div>
+        )}
       </div>
     );
   }
@@ -400,10 +425,6 @@ export function MonteCarloModule({
   const maxHistCount = Math.max(1, ...summary.histogram.map((b) => b.count));
   const kpi = buildMonteCarloKpiDisplay(summary);
   const contractWarning = buildContractWarningDisplay(contractValidation.unverifiedWarnings);
-  // R3 · qualidade de evidência do cenário (registro + contrato) — rótulo
-  // honesto: lacunas nunca são apresentadas como previsão validada.
-  const scenarioEvidence = useMemo(() => buildScenarioEvidence(firm), [firm]);
-
   return (
     <div className="space-y-8">
       <div

@@ -54,8 +54,10 @@ export function exportSimulationsToCsv(simulations: SavedSimulation[]): string {
   const rows = simulations.map((sim) => {
     const cash = payoutCashFromKeyOutputs(sim.keyOutputs);
     const hedging = rateHedging(firmIdFromName(sim.firmName));
+    const rawActivationFee = sim.arbitrageInputs.activationFeeUsd;
+    const activationFee = rawActivationFee == null || !Number.isFinite(rawActivationFee) ? null : rawActivationFee;
     const { economic } = rateEconomicViability(
-      sim.arbitrageInputs.evaluationFeeUsd + (sim.arbitrageInputs.activationFeeUsd ?? 0),
+      activationFee === null ? null : sim.arbitrageInputs.evaluationFeeUsd + activationFee,
       sim.arbitrageInputs.drawdownUsd,
     );
     return [
@@ -66,7 +68,7 @@ export function exportSimulationsToCsv(simulations: SavedSimulation[]): string {
     sanitizeCsvCell(sim.contractVersion ?? 'legacy'),
     sanitizeCsvCell(sim.arbitrageInputs.drawdownUsd.toFixed(2)),
     sanitizeCsvCell(sim.arbitrageInputs.evaluationFeeUsd.toFixed(2)),
-    sanitizeCsvCell((sim.arbitrageInputs.activationFeeUsd ?? 0).toFixed(2)),
+    sanitizeCsvCell(activationFee === null ? '' : activationFee.toFixed(2)),
     sanitizeCsvCell(sim.arbitrageInputs.additionalProfitUsd.toFixed(2)),
     sanitizeCsvCell(sim.arbitrageInputs.totalTargetUsd.toFixed(2)),
     sanitizeCsvCell(sim.hedgeFactor.toFixed(4)),

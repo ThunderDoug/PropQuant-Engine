@@ -116,7 +116,7 @@ export default function App() {
       hedgeFactorMode: 'include_dd',
       drawdownUsd: first.maxDrawdownUsd,
       evaluationFeeUsd: first.evaluationFeeUsd,
-      activationFeeUsd: first.activationFeeUsd,
+        activationFeeUsd: first.pricing.activationFee.value,
       additionalProfitUsd: 150,
       totalTargetUsd: first.phase1TargetUsd + first.phase2TargetUsd,
       payoutGrossProfitUsd: 4000,
@@ -171,7 +171,7 @@ export default function App() {
         hedgeFactorMode: 'include_dd',
         drawdownUsd: initialPreset.maxDrawdownUsd,
         evaluationFeeUsd: initialPreset.evaluationFeeUsd,
-        activationFeeUsd: initialPreset.activationFeeUsd,
+        activationFeeUsd: initialPreset.pricing.activationFee.value,
         additionalProfitUsd: 150,
         totalTargetUsd:
           initialPreset.phase1TargetUsd + initialPreset.phase2TargetUsd,
@@ -265,7 +265,9 @@ export default function App() {
 
   const dailySummary = useMemo(
     () =>
-      activeFirm && contractValidation?.isCompleteForSimulation
+      activeFirm &&
+      contractValidation?.isCompleteForSimulation &&
+      arbitrageInputs.activationFeeUsd !== null
         ? runDailySimulation(
             dailyEntries,
             activeFirm,
@@ -319,7 +321,7 @@ export default function App() {
       ...arbitrageInputs,
       drawdownUsd: firm.maxDrawdownUsd,
       evaluationFeeUsd: firm.evaluationFeeUsd,
-      activationFeeUsd: firm.activationFeeUsd,
+      activationFeeUsd: firm.pricing.activationFee.value,
       totalTargetUsd: totalTarget,
       profitSplitPct: firm.profitSplitPct,
       refundOnFirstPayout: firm.refundOnFirstPayout,
@@ -411,7 +413,7 @@ export default function App() {
   };
 
   const handleSaveSimulation = () => {
-    if (!activeFirm) return;
+    if (!activeFirm || !arbitrageOutputs.isValid) return;
     const record: SavedSimulation = {
       id: `sim-${Date.now()}`,
       createdAt: new Date().toISOString(),
@@ -614,6 +616,9 @@ export default function App() {
           execution: { ...LOCAL_PAPER_EXECUTION },
           firmName: activeFirm.name,
           plan: activeFirm.model,
+          contractVersion: activeFirm.contractVersion,
+          ruleCaveats: joinRuleCaveats(contractValidation.ruleCaveats),
+          missingCriticalFields: contractValidation.missingCriticalFields,
           error: error instanceof Error ? error.message : String(error),
           versions: { app: APP_VERSION, engine: ENGINE_VERSION },
         },
@@ -631,7 +636,7 @@ export default function App() {
   const handleLoadSimulation = (sim: SavedSimulation) => {
     setArbitrageInputs({
       ...sim.arbitrageInputs,
-      activationFeeUsd: sim.arbitrageInputs.activationFeeUsd ?? 0,
+      activationFeeUsd: sim.arbitrageInputs.activationFeeUsd ?? null,
       hedgeFactorMode: sim.arbitrageInputs.hedgeFactorMode ?? 'include_dd',
     });
     setTradeSizingInputs((prev) => ({ ...prev, instrumentId: sim.instrumentId }));
@@ -661,27 +666,32 @@ export default function App() {
             drawdownFunded: activeFirm.fundedRules.maxDrawdown,
             consistenciaAvaliacao: activeFirm.evaluationRules.consistency,
             consistenciaFunded: activeFirm.fundedRules.consistency,
-            taxaAtivacaoUSD: activeFirm.activationFeeUsd,
+            taxaAtivacaoUSD: activeFirm.pricing.activationFee.value,
+            taxaAtivacaoStatus: activeFirm.pricing.activationFee.status,
+            taxaAtivacaoMotivo: activeFirm.pricing.activationFee.missingReason ?? null,
             bufferLucroFundedUSD: activeFirm.fundedRules.profitBufferUsd.value,
             diasMinimos: activeFirm.minTradingDays,
             // Independentes: proibição contratual não rebaixa a econômica.
             avaliacoes: rateFirm(activeFirm),
             statusVerificacao: activeFirm.verificationStatus,
             camposAusentesCriticos: contractValidation?.missingCriticalFields ?? [],
+            ressalvasContrato: contractValidation?.ruleCaveats ?? [],
+            avisosContrato: contractValidation?.unverifiedWarnings ?? [],
+            camposPremissasDoUsuario: contractValidation?.userAssumedFields ?? [],
             politicaDaMesa:
               getFirmPolicyAlert(activeFirm.firmId) ?? getHedgingAssessment(activeFirm.firmId).notice,
           }
         : null,
       modulo1Arbitragem: {
         entradas: arbitrageInputs,
-        fatorHedgeF: Number(arbitrageOutputs.hedgeFactor.toFixed(4)),
-        cenarioAReprovacaoLiquido: Number(arbitrageOutputs.scenarioA.netResult.toFixed(2)),
-        cenarioBPrimeiroPayoutLiquido: Number(
-          arbitrageOutputs.scenarioB.firstPayoutNet.toFixed(2)
-        ),
-        cenarioBPayoutsSeguintes: Number(
-          arbitrageOutputs.scenarioB.subsequentPayoutNet.toFixed(2)
-        ),
+        fatorHedgeF: arbitrageOutputs.isValid ? Number(arbitrageOutputs.hedgeFactor.toFixed(4)) : null,
+        cenarioAReprovacaoLiquido: arbitrageOutputs.isValid ? Number(arbitrageOutputs.scenarioA.netResult.toFixed(2)) : null,
+        cenarioBPrimeiroPayoutLiquido: arbitrageOutputs.isValid
+          ? Number(arbitrageOutputs.scenarioB.firstPayoutNet.toFixed(2))
+          : null,
+        cenarioBPayoutsSeguintes: arbitrageOutputs.isValid
+          ? Number(arbitrageOutputs.scenarioB.subsequentPayoutNet.toFixed(2))
+          : null,
       },
       modulo2TradeATrade: {
         ativo: tradeSizingInputs.instrumentId,

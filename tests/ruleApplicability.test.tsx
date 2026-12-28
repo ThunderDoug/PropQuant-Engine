@@ -65,7 +65,7 @@ test('UProfit DAY 50K: o piso de 2025 é evidência histórica, não regra verif
   assert.equal(maxDrawdown.amountUsd.status, 'historical');
   assert.equal(profitBufferUsd.status, 'unverified');
   assert.notEqual(firm.verificationStatus, 'verified');
-  assert.equal(maxDrawdown.amountUsd.uncertainApplicability!.earliestSourceDate, '2025-06-11');
+  assert.equal(maxDrawdown.amountUsd.uncertainApplicability!.earliestSourceDate, '2025-06-09');
   assert.equal(profitBufferUsd.uncertainApplicability!.earliestSourceDate, '2025-07-03');
   for (const item of collectContractEvidence(firm).filter((e) => e.sourceUrl?.includes('uprofit.com'))) {
     assert.notEqual(item.status, 'verified', item.id);
@@ -157,8 +157,12 @@ test('as ressalvas chegam ao preset, à simulação e ao portfólio; os outros 5
     };
     for (const [screen, html] of Object.entries(shown)) assert.ok(html.includes(text!), `${id}: ${screen}`);
 
-    const daily = runDailySimulation([], firm, arbitrage(firm), 1, false);
-    assert.ok(daily.contractValidation.unverifiedWarnings.includes(text!), `${id}: diária`);
+    if (!validateFirmContract(firm).isCompleteForSimulation) {
+      assert.throws(() => runDailySimulation([], firm, arbitrage(firm), 1, false), /Taxa de Ativação Funded/, `${id}: diária bloqueada`);
+    } else {
+      const daily = runDailySimulation([], firm, arbitrage(firm), 1, false);
+      assert.ok(daily.contractValidation.unverifiedWarnings.includes(text!), `${id}: diária`);
+    }
   }
 });
 
@@ -249,7 +253,9 @@ test('editar o preset: o valor digitado perde a ressalva dele, o resto continua 
 });
 
 test('a evidência não entra na conta: com tudo "verified", os resultados são os mesmos', () => {
-  for (const id of AFFECTED) {
+  // Apex 25K está incompletamente precificado; ele é testado como bloqueado,
+  // não com uma taxa inventada para contornar o gate.
+  for (const id of AFFECTED.filter((id) => id !== APEX)) {
     const firm = catalog(id);
     const plain = catalog(id);
     plain.verificationStatus = 'verified';

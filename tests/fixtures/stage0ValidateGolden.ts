@@ -381,7 +381,7 @@ export const STAGE0_VALIDATE_GOLDEN: readonly Stage0ValidateGoldenEntry[] = [
     "unverifiedWarnings": [
       "Buffer de Lucro (Funded) pendente de verificação oficial",
       "Teto de Payout pendente de verificação oficial",
-      "Versão da conta não confirmada: as páginas oficiais são da DAY de 2025 e não dizem se valem para a DAY 2.0, cujos preços o preset usa (Drawdown Máximo (Funded), fonte de 2025-06-11; Consistência (Funded), fonte de 2025-07-03; Buffer de Lucro (Funded), fonte de 2025-07-03)"
+      "Versão da conta não confirmada: as páginas oficiais são da DAY de 2025 e não dizem se valem para a DAY 2.0, cujos preços o preset usa (Drawdown Máximo (Funded), fonte de 2025-06-09; Consistência (Avaliação), fonte de 2025-06-09; Consistência (Funded), fonte de 2025-07-03; Buffer de Lucro (Funded), fonte de 2025-07-03)"
     ],
     "userAssumedFields": [],
     "verificationStatus": "unverified",
@@ -395,11 +395,11 @@ export const STAGE0_VALIDATE_GOLDEN: readonly Stage0ValidateGoldenEntry[] = [
     "accountSize": 50000,
     "name": "Apex Trader Funding",
     "model": "50K EOD PA (Nov/2026)",
-    "isCompleteForSimulation": true,
-    "missingCriticalFields": [],
-    "unverifiedWarnings": [
-      "Taxa de Ativação Funded ausente (Ativação/mensalidade PA não incluída no promo $35)"
+    "isCompleteForSimulation": false,
+    "missingCriticalFields": [
+      "Taxa de Ativação Funded (Ativação/mensalidade PA não incluída no promo $35)"
     ],
+    "unverifiedWarnings": [],
     "userAssumedFields": [],
     "verificationStatus": "unverified",
     "viability": "Moderada",
@@ -878,10 +878,11 @@ export const STAGE0_VALIDATE_GOLDEN: readonly Stage0ValidateGoldenEntry[] = [
     "accountSize": 25000,
     "name": "Apex Trader Funding",
     "model": "25K EOD PA",
-    "isCompleteForSimulation": true,
-    "missingCriticalFields": [],
+    "isCompleteForSimulation": false,
+    "missingCriticalFields": [
+      "Taxa de Ativação Funded (Ativação da PA é obrigatória dentro de 7 dias, mas o valor não foi publicado; não é zero)"
+    ],
     "unverifiedWarnings": [
-      "Taxa de Ativação Funded ausente (Taxa PA não incluída no promo $29)",
       "Versão da conta não confirmada: não há data oficial conhecida para o início dos valores atuais, e uma conta 25K mais antiga pode ter outros (Drawdown Máximo (Avaliação), fonte de 2026-03-25; Drawdown Máximo (Funded), fonte de 2026-03-25; Buffer de Lucro (Funded), fonte de 2026-05-04)"
     ],
     "userAssumedFields": [],

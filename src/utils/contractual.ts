@@ -2,6 +2,8 @@ import type {
   ArbitrageViability,
   ConsistencyMethodology,
   ConsistencyRule,
+  ConsistencyLimitComparison,
+  ConsistencyProfitBasis,
   ContractualPricing,
   ContractualValidationResult,
   ContractualValue,
@@ -212,7 +214,9 @@ export function makeConsistencyRule(
   methodology: ConsistencyMethodology,
   status?: VerificationStatus,
   effectiveDate = '2026-11-01',
-  missingReason?: string
+  missingReason?: string,
+  limitComparison?: ConsistencyLimitComparison,
+  profitBasis?: ConsistencyProfitBasis
 ): ConsistencyRule {
   // Decisão obrigatória 2: methodology 'none' com status omitido NÃO nasce
   // 'verified' — exige evidência explícita de que a regra não existe.
@@ -228,6 +232,8 @@ export function makeConsistencyRule(
       missingReason,
     },
     methodology,
+    ...(limitComparison ? { limitComparison } : {}),
+    ...(profitBasis ? { profitBasis } : {}),
   };
 }
 
@@ -265,7 +271,9 @@ export function buildFirmPreset(spec: FirmSeedSpec): PropFirmPreset {
   const evalDdVal = spec.evaluationRules.maxDrawdown.amountUsd.value ?? 0;
   const evalDailyLossVal = spec.evaluationRules.dailyLossLimit.amountUsd.value ?? 0;
   const evalFeeVal = spec.pricing.evaluationFee.value ?? 0;
-  const actFeeVal = spec.pricing.activationFee.value ?? 0;
+  // A taxa ausente permanece ausente no compat field também. Zero só existe
+  // quando o próprio registro contratual declara um zero conhecido.
+  const actFeeVal = spec.pricing.activationFee.value;
   const p1Val = spec.evaluationRules.phase1TargetUsd.value ?? 0;
   const p2Val = spec.evaluationRules.phase2TargetUsd.value ?? 0;
   const minDaysVal = spec.evaluationRules.minTradingDays.value ?? 0;
@@ -327,8 +335,8 @@ export function buildFirmPreset(spec: FirmSeedSpec): PropFirmPreset {
  * Resultado do builder ESTRICT para registros novos (decisão obrigatória 3):
  * valores críticos ausentes NUNCA viram `0`/`80` silenciosos — o registro
  * permanece visivelmente incompleto (`issues`) e NÃO é materializado.
- * O builder legado `buildFirmPreset` permanece inalterado para os 49
- * presets existentes e para a migração v1 (comportamento preservado).
+ * O builder legado `buildFirmPreset` preserva os valores legados dos 49
+ * presets; a taxa de ativação ausente, porém, continua `null` e nunca vira zero.
  */
 export type StrictPresetBuildResult =
   | { ok: true; preset: PropFirmPreset }
@@ -384,7 +392,12 @@ export function buildStrictFirmPreset(spec: FirmSeedSpec): StrictPresetBuildResu
  */
 export function normalizePropFirmPreset(raw: Partial<PropFirmPreset> & { id: string; name: string; model: string }): PropFirmPreset {
   if (raw.pricing && raw.evaluationRules && raw.fundedRules) {
-    return raw as PropFirmPreset;
+    // O campo flat é apenas compatibilidade. Quando o registro estruturado
+    // declara null, não podemos reintroduzir o zero legado na migração.
+    return {
+      ...raw,
+      activationFeeUsd: raw.pricing.activationFee.value,
+    } as PropFirmPreset;
   }
 
   const today = new Date().toISOString().slice(0, 10);
@@ -398,10 +411,20 @@ export function normalizePropFirmPreset(raw: Partial<PropFirmPreset> & { id: str
   const minDays = typeof raw.minTradingDays === 'number' ? raw.minTradingDays : 0;
   const split = typeof raw.profitSplitPct === 'number' && raw.profitSplitPct > 0 ? raw.profitSplitPct : 80;
   const evalFee = typeof raw.evaluationFeeUsd === 'number' ? raw.evaluationFeeUsd : 0;
-  const actFee = typeof raw.activationFeeUsd === 'number' ? raw.activationFeeUsd : 0;
+  const status: VerificationStatus = raw.isCustom ? 'user_assumed' : 'historical';
+  // Num registro flat antigo, zero não distingue "sem taxa" de "não publiei".
+  // Preserve valores positivos como históricos; zero/ausente vira desconhecido.
+  // Um zero deliberado pode ser declarado novamente pelo formulário editável.
+  const legacyActFee = raw.activationFeeUsd;
+  const actFee: number | null =
+    typeof legacyActFee === 'number' && legacyActFee > 0 ? legacyActFee : null;
+  const actFeeStatus: VerificationStatus = actFee !== null ? status : 'missing';
+  const actFeeMissingReason =
+    actFee === null
+      ? 'Registro legado não comprova que a taxa de ativação seja zero; valor permanece desconhecido'
+      : undefined;
   const refund = Boolean(raw.refundOnFirstPayout);
   const consistency = raw.consistencyRulePct ?? null;
-  const status: VerificationStatus = raw.isCustom ? 'user_assumed' : 'historical';
 
   return buildFirmPreset({
     id: raw.id,
@@ -420,7 +443,12 @@ export function normalizePropFirmPreset(raw: Partial<PropFirmPreset> & { id: str
     pricing: {
       currency: 'USD',
       evaluationFee: { value: evalFee, status, effectiveDate: today },
-      activationFee: { value: actFee, status, effectiveDate: today },
+      activationFee: {
+        value: actFee,
+        status: actFeeStatus,
+        effectiveDate: today,
+        ...(actFeeMissingReason ? { missingReason: actFeeMissingReason } : {}),
+      },
       resetFee: makeMissing('Taxa de reset não informada no registro legado', today),
       monthlySubscription: { value: 0, status, effectiveDate: today },
     },
@@ -514,7 +542,15 @@ export function validateFirmContract(firm: PropFirmPreset): ContractualValidatio
   };
 
   inspect('Taxa de Avaliação (T)', firm.pricing.evaluationFee, true);
-  inspect('Taxa de Ativação Funded', firm.pricing.activationFee, false);
+  // R3.2: as PAs da Apex declaram ativação obrigatória, mas o valor não está
+  // disponível. Não é zero nem uma taxa inferred: sem ela a jornada funded não
+  // pode ser certificada. This is deliberately scoped to the reviewed Apex PA
+  // presets; other presets keep their historical, separately documented behavior.
+  inspect(
+    'Taxa de Ativação Funded',
+    firm.pricing.activationFee,
+    firm.id === 'apex-25k-eod' || firm.id === 'apex-50k-eod-pa'
+  );
   inspect('Meta Fase 1', firm.evaluationRules.phase1TargetUsd, true);
   inspect('Drawdown Máximo (Avaliação)', firm.evaluationRules.maxDrawdown.amountUsd, true);
   inspect('Drawdown Máximo (Funded)', firm.fundedRules.maxDrawdown.amountUsd, true);
@@ -522,6 +558,9 @@ export function validateFirmContract(firm: PropFirmPreset): ContractualValidatio
   inspect('Consistência (Avaliação)', firm.evaluationRules.consistency.pct, false);
   inspect('Consistência (Funded)', firm.fundedRules.consistency.pct, false);
   inspect('Buffer de Lucro (Funded)', firm.fundedRules.profitBufferUsd, false);
+  if (firm.fundedRules.minimumBalanceToRequestUsd) {
+    inspect('Saldo Mínimo para Solicitar (Funded)', firm.fundedRules.minimumBalanceToRequestUsd, false);
+  }
   inspect('Mín. Dias Lucrativos (Payout)', firm.fundedRules.minProfitableDays, false);
   inspect('Lucro Mínimo Diário (Payout)', firm.fundedRules.minDailyProfitUsd, false);
   inspect('Teto de Payout', firm.fundedRules.maxPayoutUsd, false);
@@ -545,6 +584,36 @@ export function validateFirmContract(firm: PropFirmPreset): ContractualValidatio
     firm.fundedRules.dailyLossLimit.amountUsd.status === 'missing'
   ) {
     missingCriticalFields.push('Valor do Daily Loss na Funded ausente no contrato');
+  }
+
+  // Tiered DLL is a complete rule table, not an optional display detail. If a
+  // caller supplies one, an absent/invalid table must not fall back to the
+  // base amount and silently relax the published limit.
+  for (const [phase, rule] of [
+    ['Avaliação', firm.evaluationRules.dailyLossLimit],
+    ['Funded', firm.fundedRules.dailyLossLimit],
+  ] as const) {
+    const tiered = rule.tieredDailyLoss;
+    if (!tiered) continue;
+    const tiers = tiered.tiers;
+    const validTiers =
+      Array.isArray(tiers) &&
+      tiers.length > 0 &&
+      tiers.every(
+        (tier) =>
+          Number.isFinite(tier.fromProfitUsd) &&
+          tier.fromProfitUsd >= 0 &&
+          Number.isFinite(tier.dailyLossLimitUsd) &&
+          tier.dailyLossLimitUsd > 0
+      ) &&
+      tiers.every((tier, index) => index === 0 || tier.fromProfitUsd > tiers[index - 1]!.fromProfitUsd);
+    if (tiered.status === 'missing' || !validTiers || !tiered.sourceUrl) {
+      missingCriticalFields.push(
+        `Tabela de Daily Loss por-tier na ${phase} ausente ou inválida no contrato`
+      );
+    } else if (tiered.status !== 'verified') {
+      unverifiedWarnings.push(`Tabela de Daily Loss por-tier na ${phase} pendente de verificação oficial`);
+    }
   }
 
   // B-04 (critério 3): target do preset ausente/zero → os engines usam o valor

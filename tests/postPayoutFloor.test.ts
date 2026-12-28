@@ -238,17 +238,32 @@ test('no nível travado: um centavo acima segue, no piso ou abaixo encerra', () 
   // Lucro que leva o piso à trava sem fechar um saque, e a perda que sobra até ele.
   // UPROFIT sai desta lista: a DAY histórica tem DLL dura de US$ 1.100, menor que
   // o drawdown de US$ 2.000 — a perda de um dia encerra pela diária antes de
-  // tocar o piso (ver o teste da DLL da UProfit logo abaixo).
-  for (const id of [PRIME, ALPHA, APEX_25K, APEX_50K, FXIFY, PREMIER]) {
+  // tocar o piso (ver o teste da DLL da UProfit logo abaixo). As PAs da Apex
+  // também ficam de fora das simulações: sem taxa de ativação publicada, o gate
+  // fail-closed é exercitado separadamente, sem inventar um valor zero.
+  for (const id of [PRIME, ALPHA, FXIFY, PREMIER]) {
     const firm = funded(id);
     const { drawdownUsd, lockUsd } = FLOORS[id]!;
     const profit = lockUsd! + drawdownUsd - firm.accountSize;
-    const end = (lossUsd: number) => runLifecycle(firm, [profit / 2, profit / 2, lossUsd]).terminalAccounts.A!;
+    // Se houver DLL, dividir a perda em passos abaixo dele mantém o teste no
+    // drawdown, sem transformar o limite diário em outro motivo de encerramento.
+    const dll = firm.fundedRules.dailyLossLimit.amountUsd.value;
+    const maxChunk = dll !== null && Number.isFinite(dll) ? Math.max(0.01, dll - 0.01) : Infinity;
+    const lossDays = (lossUsd: number) => {
+      if (!Number.isFinite(maxChunk)) return [lossUsd];
+      const amount = Math.abs(lossUsd);
+      const count = Math.ceil(amount / maxChunk);
+      return Array.from({ length: count }, (_, index) =>
+        -Math.min(maxChunk, amount - index * maxChunk),
+      );
+    };
+    const end = (lossUsd: number) =>
+      runLifecycle(firm, [profit / 2, profit / 2, ...lossDays(lossUsd)]).terminalAccounts.A!;
     assert.deepEqual([end(-drawdownUsd + 0.01).status, end(-drawdownUsd + 0.01).equityUsd], ['active', cents(lockUsd! + 0.01)], id);
     assert.equal(end(-drawdownUsd).status, 'breached', id);
     assert.equal(end(-drawdownUsd - 0.01).status, 'breached', id);
     // Acima da trava a folga cresce com o lucro; sem a trava, esta perda encerraria.
-    const deeper = [profit / 2 + 250, profit / 2 + 250, -drawdownUsd - 400];
+    const deeper = [profit / 2 + 250, profit / 2 + 250, ...lossDays(-drawdownUsd - 400)];
     assert.equal(runLifecycle(firm, deeper).terminalAccounts.A!.status, 'active', id);
     const unlocked = structuredClone(firm);
     unlocked.fundedRules.maxDrawdown.methodology = 'trailing_eod';
@@ -334,7 +349,11 @@ function replay(id: string, ledger: MonteCarloRunLedger) {
 }
 
 test('Monte Carlo: a regra publicada, refeita à parte, explica todos os encerramentos', () => {
-  for (const id of Object.keys(FLOORS).filter((key) => key !== ELITE)) { // o livro não traz o pico intradiário
+  // As PAs da Apex não têm taxa de ativação publicada; o gate fail-closed é
+  // assertado separadamente, sem fabricar zero para gerar um ledger.
+  assert.throws(() => randomRuns(APEX_25K), /Taxa de Ativação Funded/);
+  assert.throws(() => randomRuns(APEX_50K), /Taxa de Ativação Funded/);
+  for (const id of Object.keys(FLOORS).filter((key) => ![ELITE, APEX_25K, APEX_50K].includes(key))) { // o livro não traz o pico intradiário
     for (const [i, ledger] of randomRuns(id).runLedgers!.entries()) {
       const { equity, closedOnDay } = replay(id, ledger);
       const label = `${id} · run ${i}`;
@@ -378,8 +397,8 @@ test('FTMO: Monte Carlo e lifecycle dão a mesma conta em todos os runs, com tod
   assert.ok(ledgers.filter((l) => l.payouts.length > 1).length > 30, 'há contas com mais de um saque');
 });
 
-test('contagens dos 10 presets alterados, na configuração do teste de encerramento', () => {
-  const now = Object.fromEntries(Object.keys(R9_FUNDED_RULES).map((id) => {
+test('contagens dos presets simuláveis sem taxa Apex desconhecida, na configuração do teste de encerramento', () => {
+  const now = Object.fromEntries(Object.keys(R9_FUNDED_RULES).filter((id) => ![APEX_25K, APEX_50K].includes(id)).map((id) => {
     const { runLedgers, avgGrossAccountDebitUsd } = randomRuns(id);
     const count = (reason: string) => runLedgers!.filter((l) => l.terminalReason === reason).length;
     return [id, [
@@ -392,13 +411,11 @@ test('contagens dos 10 presets alterados, na configuração do teste de encerram
     [ALPHA]: [68, 32, 0, 0, 3096.34],
     [PREMIER]: [51, 49, 0, 0, 2116.46],
     [PRIME]: [90, 10, 0, 0, 2369.6],
-    [UPROFIT]: [92, 8, 0, 0, 1899.5],
-    [APEX_50K]: [89, 11, 0, 0, 2197.1],
+    [UPROFIT]: [93, 7, 0, 0, 1658.6],
     [FTMO]: [87, 13, 0, 0, 8513.3],
     [FXIFY]: [72, 12, 16, 0, 2370.99],
     [ELITE]: [82, 18, 0, 0, 1333.3],
     [BULENOX_25K]: [97, 3, 0, 0, 460],
-    [APEX_25K]: [89, 11, 0, 0, 1021.2],
   });
 });
 
@@ -458,23 +475,13 @@ test('Apex 25K e UProfit DAY: só sai o que passa do safety net', () => {
   }
 });
 
-test('Bulenox 25K e Apex 25K: US$ 1.000 de drawdown na avaliação', () => {
-  // Apex: fronteira de um dia só (sem DLL além do drawdown).
-  for (const id of [APEX_25K]) {
-    const firm = catalog(id);
-    assert.equal(firm.maxDrawdownUsd, 1000, id);
-    const status = (lossUsd: number) =>
-      runDailySimulation([{ id: 'd', mesaPnlUsd: lossUsd, intradayPeakOffsetUsd: 0 }], firm, arbitrage(firm), 0, false, undefined, false).status;
-    assert.equal(status(-999.99), 'Em Andamento', id);
-    assert.equal(status(-1000), 'Reprovado (Stop)', id);
-  }
-  // Bulenox Momentum Option 2 (oficial) tem ainda DLL dura de US$ 600 na
-  // qualificação: um dia além disso encerra pela diária antes do drawdown.
-  // Dois dias sob a DLL cruzam os mesmos US$ 1.000 de drawdown.
-  const bulenox = catalog(BULENOX_25K);
-  assert.equal(bulenox.maxDrawdownUsd, 1000);
+test('Bulenox 25K: US$ 1.000 de drawdown na avaliação', () => {
+  // A Option 2 tem DLL dura de US$ 600 na qualificação. Dois dias abaixo dela
+  // ainda podem cruzar o drawdown de US$ 1.000 sem violar a diária.
+  const firm = catalog(BULENOX_25K);
+  assert.equal(firm.maxDrawdownUsd, 1000);
   const statusOf = (entries: { id: string; mesaPnlUsd: number; intradayPeakOffsetUsd: number }[]) =>
-    runDailySimulation(entries, bulenox, arbitrage(bulenox), 0, false, undefined, false).status;
+    runDailySimulation(entries, firm, arbitrage(firm), 0, false, undefined, false).status;
   assert.equal(statusOf([{ id: 'd', mesaPnlUsd: -600, intradayPeakOffsetUsd: 0 }]), 'Reprovado (Stop)');
   assert.equal(statusOf([
     { id: 'd1', mesaPnlUsd: -599.99, intradayPeakOffsetUsd: 0 },
@@ -484,6 +491,17 @@ test('Bulenox 25K e Apex 25K: US$ 1.000 de drawdown na avaliação', () => {
     { id: 'd1', mesaPnlUsd: -599.99, intradayPeakOffsetUsd: 0 },
     { id: 'd2', mesaPnlUsd: -400.01, intradayPeakOffsetUsd: 0 },
   ]), 'Reprovado (Stop)');
+});
+
+test('Apex 25K: drawdown e DLL são regras, mas a taxa ausente bloqueia a jornada', () => {
+  const firm = catalog(APEX_25K);
+  assert.equal(firm.evaluationRules.maxDrawdown.amountUsd.value, 1000);
+  assert.equal(firm.evaluationRules.dailyLossLimit.amountUsd.value, 500);
+  assert.equal(firm.fundedRules.dailyLossLimit.tieredDailyLoss?.tiers.at(-1)?.dailyLossLimitUsd, 1250);
+  assert.throws(
+    () => runDailySimulation([], firm, arbitrage(firm), 0, false),
+    /Taxa de Ativação Funded/,
+  );
 });
 
 // ---------------------------------------------------------------------------

@@ -144,11 +144,29 @@ export interface ContractualPricing {
   monthlySubscription: ContractualValue<number>;
 }
 
+export interface DailyLossTier {
+  /** Profit at the previous end-of-day close; the tier starts at this value. */
+  fromProfitUsd: number;
+  dailyLossLimitUsd: number;
+}
+
 export interface DailyLossRule {
   amountUsd: ContractualValue<number>;
   methodology: DailyLossMethodology;
   resetTime: string;
   timezone: string;
+  /**
+   * Published end-of-day tiers for programs such as Apex PA. Unlike
+   * `scaling`, these tiers can move down after a losing close, but never below
+   * the first tier. The resolver uses the previous close, never the intraday
+   * high-water mark, for this table.
+   */
+  tieredDailyLoss?: {
+    tiers: DailyLossTier[];
+    status: VerificationStatus;
+    sourceUrl: string;
+    notes?: string;
+  };
   /**
    * Provenância do relógio de reset (Stage B · decisão obrigatória 1).
    * Ausente = registro pré-Stage-B (tratar como `technical_default` na
@@ -202,9 +220,29 @@ export interface DrawdownRule {
   strictBelowBreach?: boolean;
 }
 
+export type ConsistencyLimitComparison =
+  | 'must_not_exceed'
+  | 'must_be_below';
+
+export type ConsistencyProfitBasis =
+  | 'current_profit'
+  | 'cycle_net_profit';
+
 export interface ConsistencyRule {
   pct: ContractualValue<number>;
   methodology: ConsistencyMethodology;
+  /**
+   * Default `must_not_exceed`: a ratio exactly at the limit passes (the
+   * historical UProfit wording). `must_be_below` rejects equality too (Apex's
+   * "50% or more" wording). Absence preserves the existing engine behavior.
+   */
+  limitComparison?: ConsistencyLimitComparison;
+  /**
+   * `current_profit` is the legacy total-phase denominator. `cycle_net_profit`
+   * uses P&L accumulated since the last funded payout, when the published rule
+   * explicitly resets its consistency window.
+   */
+  profitBasis?: ConsistencyProfitBasis;
 }
 
 export interface EvaluationRules {
@@ -263,6 +301,11 @@ export interface FundedAccountRules {
   payoutCapSchedule?: PayoutCapTier[];
   /** Percentual máximo por número do saque; sem faixa aplicável vale `maxWithdrawalPct`. */
   withdrawalPctSchedule?: WithdrawalPctTier[];
+  /**
+   * Saldo que precisa existir antes de solicitar o payout. Não é somado ao
+   * safety net: em Apex ele já é safety net + payout mínimo.
+   */
+  minimumBalanceToRequestUsd?: ContractualValue<number>;
   /** Soma dos saques BRUTOS que a conta pode fazer na vida; atingida, a conta vai para
    *  revisão. Ausente = nenhum total publicado. Não substitui o teto por saque. */
   maxTotalPayoutsUsd?: ContractualValue<number>;
@@ -298,6 +341,9 @@ export interface ScalingPlan {
   tiers: { fromProfitUsd: number; maxMiniLots: number; maxMicroLots: number }[];
   status: VerificationStatus;
   sourceUrl: string;
+  /** Base da faixa: fechamento anterior (Apex) ou saldo atual, incluindo
+   * posições abertas (UProfit). Ausente preserva os planos legados. */
+  basis?: 'previous_close' | 'current_balance';
   notes?: string;
 }
 
@@ -335,7 +381,8 @@ export interface PropFirmPreset {
   profitSplitPct: number;
   consistencyRulePct: number | null;
   evaluationFeeUsd: number;
-  activationFeeUsd: number;
+  /** Legado flat: null quando o valor contratual não está publicado. */
+  activationFeeUsd: number | null;
   refundOnFirstPayout: boolean;
   /** Limites operacionais de contrato do firmante (ex.: goat 4 mini / 40 micro;
    *  firmantes CFD/forex publicam maxLots em lotes padrão). notes = proveniência.
@@ -386,7 +433,8 @@ export interface ArbitrageInputs {
   hedgeFactorMode: HedgeFactorMode;
   drawdownUsd: number;
   evaluationFeeUsd: number;
-  activationFeeUsd: number;
+  /** Null = taxa desconhecida; zero só é válido quando publicado/assumido como zero. */
+  activationFeeUsd: number | null;
   additionalProfitUsd: number;
   totalTargetUsd: number;
   payoutGrossProfitUsd: number;

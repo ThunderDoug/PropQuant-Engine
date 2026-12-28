@@ -45,8 +45,10 @@ export const PAID_AGAIN_AFTER_CLOSURE: (Omit<MonteCarloRunLedger, 'terminalReaso
 ];
 
 /**
- * Por preset, 100 runs: digest dos que nenhum saque encerrou (têm de continuar
- * idênticos) e os índices dos que um saque encerrou.
+ * Por preset simulável, 100 runs: digest dos que nenhum saque encerrou (têm de
+ * continuar idênticos) e os índices dos que um saque encerrou. As PAs da Apex
+ * ficam de fora: com taxa de ativação desconhecida não há ledger contractual
+ * válido nem golden Monte Carlo a aceitar.
  */
 export const RUNS_BEFORE_CLOSURE: Record<string, { openRuns: string; closedByPayout: number[] }> = {
   'lucid-50k-flex': { openRuns: 'eba8786ae45a7e95', closedByPayout: [] },
@@ -69,8 +71,7 @@ export const RUNS_BEFORE_CLOSURE: Record<string, { openRuns: string; closedByPay
   'bulenox-momentum-50k': { openRuns: '505d9ac7aa23e827', closedByPayout: [] },
   'fundednext-futures-rapid-daily-50k': { openRuns: 'a157ebcac7631938', closedByPayout: [] },
   'tradeday-quick-pay-50k': { openRuns: 'e31b423b073aecef', closedByPayout: [] },
-  'uprofit-day-eod-50k': { openRuns: 'e092ebcbc236c87e', closedByPayout: [] },
-  'apex-50k-eod-pa': { openRuns: '8bfb35586e926c0e', closedByPayout: [] },
+  'uprofit-day-eod-50k': { openRuns: '0b6df6a34f376155', closedByPayout: [16, 26, 47, 68, 70, 82, 96, 98] },
   'tpt-test-pro-50k': { openRuns: 'c6b5f43c1c2c2095', closedByPayout: [] },
   'fundednext-futures-flex-50k': { openRuns: '57547f87faf3186d', closedByPayout: [] },
   'ftmo-1step-50k-cfd': { openRuns: '8ecd6d8c9dde89a7', closedByPayout: [1, 2, 3, 4, 5, 7, 8, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 22, 23, 25, 26, 28, 29, 32, 33, 34, 35, 37, 38, 39, 40, 41, 42, 45, 46, 47, 48, 49, 50, 52, 53, 55, 56, 58, 59, 60, 63, 64, 65, 66, 67, 68, 70, 71, 72, 74, 75, 76, 79, 82, 83, 84, 85, 86, 88, 89, 90, 91, 92, 93, 95, 96, 97, 98] },
@@ -97,7 +98,6 @@ export const RUNS_BEFORE_CLOSURE: Record<string, { openRuns: string; closedByPay
   'bulenox-momentum-25k': { openRuns: '05390a1aa7a5058d', closedByPayout: [26] },
   'uprofit-25k-eod': { openRuns: '816ac26cb62e47e4', closedByPayout: [] },
   'tpt-test-pro-25k': { openRuns: 'dee6d9d1343bc309', closedByPayout: [] },
-  'apex-25k-eod': { openRuns: 'd9b032ea442fcde6', closedByPayout: [8] },
   'lucid-trading-lucidpro-50k': { openRuns: '3ddf69b349b3c515', closedByPayout: [] },
   'lucid-trading-lucidpro-100k': { openRuns: '0637dbecd0b3da3f', closedByPayout: [] },
   'lucid-trading-lucidpro-150k': { openRuns: '4f5927458325ffb4', closedByPayout: [] },

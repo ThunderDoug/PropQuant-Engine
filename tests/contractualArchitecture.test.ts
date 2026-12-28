@@ -888,11 +888,17 @@ describe('preservação dos 49 presets legados (golden Stage 0)', () => {
     }
   });
 
-  it('presets legados continuam prontos para simulação (49/49)', () => {
+  it('presets legados prontos exceto as PAs Apex com taxa de ativação ausente', () => {
     const incomplete = DEFAULT_PROP_FIRMS_2026.filter(
       (p) => !validateFirmContract(p).isCompleteForSimulation,
     );
-    assert.deepEqual(incomplete.map((p) => p.id), []);
+    assert.deepEqual(incomplete.map((p) => p.id), ['apex-50k-eod-pa', 'apex-25k-eod']);
+    for (const preset of incomplete) {
+      assert.ok(
+        validateFirmContract(preset).missingCriticalFields.some((field) => field.includes('Taxa de Ativação Funded')),
+        `${preset.id}: a taxa ausente deve ser crítica e explícita`,
+      );
+    }
   });
 });
 

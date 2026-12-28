@@ -29,6 +29,12 @@ const RESET15 = [
   'elite-trader-1step-50k',
 ] as const;
 
+// As PAs da Apex têm taxa de ativação desconhecida: seus metadados de reset são
+// testados acima, mas não geramos evidência de saque sem inventar essa taxa.
+const SIMULABLE_RESET15 = RESET15.filter(
+  (id) => id !== 'apex-50k-eod-pa' && id !== 'apex-25k-eod'
+);
+
 /** Lifecycle que saca o que o contrato permite, no dia em que permite. */
 function runLifecycle(firm: PropFirmPreset, path: number[]) {
   const receipts: (number | undefined)[] = [];
@@ -63,8 +69,14 @@ test('R3.11: os 15 presets carregam resetQualifyingAfterPayout e nenhum outro', 
   );
 });
 
+test('R3.2: Apex PA sem taxa de ativação não gera evidência de saque', () => {
+  for (const id of ['apex-50k-eod-pa', 'apex-25k-eod'] as const) {
+    assert.deepEqual(payoutDays(runLifecycle(funded(id), Array(45).fill(600))), [], id);
+  }
+});
+
 test('R3.11: caminho constante — o 2º saque respeita o ciclo e os dias novos contam do zero', () => {
-  for (const id of RESET15) {
+  for (const id of SIMULABLE_RESET15) {
     const firm = funded(id);
     const cycle = firm.fundedRules.payoutCycleDays.value!;
     const payouts = runLifecycle(firm, Array(45).fill(600));
@@ -79,7 +91,7 @@ test('R3.11: caminho constante — o 2º saque respeita o ciclo e os dias novos 
 });
 
 test('R3.11: dia gigante logo após o saque bloqueia o 2º saque na janela de consistência reiniciada', () => {
-  for (const id of RESET15) {
+  for (const id of SIMULABLE_RESET15) {
     const firm = funded(id);
     const cycle = firm.fundedRules.payoutCycleDays.value!;
     const consistency = firm.fundedRules.consistency.pct.value;

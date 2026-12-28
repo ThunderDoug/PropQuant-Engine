@@ -25,7 +25,11 @@ import { PAID_AGAIN_AFTER_CLOSURE, RUNS_BEFORE_CLOSURE } from './fixtures/monteC
 
 const FTMO = 'ftmo-1step-50k-cfd';
 const FXIFY = 'fxify-futures-expert-50k';
+const APEX_25K = 'apex-25k-eod';
+const APEX_50K = 'apex-50k-eod-pa';
 const CLOSED_BY_PAYOUT = 'post_payout_drawdown_breached';
+// Não fabricamos zero para as taxas de ativação desconhecidas das PAs da Apex.
+const SIMULABLE_PRESETS = BASE_CATALOG.filter((firm) => ![APEX_25K, APEX_50K].includes(firm.id));
 
 const cents = (value: number) => Math.round(value * 100) / 100;
 const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
@@ -300,9 +304,18 @@ test('o lifecycle contratual fecha as mesmas contas, no mesmo saque e pelo mesmo
 // Todos os presets
 // ---------------------------------------------------------------------------
 
-test('nos 60 presets, só mudam os runs que um saque encerrou', () => {
-  assert.deepEqual(Object.keys(RUNS_BEFORE_CLOSURE), BASE_CATALOG.map((f) => f.id));
+test('nos presets simuláveis, só mudam os runs que um saque encerrou', () => {
+  assert.equal(
+    Object.keys(RUNS_BEFORE_CLOSURE).some((id) => [APEX_25K, APEX_50K].includes(id)),
+    false,
+    'presets Apex incompletos não podem ter golden Monte Carlo',
+  );
+  const expectedIds = SIMULABLE_PRESETS.map((f) => f.id);
+  assert.deepEqual(Object.keys(RUNS_BEFORE_CLOSURE).filter((id) => ![APEX_25K, APEX_50K].includes(id)), expectedIds);
+  assert.throws(() => randomRuns(APEX_25K), /Taxa de Ativação Funded/, 'Apex 25K não inventa a taxa ausente');
+  assert.throws(() => randomRuns(APEX_50K), /Taxa de Ativação Funded/, 'Apex 50K não inventa a taxa ausente');
   for (const [id, before] of Object.entries(RUNS_BEFORE_CLOSURE)) {
+    if (id === APEX_25K || id === APEX_50K) continue;
     const { runLedgers, runNets } = randomRuns(id);
     const closed = runLedgers!.flatMap((l, i) => (l.terminalReason === CLOSED_BY_PAYOUT ? [i] : []));
     assert.deepEqual(closed, before.closedByPayout, id);
@@ -314,10 +327,10 @@ test('nos 60 presets, só mudam os runs que um saque encerrou', () => {
   }
 });
 
-test('nos 60 presets, uma conta encerrada não opera nem recebe, e os totais fecham', () => {
+test('nos presets simuláveis com taxas conhecidas, uma conta encerrada não opera nem recebe, e os totais fecham', () => {
   let closedRuns = 0;
   let laterPayoutClosures = 0;
-  for (const { id } of BASE_CATALOG) {
+  for (const { id } of SIMULABLE_PRESETS) {
     const firm = funded(id);
     const followsIntradayPeak = firm.fundedRules.maxDrawdown.methodology.startsWith('trailing_intraday');
     const summary = randomRuns(id);
@@ -354,7 +367,9 @@ test('nos 60 presets, uma conta encerrada não opera nem recebe, e os totais fec
     assert.equal(summary.avgAssumedPaidNetPayoutUsd, cents(sum(ledgers.map(netReceipts)) / 100), id);
     assert.equal(summary.avgEndingTradingEquityUsd, cents(sum(ledgers.map((l) => l.endingTradingEquityUsd)) / 100), id);
   }
-  assert.equal(closedRuns, 114);
+  // 125 no livro anterior menos os 4 encerramentos do Apex 50K, agora excluído
+  // por ter taxa de ativação desconhecida; o Apex 25K já estava excluído.
+  assert.equal(closedRuns, 121);
   assert.ok(laterPayoutClosures > 20, 'há contas encerradas no 2º saque ou depois, com o histórico inteiro');
 });
 

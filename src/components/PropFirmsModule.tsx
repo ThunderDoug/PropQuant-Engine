@@ -24,6 +24,7 @@ import {
   makeConsistencyRule,
   makeDailyLossRule,
   makeDrawdownRule,
+  makeMissing,
   makeUserAssumed,
   validateFirmContract,
 } from '../utils/contractual';
@@ -83,6 +84,8 @@ interface FirmFormState {
   fundedConsistencyPct: string;
   evaluationFeeUsd: number;
   activationFeeUsd: number;
+  /** True means the official amount is unpublished; zero is not a substitute. */
+  activationFeeMissing?: boolean;
   profitSplitPct: number;
   refundOnFirstPayout: boolean;
   profitBufferUsd: number;
@@ -114,7 +117,9 @@ function createEmptyForm(): FirmFormState {
     evalConsistencyPct: '',
     fundedConsistencyPct: '',
     evaluationFeeUsd: 400,
+    // Zero é apenas placeholder enquanto missing=true; não é taxa conhecida.
     activationFeeUsd: 0,
+    activationFeeMissing: true,
     profitSplitPct: 80,
     refundOnFirstPayout: true,
     profitBufferUsd: 0,
@@ -153,7 +158,10 @@ export function presetToForm(firm: PropFirmPreset): FirmFormState {
         ? String(firm.fundedRules.consistency.pct.value)
         : '',
     evaluationFeeUsd: firm.pricing.evaluationFee.value ?? firm.evaluationFeeUsd,
-    activationFeeUsd: firm.pricing.activationFee.value ?? firm.activationFeeUsd,
+    // Placeholder do formulário; missing=true impede que ele vire taxa zero.
+    activationFeeUsd: firm.pricing.activationFee.value ?? 0,
+    activationFeeMissing:
+      firm.pricing.activationFee.status === 'missing' || firm.pricing.activationFee.value === null,
     profitSplitPct: firm.fundedRules.profitSplitPct.value ?? firm.profitSplitPct,
     refundOnFirstPayout: firm.fundedRules.refundOnFirstPayout.value ?? firm.refundOnFirstPayout,
     profitBufferUsd: firm.fundedRules.profitBufferUsd.value ?? 0,
@@ -243,7 +251,17 @@ function buildFromForm(form: FirmFormState, today: string, previous?: PropFirmPr
     pricing: {
       currency: 'USD',
       evaluationFee: makeUserAssumed(Math.max(0, form.evaluationFeeUsd), 'Definido pelo usuário', today),
-      activationFee: makeUserAssumed(Math.max(0, form.activationFeeUsd), 'Definido pelo usuário', today),
+      activationFee:
+        form.activationFeeMissing
+          ? previous &&
+            (previous.pricing.activationFee.status === 'missing' ||
+              previous.pricing.activationFee.value == null)
+            ? previous.pricing.activationFee
+            : makeMissing(
+                'Valor removido ou não publicado; a taxa de ativação não é zero nem herda o valor anterior',
+                today
+              )
+          : makeUserAssumed(Math.max(0, form.activationFeeUsd), 'Definido pelo usuário', today),
       resetFee:
         ownResetFee ??
         makeUserAssumed(Math.max(0, form.evaluationFeeUsd), 'Estimado igual à taxa', today),
@@ -584,6 +602,7 @@ export function PropFirmsModule({
                     firm.evaluationRules.maxDrawdown.methodology !==
                     firm.fundedRules.maxDrawdown.methodology;
                   const fundedFloorRule = describeFundedFloorRule(firm);
+                  const activationFee = firm.pricing.activationFee.value;
                   return (
                     <tr
                       key={firm.id}
@@ -662,11 +681,15 @@ export function PropFirmsModule({
                       </td>
                       <td className="px-4 py-3.5 text-right font-mono text-slate-800 dark:text-slate-200 whitespace-nowrap">
                         <div>{formatUsd(firm.evaluationFeeUsd)}</div>
-                        {firm.activationFeeUsd > 0 && (
-                          <div className="text-[10px] text-slate-500 dark:text-slate-400">
-                            +{formatUsd(firm.activationFeeUsd)} ativ.
+                        {activationFee === null ? (
+                          <div className="text-[10px] text-amber-600 dark:text-amber-400">
+                            ativ. não publicada
                           </div>
-                        )}
+                        ) : activationFee > 0 ? (
+                          <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                            +{formatUsd(activationFee)} ativ.
+                          </div>
+                        ) : null}
                       </td>
                       <td className="px-4 py-3.5 text-right font-mono text-slate-800 dark:text-slate-200">
                         {firm.profitSplitPct}%
@@ -1069,12 +1092,22 @@ export function PropFirmsModule({
                 <input
                   type="number"
                   min={0}
-                  value={editingFirm.activationFeeUsd}
+                  value={editingFirm.activationFeeMissing ? '' : editingFirm.activationFeeUsd}
+                  placeholder={editingFirm.activationFeeMissing ? 'não publicada' : undefined}
                   onChange={(e) =>
-                    setEditingFirm({ ...editingFirm, activationFeeUsd: Number(e.target.value) })
+                    setEditingFirm({
+                      ...editingFirm,
+                      activationFeeUsd: e.target.value === '' ? 0 : Number(e.target.value),
+                      activationFeeMissing: e.target.value === '',
+                    })
                   }
                   className="mt-1.5 h-10 w-full rounded-lg border border-slate-300 bg-slate-50 px-3 font-mono text-sm text-slate-900 dark:border-slate-700 dark:bg-[#0B0F17] dark:text-slate-100"
                 />
+                {editingFirm.activationFeeMissing && (
+                  <div className="mt-1 text-[10px] text-amber-600 dark:text-amber-400">
+                    Valor oficial não publicado; deixe em branco para preservar “ausente”.
+                  </div>
+                )}
               </div>
 
               <div>

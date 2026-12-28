@@ -1804,9 +1804,12 @@ describe('B-04 · Withdrawal pct base (profit vs profit-above-buffer) + honesty 
     assert.equal(aboveBuffer.grossEligibleWithdrawalUsd, 500);
     // Base explícita 'profit' = lucro total (3600 × 50% = 1800).
     assert.equal(totalProfit.grossEligibleWithdrawalUsd, 1800);
-    // Min withdrawal (500) não bloqueia nos dois casos.
+    // O caso total-profit saca US$ 1.800 e deixaria o saldo abaixo do safety
+    // net; ele não pode ser apresentado como saque elegível.
     assert.equal(defaulted.isEligible, true);
-    assert.equal(totalProfit.isEligible, true);
+    assert.equal(totalProfit.isEligible, false);
+    assert.equal(totalProfit.isContractuallyEligible, false);
+    assert.match(totalProfit.blockedReasons.join(' '), /safety net/);
   });
 
   it('validateFirmContract warns when base matters (buffer > 0) and is unverified', () => {

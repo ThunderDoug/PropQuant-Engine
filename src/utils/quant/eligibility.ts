@@ -66,7 +66,14 @@ export function evaluateConsistency(
     ratioPct = positives.length > 0 ? roundTo((maxDay / denom) * 100, 2) : null;
   }
 
-  const violated = ratioPct !== null && ratioPct > limitPct + 1e-6;
+  // Apex says "50% or more" is a violation; UProfit's historical wording is
+  // "must not exceed 30%". Keep the existing inclusive default and make the
+  // strict boundary explicit on the rule rather than changing every firm.
+  const violated =
+    ratioPct !== null &&
+    (rule.limitComparison === 'must_be_below'
+      ? ratioPct >= limitPct - 1e-6
+      : ratioPct > limitPct + 1e-6);
   const passed = ratioPct !== null && !violated;
 
   return {
@@ -210,6 +217,19 @@ export function evaluatePayoutEligibility(
     requiredBufferUsd = Math.max(0, rules.profitBufferUsd.value);
   }
 
+  // Apex publishes the request balance separately. It already includes the
+  // safety net and the minimum payout; never add those amounts a second time.
+  const requestBalance = rules.minimumBalanceToRequestUsd;
+  if (requestBalance) {
+    if (requestBalance.status === 'missing' || requestBalance.value === null) {
+      blockedReasons.push('Saldo mínimo para solicitar payout ausente no contrato.');
+    } else if (phaseEquity + 1e-8 < requestBalance.value) {
+      blockedReasons.push(
+        `Saldo atual (${formatUsd(phaseEquity)}) abaixo do mínimo para solicitar payout de ${formatUsd(requestBalance.value)}.`
+      );
+    }
+  }
+
   // 3. Minimum daily profit & qualifying profitable days
   let minDailyProfitRequiredUsd = 0;
   if (rules.minDailyProfitUsd.status === 'missing' || rules.minDailyProfitUsd.value === null) {
@@ -319,7 +339,9 @@ export function evaluatePayoutEligibility(
 
   const consistencyEval = evaluateConsistency(
     positiveDays,
-    rules.requireCycleNetProfit ? cycleNetProfitUsd : currentProfitUsd,
+    rules.consistency.profitBasis === 'cycle_net_profit' || rules.requireCycleNetProfit
+      ? cycleNetProfitUsd
+      : currentProfitUsd,
     overrideFundedTargetUsd ?? Math.max(currentProfitUsd, 1),
     rules.consistency
   );
@@ -328,9 +350,9 @@ export function evaluatePayoutEligibility(
     blockedReasons.push('Metodologia ou limite de consistência Funded ausente no contrato.');
   } else if (!consistencyEval.passed && rules.consistency.methodology !== 'none') {
     blockedReasons.push(
-      `Consistência Funded violada (${consistencyEval.ratioPct?.toFixed(1) ?? '—'}% > máx ${
+      `Consistência Funded violada (${consistencyEval.ratioPct?.toFixed(1) ?? '—'}%; limite ${
         consistencyEval.limitPct ?? '—'
-      }%).`
+      }%${rules.consistency.limitComparison === 'must_be_below' ? ' — o valor deve ser menor que o limite' : ''}).`
     );
   }
 
@@ -361,9 +383,12 @@ export function evaluatePayoutEligibility(
       (rules.maxPayoutUsd.value === null || rules.maxPayoutUsd.status !== 'verified')) {
     blockedReasons.push('FundingPips reward cap is unpublished/unknown; payout amount cannot be certified as uncapped.');
   }
-  if (hasReachedPayoutLimit(firm, payoutsCompleted)) {
+  if (
+    rules.maxPayoutCount?.value != null &&
+    payoutsCompleted >= rules.maxPayoutCount.value
+  ) {
     blockedReasons.push(
-      `Limite de ${rules.maxPayoutCount!.value} saques da conta simulada atingido: a mesa passa a avaliar a conta Live.`
+      `Limite de ${rules.maxPayoutCount.value} saques da conta simulada atingido: a mesa passa a avaliar a conta Live.`
     );
   }
   const totalPayoutsCapUsd = rules.maxTotalPayoutsUsd?.value ?? null;
@@ -419,14 +444,21 @@ export function evaluatePayoutEligibility(
     const maxGrossBySelectedCycle = splitRatio > 0 ? (payoutCycleMaxRequestUsd + transferFeeUsd) / splitRatio : 0;
     grossEligibleWithdrawalUsd = roundCurrency(Math.min(grossEligibleWithdrawalUsd, maxGrossBySelectedCycle));
   }
-  const isContractuallyEligible = blockedReasons.length === 0;
-
   const netTraderPayoutUsd = roundCurrency(
     Math.max(0, grossEligibleWithdrawalUsd * splitRatio - transferFeeUsd)
   );
   const retainedBalanceUsd = roundCurrency(
     firm.accountSize + Math.max(0, currentProfitUsd - grossEligibleWithdrawalUsd)
   );
+  const safetyNetBalanceUsd = roundCurrency(firm.accountSize + requiredBufferUsd);
+  if (retainedBalanceUsd + 1e-8 < safetyNetBalanceUsd) {
+    blockedReasons.push(
+      `Saque deixaria o saldo (${formatUsd(retainedBalanceUsd)}) abaixo do safety net de ${formatUsd(safetyNetBalanceUsd)}.`
+    );
+  }
+  // O safety net é regra contratual, não apenas cobertura econômica de hedge.
+  // Calcule o flag depois dele, mas antes das razões de break-even abaixo.
+  const isContractuallyEligible = blockedReasons.length === 0;
   // Stage G (G2) · piso pós-saque usa o HWM REAL da fase quando informado: o
   // saque reduz o equity corrente e só reancora o piso com `resetAfterPayout`.
   // Sem o campo, fallback legado phaseEquity (chamadores antigos bit-idênticos).
