@@ -26,6 +26,11 @@ export interface MonteCarloKpiDisplay {
   evalPassCi: string;
   stopOutCi: string;
   intervalMethodDisclosure: string;
+  /**
+   * R3.9 · quanto do resultado é caixa REALIZADO até o horizonte, quantas contas
+   * continuaram abertas e por que elas recebem valor terminal ZERO.
+   */
+  horizonValuationDisclosure: string;
   /** Divulgação do denominador/população usado pela média e percentis. */
   statDisclosure: string;
   /** Mediana P50 formatada com sinal. */
@@ -79,6 +84,26 @@ export function buildMonteCarloKpiDisplay(summary: MonteCarloSummary): MonteCarl
     evalPassCi: ciLabel(evalCi),
     stopOutCi: ciLabel(stopCi),
     intervalMethodDisclosure: statisticalMethodDisclosure(),
+    // R3.9 · horizonte é fronteira da estimativa: nada de valor terminal
+    // inventado para a conta que continua aberta. Resultados antigos (sem a
+    // contagem) mostram "não registrado" em vez de um número inventado.
+    horizonValuationDisclosure:
+      summary.openAtHorizonCount === undefined
+        ? 'Contas abertas no horizonte: não registrado (resultado anterior a R3.9). O caixa exibido é o realizado; nenhum valor terminal é atribuído.'
+        : `Caixa REALIZADO até o horizonte (${summary.horizonDays}d): ` +
+          `${(summary.openAtHorizonCount).toLocaleString('pt-BR')} de ${summary.numRuns.toLocaleString(
+            'pt-BR'
+          )} runs (${(summary.openAtHorizonRatePct ?? 0).toFixed(1)}%) terminaram com a CONTA ABERTA — ` +
+          `${
+            summary.openFundedAtHorizonCount !== undefined
+              ? `${summary.openFundedAtHorizonCount.toLocaleString('pt-BR')} já na funded`
+              : 'contagem por fase não registrada'
+          }, equity de trading médio ${formatUsdJustified(
+            summary.avgOpenAccountTradingEquityUsd ?? 0,
+            'dezena'
+          )} (informativo, NÃO é caixa). Valor terminal atribuído a cada conta aberta: ` +
+          `${formatUsdJustified(summary.terminalAccountValueUsd ?? 0, 'dólar')} — nenhum modelo de ` +
+          `liquidação, venda ou continuação é inventado.`, 
     evalPassPct: `${summary.evalPassRatePct.toFixed(1)}%`,
     stopOutPct: `${summary.stopOutRatePct.toFixed(1)}%`,
     expectedNet: formatUsd(summary.expectedNetUsd, true),

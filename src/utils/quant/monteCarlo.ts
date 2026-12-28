@@ -323,6 +323,12 @@ export function aggregateMonteCarloRuns(
   let sumNetReceipts = 0;
   let sumGrossDebits = 0;
   let sumEndingEquity = 0;
+  // R3.9 · contas AINDA ABERTAS no horizonte: o caixa realizado não inclui
+  // valor terminal; o equity delas é registrado à parte (informativo) e NUNCA
+  // somado ao caixa.
+  let openAtHorizonCount = 0;
+  let openFundedAtHorizonCount = 0;
+  let sumOpenEquity = 0;
 
   let positiveOutcomeCount = 0;
   let zeroOutcomeCount = 0;
@@ -337,6 +343,15 @@ export function aggregateMonteCarloRuns(
     sumGrossDebits += res.payoutsGrossDebitedUsd ?? 0;
     sumEndingEquity += res.endingTradingEquityUsd ?? 0;
     if (res.terminalReason === 'post_payout_drawdown_breached') closedByPayoutCount++;
+
+    // R3.9 · aberta no horizonte = chegou ao fim da jornada sem stop
+    // ('Jornada Concluída' em lifecycle, 'Em Andamento' em first_payout).
+    const openAtHorizon = res.status === 'Jornada Concluída' || res.status === 'Em Andamento';
+    if (openAtHorizon) {
+      openAtHorizonCount++;
+      if (res.passedEval) openFundedAtHorizonCount++;
+      sumOpenEquity += res.endingTradingEquityUsd ?? 0;
+    }
 
     if (isLifecycle) {
       // Evento de payout (pode coexistir com stop no mesmo run). Use the same
@@ -428,6 +443,8 @@ export function aggregateMonteCarloRuns(
   const p95MaxBrokerOutlayUsd = roundCurrency(getQuantile(sortedOutlays, 0.95));
 
   const stopCount = stopInEvalCount + stopInFundedCount;
+  const avgOpenAccountTradingEquityUsd =
+    openAtHorizonCount > 0 ? roundCurrency(sumOpenEquity / openAtHorizonCount) : 0;
   const avgPayoutNetUsd = payoutCount > 0
     ? roundCurrency((isLifecycle ? sumNetAtFirstPayout : sumPayoutNet) / payoutCount)
     : 0;
@@ -533,6 +550,9 @@ export function aggregateMonteCarloRuns(
     invalidCount,
     payoutSuccessDenominator,
     completedAtHorizonCount,
+    openAtHorizonCount,
+    openFundedAtHorizonCount,
+    avgOpenAccountTradingEquityUsd,
     avgNetAtFirstPayoutUsd: payoutCount > 0
       ? roundCurrency(sumNetAtFirstPayout / payoutCount)
       : null,
@@ -1178,6 +1198,9 @@ export function runMonteCarloSimulation(
     invalidCount,
     payoutSuccessDenominator,
     completedAtHorizonCount,
+    openAtHorizonCount,
+    openFundedAtHorizonCount,
+    avgOpenAccountTradingEquityUsd,
     avgNetAtFirstPayoutUsd,
     avgPayoutsPerRun,
     avgAssumedPaidNetPayoutUsd,
@@ -1248,6 +1271,18 @@ export function runMonteCarloSimulation(
     invalidCount,
     payoutSuccessDenominator,
     completedAtHorizonCount,
+    openAtHorizonCount,
+    openFundedAtHorizonCount,
+    openAtHorizonRatePct: roundTo((openAtHorizonCount / numRuns) * 100, 2),
+    avgOpenAccountTradingEquityUsd,
+    // R3.9: valor terminal atribuído a contas ainda abertas no horizonte — zero explícito.
+    terminalAccountValueUsd: 0,
+    terminalValueAssumption: 'none_zero_by_construction' as const,
+    realizedCashIsHorizonBounded: true as const,
+    horizonValuationDisclosure:
+      'Caixa realizado até o horizonte. Contas ainda abertas no horizonte não recebem valor terminal: ' +
+      'nenhum modelo de liquidação, venda de conta ou continuação é inventado. O equity de trading delas é ' +
+      'informado à parte (avgOpenAccountTradingEquityUsd) e NUNCA somado ao caixa.',
     avgNetAtFirstPayoutUsd,
     avgPayoutsPerRun,
     avgAssumedPaidNetPayoutUsd,
