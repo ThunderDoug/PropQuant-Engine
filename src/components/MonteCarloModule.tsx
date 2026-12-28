@@ -777,6 +777,14 @@ export function MonteCarloModule({
           >
             {kpi.horizonValuationDisclosure}
           </div>
+          {/* R3.10 · o pico intradiário é premissa sintética: dito aqui, não escondido */}
+          <div
+            data-testid="mc-intraday-peak"
+            className="mt-1 text-[10px] leading-snug text-fuchsia-700 dark:text-fuchsia-400"
+            title="R3.10 · pico intradiário sintético × dado observado"
+          >
+            {kpi.intradayPeakDisclosure}
+          </div>
           <div
             className="mt-1 text-[11px] leading-snug font-mono text-sky-700 dark:text-sky-400"
             data-testid="mc-uncertainty"
