@@ -1,5 +1,10 @@
 # Ciclo G — Independent Security Review & Release Gate
 
+> **Histórico / R3.5:** the statistical examples below preserve the old
+> terminal-only first-payout policy for audit history. Current behavior and the
+> replacement population/accounting rules are in
+> `r35-first-payout-receipt-correction.md`.
+
 **Data:** 10/12/2026 · **Executor:** agente autônomo (revisão independente)
 **Base:** `57dddf7` (main) · Commits G: `97881fd` (A), `9148e77` (B), `09d568a` (C), `4f132eb` (E) — todos na branch da sessão
 **Veredito:** **READY WITH DOCUMENTED LIMITATIONS**

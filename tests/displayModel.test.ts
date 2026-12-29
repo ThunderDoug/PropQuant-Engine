@@ -97,12 +97,12 @@ describe('B-07 · MonteCarlo displayModel (puro)', () => {
     assert.equal(kpi.p95Outlay, formatUsd(summary.p95MaxBrokerOutlayUsd));
     assert.equal(kpi.expectedNetIsPositive, summary.expectedNetUsd >= 0);
     assert.equal(kpi.negativeOutcomeIsLow, summary.negativeOutcomeRatePct <= 5);
-    // Ciclo F · B: rótulo honesto (sem EV enganoso) + divulgação da população.
-    // R1: o rótulo do modo legado passa a nomear "1º Payout" — nenhum número
-    // é exibido sem dizer QUAL estimativa ele representa.
-    assert.equal(kpi.expectedNetLabel, 'Média do Líquido (1º Payout · runs terminais)');
-    assert.match(kpi.statDisclosure, /200 de 200 runs terminais/);
-    assert.match(kpi.statDisclosure, /censurados/);
+    // R3.5: o rótulo nomeia a população válida e o receipt, não apenas o rótulo
+    // terminal do path. Este golden não tem incompletos, portanto é terminal_only.
+    assert.equal(kpi.expectedNetLabel, 'Média do Líquido (1º Receipt · paths válidos terminais)');
+    assert.match(kpi.statDisclosure, /200 de 200 paths válidos terminais/);
+    assert.doesNotMatch(kpi.statDisclosure, /censurados exclu/);
+    assert.match(kpi.payoutPopulationDisclosure, /Paths com 1º receipt/);
     assert.match(kpi.payoutSuccessPct, /^\d+\.\d%$/);
     assert.match(kpi.avgDays, /^\d+\.\dd$/);
   });

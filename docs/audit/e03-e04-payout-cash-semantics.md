@@ -4,7 +4,7 @@ This document records the previously accepted semantics and their limits. It is 
 
 ## Canonical meanings
 
-- `avgAssumedPaidNetPayoutUsd` is the per-run mean of accumulated **net trader payout receipts assumed paid** under the ordinary Monte Carlo eligibility convention. It is not gross withdrawal, trading P&L, account equity, or observed external cash.
+- `avgAssumedPaidNetPayoutUsd` is the per-run mean of accumulated **net trader payout receipts assumed paid**. In Monte Carlo, a first-payout success requires a booked receipt (`payoutsCount > 0`, or explicit receipt amounts when the count was not recorded); eligibility alone is not success. It is not gross withdrawal, trading P&L, account equity, or observed external cash.
 - `avgGrossPayoutsReceivedUsd` is a deprecated compatibility alias only. Its historical payload is net payout dollars; the legacy name must not be presented as gross.
 - `payoutReceiptAssumption` and `cashAccountingDisclosure` are machine-readable metadata that must travel with results.
 - `realizedPayoutUsd` is an explicit net payout receipt. Lifecycle accounting debits the account by the corresponding gross withdrawal after applying the contract split and configured transfer fee.
@@ -18,7 +18,7 @@ For one path, `ending external cash = starting available cash - upfront commitme
 
 ## Accepted constraints
 
-A payout opportunity is not cash. Eligibility-triggered Monte Carlo receipts are an assumption, not observed transfers. Lifecycle validation rejects negative/non-finite payout receipts and conflicting payout-status inputs; it must not double-count the same event as both an aggregate inflow and a payout.
+A payout opportunity is not cash. Daily simulation retains its explicit eligibility-paid assumption; Monte Carlo first-payout success uses booked-receipt evidence instead. Neither engine claims observed bank transfers. Lifecycle validation rejects negative/non-finite payout receipts and conflicting payout-status inputs; it must not double-count the same event as both an aggregate inflow and a payout.
 
 Where aggregate cash inflows lack transaction identity, duplicate aggregate inflows cannot be reliably detected. That limitation remains explicit; the simulator does not claim transaction-level deduplication. Legacy saved scenarios must remain readable, and additive canonical fields must not silently reinterpret persisted values.
 

@@ -54,8 +54,8 @@ export interface MonteCarloOptions extends RandomSimulationOptions {
    *   ciclo contratual) até STOP ou horizonte fixo `maxDays`; o headline
    *   `expectedNetUsd` passa a ser o líquido acumulado INCONDICIONAL da
    *   jornada de vida sobre todos os runs.
-   * - 'first_payout' (legado): termina no 1º payout aprovado (semântica
-   *   congelada nos goldens B-01/B-02/F/G).
+   * - 'first_payout' (R3.5): termina no 1º receipt reservado; paths
+   *   incompletos continuam explícitos na agregação como valores interim.
    */
   journeyMode?: 'first_payout' | 'lifecycle';
   /**
@@ -116,23 +116,122 @@ export interface MonteCarloRunOutcome {
 }
 
 /**
+ * R3.5 · A elegibilidade não é um recebimento. A evidência de sucesso é o
+ * evento efetivamente reservado por `bookPayout`: a contagem/ledger de saques ou
+ * um valor de recebimento/débito explicitamente informado. O status terminal é
+ * usado para classificação da jornada, não para inventar uma receipt.
+ */
+function hasPayoutReceipt(res: MonteCarloRunOutcome): boolean {
+  // An explicit count is authoritative, including zero. Monetary fields are a
+  // fallback for older fixtures that did not record the count; they must not
+  // resurrect a path explicitly marked as having no payout.
+  if (res.payoutsCount !== undefined) return res.payoutsCount > 0;
+  return (res.payoutsReceivedUsd ?? 0) > 0 || (res.payoutsGrossDebitedUsd ?? 0) > 0;
+}
+
+/**
+ * First-payout aggregation accepts only outcomes with usable numeric evidence.
+ * The guard also handles sparse arrays/undefined at runtime; missing paths are
+ * counted by the caller instead of being converted to a zero net result.
+ */
+function isValidFirstPayoutOutcome(
+  res: MonteCarloRunOutcome | null | undefined
+): res is MonteCarloRunOutcome {
+  if (!res || typeof res !== 'object') return false;
+  if (!Number.isFinite(res.finalNetUsd) || !Number.isFinite(res.daysTaken)) return false;
+  if (!Number.isInteger(res.daysTaken) || res.daysTaken < 0) return false;
+  if (!Number.isFinite(res.maxBrokerOutlayUsd) || res.maxBrokerOutlayUsd < 0) return false;
+  if (!Array.isArray(res.series)) return false;
+  // for...of also visits holes in sparse arrays (as undefined), unlike .some().
+  for (const value of res.series) {
+    if (!Number.isFinite(value)) return false;
+  }
+  if (
+    res.status !== 'Em Andamento' &&
+    res.status !== 'Aprovado para Saque' &&
+    res.status !== 'Reprovado (Stop)'
+  ) {
+    return false;
+  }
+  if (
+    res.payoutsCount !== undefined &&
+    (!Number.isInteger(res.payoutsCount) || res.payoutsCount < 0)
+  ) {
+    return false;
+  }
+  for (const value of [
+    res.payoutsReceivedUsd,
+    res.payoutsGrossDebitedUsd,
+    res.endingTradingEquityUsd,
+  ]) {
+    if (value !== undefined && (!Number.isFinite(value) || value < 0)) return false;
+  }
+  if (res.netAtFirstPayoutUsd != null && !Number.isFinite(res.netAtFirstPayoutUsd)) return false;
+  if (
+    res.payoutsCount === 0 &&
+    ((res.payoutsReceivedUsd ?? 0) !== 0 || (res.payoutsGrossDebitedUsd ?? 0) !== 0)
+  ) {
+    return false; // contradictory receipt evidence, not a zero-payout path
+  }
+  // A terminal approved status is not, by itself, proof of a booked receipt.
+  return res.status !== 'Aprovado para Saque' || hasPayoutReceipt(res);
+}
+
+/** Select the requested first-payout paths without inventing missing results. */
+function selectValidFirstPayoutResults(
+  results: readonly MonteCarloRunOutcome[],
+  requestedCount: number
+): MonteCarloRunOutcome[] {
+  return results.slice(0, requestedCount).filter(isValidFirstPayoutOutcome);
+}
+
+/**
  * B-14 (Q-08) — Agrega os resultados do MC:
- * - contagens/rates (stop, payout, censurados, evalPass, negativos) sobre
- *   TODOS os runs;
- * - distribuições (média, mediana, p10/p90, min/max, avgDays, outlay,
- *   histograma, curva diária) somente sobre runs TERMINAIS (payout/stop) —
- *   censurados não misturam estados intermediários com terminais; fallback:
- *   sem terminal, usa todos (nunca vazio/NaN);
- * - samplePaths mantém todos (ilustração com rótulo de status).
+ * - lifecycle preserva B-14: distribuições sobre runs terminais, com fallback
+ *   para todos quando não há terminal;
+ * - first_payout (R3.5) usa todos os paths válidos solicitados, inclusive o
+ *   líquido interim de runs incompletos; inválidos/ausentes são contados e
+ *   nunca viram zero;
+ * - receipt evidence, não o rótulo terminal, determina payoutCount; stop e
+ *   incomplete podem coexistir com um receipt e permanecem visíveis;
+ * - samplePaths contém os paths válidos agregados (com rótulo de status).
  */
 export function aggregateMonteCarloRuns(
   results: readonly MonteCarloRunOutcome[],
   opts: { numRuns: number; longestDay: number; journeyMode?: 'first_payout' | 'lifecycle' }
 ) {
   const { longestDay } = opts;
-  // R1 · default legado preserva bit-a-bit a política B-14 (goldens congelados).
+  // A agregação direta mantém o default legado; runMonteCarloSimulation passa
+  // explicitamente 'lifecycle' por padrão. R3.5 muda apenas first_payout.
   const journeyMode = opts.journeyMode ?? 'first_payout';
   const isLifecycle = journeyMode === 'lifecycle';
+  // R3.5 · first_payout reconciles every requested path. Invalid or missing
+  // outcomes are counted explicitly and never converted into zero cash flows.
+  // Lifecycle retains the legacy aggregation input and policy unchanged.
+  const requestedCount = Number.isFinite(opts.numRuns)
+    ? Math.max(0, Math.round(opts.numRuns))
+    : results.length;
+  const candidates = isLifecycle ? results : results.slice(0, requestedCount);
+  const aggregatedResults = isLifecycle
+    ? results
+    : selectValidFirstPayoutResults(results, requestedCount);
+  // Extra outcomes are not silently ignored: they are reported as invalid
+  // input along with malformed and missing requested paths.
+  const invalidCandidateCount = isLifecycle ? 0 : candidates.length - aggregatedResults.length;
+  const missingCount = isLifecycle ? 0 : Math.max(0, requestedCount - results.length);
+  const excessCount = isLifecycle ? 0 : Math.max(0, results.length - requestedCount);
+  const invalidCount = invalidCandidateCount + missingCount + excessCount;
+  if (!isLifecycle && (requestedCount > 0 || results.length > 0) && aggregatedResults.length === 0) {
+    // There is no meaningful mean, quantile, rate, or CI for an empty valid
+    // population. Fail closed instead of publishing numeric zero placeholders
+    // that UI, saved evidence, or downstream analysis could misread as results.
+    throw new Error(
+      `aggregateMonteCarloRuns: first_payout has 0 valid paths ` +
+        `(invalid=${invalidCandidateCount}, missing=${missingCount}, excess=${excessCount}); ` +
+        'no statistical result was produced',
+    );
+  }
+  const payoutSuccessDenominator = isLifecycle ? opts.numRuns : aggregatedResults.length;
   let stopInEvalCount = 0;
   let stopInFundedCount = 0;
   let closedByPayoutCount = 0;
@@ -152,7 +251,7 @@ export function aggregateMonteCarloRuns(
   let positiveOutcomeCount = 0;
   let zeroOutcomeCount = 0;
 
-  for (const res of results) {
+  for (const res of aggregatedResults) {
     if (res.finalNetUsd < 0) negativeOutcomeCount++;
     else if (res.finalNetUsd > 0) positiveOutcomeCount++;
     else zeroOutcomeCount++;
@@ -164,8 +263,9 @@ export function aggregateMonteCarloRuns(
     if (res.terminalReason === 'post_payout_drawdown_breached') closedByPayoutCount++;
 
     if (isLifecycle) {
-      // Evento de payout (pode coexistir com stop no mesmo run).
-      if ((res.payoutsCount ?? 0) > 0) {
+      // Evento de payout (pode coexistir com stop no mesmo run). Use the same
+      // receipt evidence as first_payout; multi-payout counting stays separate.
+      if (hasPayoutReceipt(res)) {
         payoutCount++;
         sumNetAtFirstPayout += res.netAtFirstPayoutUsd ?? res.finalNetUsd;
       }
@@ -179,27 +279,40 @@ export function aggregateMonteCarloRuns(
         // Em Andamento não deveria ocorrer em lifecycle (fecha no pós-loop).
         incompleteCount++;
       }
-    } else if (res.status === 'Aprovado para Saque') {
-      payoutCount++;
-      sumPayoutNet += res.finalNetUsd;
-    } else if (res.status === 'Reprovado (Stop)') {
-      sumStopNet += res.finalNetUsd;
-      if (res.stoppedInFunded) stopInFundedCount++;
-      else stopInEvalCount++;
     } else {
-      incompleteCount++;
+      // R3.5 · success is the receipt event, not the terminal label. A stop
+      // can follow a receipt (post-payout closure), and a legacy open outcome
+      // can still carry one; both remain visible in their own counts.
+      if (hasPayoutReceipt(res)) {
+        payoutCount++;
+        sumPayoutNet += res.finalNetUsd;
+        sumNetAtFirstPayout += res.netAtFirstPayoutUsd ?? res.finalNetUsd;
+      }
+      if (res.status === 'Reprovado (Stop)') {
+        sumStopNet += res.finalNetUsd;
+        if (res.stoppedInFunded) stopInFundedCount++;
+        else stopInEvalCount++;
+      } else if (res.status === 'Em Andamento') {
+        incompleteCount++;
+      }
     }
   }
 
-  // População estatística: apenas terminais; fallback para todos.
-  // lifecycle: terminais = stop + jornada concluída no horizonte (100% dos runs).
-  const terminalRuns = results.filter(
+  // Lifecycle keeps B-14's terminal-only population. First-payout uses every
+  // valid requested path, including an explicitly incomplete interim value;
+  // invalid/missing/excess paths are reported by invalidCount, never silently
+  // dropped. The label describes the actual sample, not the invalid count.
+  const terminalRuns = aggregatedResults.filter(
     (r) =>
       r.status === 'Aprovado para Saque' ||
       r.status === 'Reprovado (Stop)' ||
       (isLifecycle && r.status === 'Jornada Concluída')
   );
-  const statRuns = terminalRuns.length > 0 ? terminalRuns : [...results];
+  const statRuns = isLifecycle
+    ? terminalRuns.length > 0
+      ? terminalRuns
+      : [...aggregatedResults]
+    : aggregatedResults;
   const statNets = statRuns.map((r) => r.finalNetUsd);
   const statOutlays = statRuns.map((r) => r.maxBrokerOutlayUsd);
 
@@ -256,8 +369,8 @@ export function aggregateMonteCarloRuns(
     });
   }
 
-  const sortedResults = [...results].sort((a, b) => a.finalNetUsd - b.finalNetUsd);
-  const sampleCount = Math.min(24, Math.max(1, sortedResults.length));
+  const sortedResults = [...aggregatedResults].sort((a, b) => a.finalNetUsd - b.finalNetUsd);
+  const sampleCount = Math.min(24, sortedResults.length);
   const samplePaths: MonteCarloSamplePath[] = [];
   for (let i = 0; i < sampleCount; i++) {
     const idx =
@@ -306,24 +419,42 @@ export function aggregateMonteCarloRuns(
     }
   }
 
+  const populationDenominator = isLifecycle ? results.length : statRuns.length;
+  const payoutSuccessRatePct = roundTo(
+    (payoutCount / Math.max(1, payoutSuccessDenominator)) * 100,
+    2
+  );
+  const statPopulation = isLifecycle
+    ? terminalRuns.length > 0
+      ? ('terminal_only' as const)
+      : ('all_runs_fallback' as const)
+    : terminalRuns.length === 0
+      ? ('all_runs_fallback' as const)
+      : incompleteCount > 0
+        ? ('all_runs' as const)
+        : ('terminal_only' as const);
+
   return {
     stopInEvalCount,
     stopInFundedCount,
     closedByPayoutCount,
     stopCount,
     payoutCount,
+    payoutSuccessRatePct,
     incompleteCount,
+    invalidCount,
+    payoutSuccessDenominator,
     completedAtHorizonCount,
     avgNetAtFirstPayoutUsd: payoutCount > 0
-      ? roundCurrency((isLifecycle ? sumNetAtFirstPayout : sumPayoutNet) / payoutCount)
+      ? roundCurrency(sumNetAtFirstPayout / payoutCount)
       : null,
-    avgPayoutsPerRun: roundTo(sumPayoutsPerRun / Math.max(1, results.length), 4),
-    avgAssumedPaidNetPayoutUsd: roundCurrency(sumNetReceipts / Math.max(1, results.length)),
-    avgGrossPayoutsReceivedUsd: roundCurrency(sumNetReceipts / Math.max(1, results.length)),
-    avgGrossAccountDebitUsd: roundCurrency(sumGrossDebits / Math.max(1, results.length)),
-    avgEndingTradingEquityUsd: roundCurrency(sumEndingEquity / Math.max(1, results.length)),
+    avgPayoutsPerRun: roundTo(sumPayoutsPerRun / Math.max(1, populationDenominator), 4),
+    avgAssumedPaidNetPayoutUsd: roundCurrency(sumNetReceipts / Math.max(1, populationDenominator)),
+    avgGrossPayoutsReceivedUsd: roundCurrency(sumNetReceipts / Math.max(1, populationDenominator)),
+    avgGrossAccountDebitUsd: roundCurrency(sumGrossDebits / Math.max(1, populationDenominator)),
+    avgEndingTradingEquityUsd: roundCurrency(sumEndingEquity / Math.max(1, populationDenominator)),
     statSampleSize: statRuns.length,
-    statPopulation: terminalRuns.length > 0 ? ('terminal_only' as const) : ('all_runs_fallback' as const),
+    statPopulation,
     evalPassedCount,
     negativeOutcomeCount,
     expectedNetUsd,
@@ -837,7 +968,13 @@ export function runMonteCarloSimulation(
             allowsUncoveredPayout(eligibility, requireHedgeCoverageForPayout, hedgeDuringFunded)
           ) {
             bookPayout();
-            startNextPayoutCycle();
+            if (journeyMode === 'lifecycle') {
+              startNextPayoutCycle();
+            }
+            // In first_payout, leave the status open until the existing
+            // post-payout closure check below. A covered approved payout keeps
+            // its legacy terminal behavior; an uncovered receipt still gets the
+            // same closure/economic check before the journey is finalized.
           }
           if (payoutOccurredToday && status === 'Em Andamento') {
             if (journeyMode === 'lifecycle' && hasReachedPayoutLimit(firm, payoutsCount, payoutsGrossDebitedTotalUsd)) {
@@ -859,6 +996,10 @@ export function runMonteCarloSimulation(
               status = 'Reprovado (Stop)';
               terminalReason = 'post_payout_drawdown_breached';
               stoppedInFunded = true;
+            }
+            if (journeyMode === 'first_payout' && status === 'Em Andamento') {
+              status = 'Aprovado para Saque';
+              terminalReason = 'first_payout_approved';
             }
           }
         }
@@ -915,7 +1056,10 @@ export function runMonteCarloSimulation(
     closedByPayoutCount,
     stopCount,
     payoutCount,
+    payoutSuccessRatePct,
     incompleteCount,
+    invalidCount,
+    payoutSuccessDenominator,
     completedAtHorizonCount,
     avgNetAtFirstPayoutUsd,
     avgPayoutsPerRun,
@@ -950,27 +1094,37 @@ export function runMonteCarloSimulation(
     percentilesByDay,
     histogram,
   } = aggregateMonteCarloRuns(results, { numRuns, longestDay, journeyMode });
+  const rateDenominator = journeyMode === 'first_payout' ? payoutSuccessDenominator : numRuns;
+  // Keep optional per-run exports on exactly the same population as the
+  // statistical summary. runIds preserves the original indices when an
+  // invalid first-payout outcome is excluded.
+  const collectedResults = journeyMode === 'first_payout'
+    ? selectValidFirstPayoutResults(results, numRuns)
+    : results;
+  const shouldCollectRunIds = Boolean(options.collectRunNets || options.collectRunLedgers);
 
   return {
     numRuns,
     seedUsed,
     /** R4 · custo diário do hedge aplicado nesta execução (0 = idealizado). */
     executionCostPerDayUsd,
-    payoutReceiptAssumption: 'assumed_paid_on_eligibility' as const,
-    cashAccountingDisclosure: 'Net trader receipts are assumed paid when the modeled payout gate is eligible; not observed receipts. Account withdrawals are gross debits corresponding to the net payout after split and configured transfer fee. Trading P&L/equity is separate from external cash; unconfigured reset, financing, tax, and conversion costs are excluded.',
+    payoutReceiptAssumption: 'assumed_paid_on_receipt' as const,
+    cashAccountingDisclosure: 'Net trader receipts are assumed paid only when the modeled payout event is booked in the run ledger; eligibility alone is not a receipt and is not counted as success. These are not observed transfers. Account withdrawals are gross debits corresponding to the net payout after split and configured transfer fee. Trading P&L/equity is separate from external cash; unconfigured reset, financing, tax, and conversion costs are excluded.',
     /** R2 · nº de seeds independentes desta execução (análises multi-seed ficam em monteCarloAnalysis). */
     independentSeeds: 1,
     runSeedStrategy,
     journeyMode,
     horizonDays: maxDays,
-    evalPassRatePct: roundTo((evalPassedCount / numRuns) * 100, 2),
-    payoutSuccessRatePct: roundTo((payoutCount / numRuns) * 100, 2),
-    stopOutRatePct: roundTo((stopCount / numRuns) * 100, 2),
+    evalPassRatePct: roundTo((evalPassedCount / Math.max(1, rateDenominator)) * 100, 2),
+    payoutSuccessRatePct,
+    stopOutRatePct: roundTo((stopCount / Math.max(1, rateDenominator)) * 100, 2),
     stopInEvalCount,
     stopInFundedCount,
     closedByPayoutCount,
     payoutCount,
     incompleteCount,
+    invalidCount,
+    payoutSuccessDenominator,
     completedAtHorizonCount,
     avgNetAtFirstPayoutUsd,
     avgPayoutsPerRun,
@@ -988,10 +1142,10 @@ export function runMonteCarloSimulation(
     p90NetUsd,
     minNetUsd,
     maxNetUsd,
-    negativeOutcomeRatePct: roundTo((negativeOutcomeCount / numRuns) * 100, 2),
-    positiveOutcomeRatePct: roundTo((positiveOutcomeCount / numRuns) * 100, 2),
-    zeroOutcomeRatePct: roundTo((zeroOutcomeCount / numRuns) * 100, 2),
-    completedAtHorizonRatePct: roundTo((completedAtHorizonCount / numRuns) * 100, 2),
+    negativeOutcomeRatePct: roundTo((negativeOutcomeCount / Math.max(1, rateDenominator)) * 100, 2),
+    positiveOutcomeRatePct: roundTo((positiveOutcomeCount / Math.max(1, rateDenominator)) * 100, 2),
+    zeroOutcomeRatePct: roundTo((zeroOutcomeCount / Math.max(1, rateDenominator)) * 100, 2),
+    completedAtHorizonRatePct: roundTo((completedAtHorizonCount / Math.max(1, rateDenominator)) * 100, 2),
     sampleStdDevUsd,
     standardErrorUsd,
     meanCi95LowUsd,
@@ -1004,7 +1158,12 @@ export function runMonteCarloSimulation(
     samplePaths,
     percentilesByDay,
     histogram,
-    ...(options.collectRunNets ? { runNets: results.map((r) => r.finalNetUsd) } : {}),
-    ...(options.collectRunLedgers ? { runLedgers } : {}),
+    ...(shouldCollectRunIds ? { runIds: collectedResults.map((r) => r.id) } : {}),
+    ...(options.collectRunNets
+      ? { runNets: collectedResults.map((r) => r.finalNetUsd) }
+      : {}),
+    ...(options.collectRunLedgers
+      ? { runLedgers: collectedResults.map((r) => runLedgers[r.id]!) }
+      : {}),
   };
 }

@@ -260,7 +260,11 @@ export function compareWinRateScenarios(
       winRatePct,
       collectRunNets: true,
     });
-    return { winRatePct, s, nets: s.runNets ?? [] };
+    const nets = s.runNets ?? [];
+    // R3.5: invalid first-payout paths are omitted from runNets. Keep their
+    // original IDs so a later filtering difference cannot create false pairs.
+    const runIds = s.runIds ?? nets.map((_, index) => index);
+    return { winRatePct, s, nets, runIds };
   });
 
   const scenarios: ScenarioStats[] = runs.map(({ winRatePct, s }) => ({
@@ -278,7 +282,21 @@ export function compareWinRateScenarios(
   const baseline = runs[0]!;
   const comparisons: ScenarioComparisonEntry[] = runs.slice(1).map((r) => {
     const welch = welchCi95Diff(baseline.nets, r.nets);
-    const paired = strategy === 'per_run' ? pairedCi95Diff(baseline.nets, r.nets) : null;
+    let paired: DiffCi95 | null = null;
+    if (strategy === 'per_run') {
+      // Align by original run ID, not by the position in two filtered arrays.
+      const compareById = new Map(r.runIds.map((id, index) => [id, r.nets[index]]));
+      const baselinePaired: number[] = [];
+      const comparePaired: number[] = [];
+      baseline.runIds.forEach((id, index) => {
+        const net = compareById.get(id);
+        if (net !== undefined && baseline.nets[index] !== undefined) {
+          baselinePaired.push(baseline.nets[index]!);
+          comparePaired.push(net);
+        }
+      });
+      paired = pairedCi95Diff(baselinePaired, comparePaired);
+    }
     if (!welch) throw new Error('compareWinRateScenarios: amostra insuficiente (< 2 runs)');
     return {
       baselineWinRatePct: baseline.winRatePct,

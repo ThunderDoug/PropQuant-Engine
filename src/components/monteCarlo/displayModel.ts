@@ -10,7 +10,7 @@ import { formatUsd } from '../../utils/quantEngine';
  */
 
 export interface MonteCarloKpiDisplay {
-  /** Taxa de sucesso até 1º payout, ex.: '53.0%'. */
+  /** Taxa de paths com o 1º receipt reservado, ex.: '53.0%'. */
   payoutSuccessPct: string;
   /** Passam da avaliação, ex.: '63.0%'. */
   evalPassPct: string;
@@ -45,10 +45,23 @@ export interface MonteCarloKpiDisplay {
   avgOutlay: string;
   /** Média de dias até finalizar, ex.: '6.6d'. */
   avgDays: string;
+  /** Evidência de first payout: receipt paths / valid-path denominator. */
+  payoutPopulationDisclosure: string;
+  /** Paths inválidos ou ausentes, nunca silenciosamente transformados em zero. */
+  invalidPathCount: number;
 }
 
 /** Mapeia o MonteCarloSummary do engine para os strings exibidos no KPI strip. */
 export function buildMonteCarloKpiDisplay(summary: MonteCarloSummary): MonteCarloKpiDisplay {
+  const payoutDenominator = summary.payoutSuccessDenominator ?? summary.numRuns;
+  const invalidCount = summary.invalidCount ?? 0;
+  const invalidDisclosure = invalidCount > 0 ? ` · ${invalidCount} inválidos/ausentes` : '';
+  const firstPayoutStatDisclosure =
+    summary.statPopulation === 'all_runs_fallback'
+      ? `sem runs terminais válidos — média sobre ${summary.statSampleSize} paths válidos${invalidDisclosure}`
+      : summary.statPopulation === 'all_runs'
+        ? `${summary.statSampleSize} de ${summary.numRuns} paths válidos na média; ${summary.incompleteCount} incompletos usam o líquido interim${invalidDisclosure}`
+        : `${summary.statSampleSize} de ${summary.numRuns} paths válidos terminais${invalidDisclosure}`;
   return {
     payoutSuccessPct: `${summary.payoutSuccessRatePct.toFixed(1)}%`,
     evalPassPct: `${summary.evalPassRatePct.toFixed(1)}%`,
@@ -56,29 +69,30 @@ export function buildMonteCarloKpiDisplay(summary: MonteCarloSummary): MonteCarl
     expectedNet: formatUsd(summary.expectedNetUsd, true),
     expectedNetIsPositive: summary.expectedNetUsd >= 0,
     // R1 · rótulo por modo de jornada — o mesmo número não significa a mesma
-    // coisa nos dois modos (curto-corte no 1º payout vs. jornada completa):
-    // o rótulo impede confundir "lucro do 1º payout" com "rentabilidade".
+    // coisa nos dois modos (curto-corte no 1º receipt vs. jornada completa):
+    // o rótulo impede confundir "lucro até o 1º receipt" com "rentabilidade".
     expectedNetLabel:
       summary.journeyMode === 'lifecycle'
         ? 'Resultado da Jornada (incondicional · stop ou horizonte)'
         : summary.statPopulation === 'all_runs_fallback'
-          ? 'Média do Líquido (fallback: todos os runs)'
-          : 'Média do Líquido (1º Payout · runs terminais)',
+          ? 'Média do Líquido (fallback: todos os paths válidos)'
+          : summary.statPopulation === 'all_runs'
+            ? 'Média do Líquido (1º Receipt · todos os paths válidos)'
+            : 'Média do Líquido (1º Receipt · paths válidos terminais)',
     statDisclosure:
-      summary.statPopulation === 'all_runs_fallback'
-        ? `sem runs terminais — média sobre todos os ${summary.numRuns} runs`
-        : summary.journeyMode === 'lifecycle'
-          ? `média incondicional sobre ${summary.statSampleSize} de ${
+      summary.journeyMode === 'lifecycle'
+        ? summary.statPopulation === 'all_runs_fallback'
+          ? `sem runs terminais — média sobre ${summary.statSampleSize} runs`
+          : `média incondicional sobre ${summary.statSampleSize} de ${
               summary.numRuns
             } runs · fim por stop ou Jornada Concluída (horizonte ${
               summary.horizonDays
             }d) · ${summary.payoutSuccessRatePct.toFixed(
               1
-            )}% atingiram 1º payout`
-          : `${summary.statSampleSize} de ${summary.numRuns} runs terminais · ${(
-              (summary.incompleteCount / Math.max(1, summary.numRuns)) *
-              100
-            ).toFixed(1)}% censurados excluídos`,
+            )}% com receipt no 1º receipt`
+        : firstPayoutStatDisclosure,
+    payoutPopulationDisclosure: `Paths com 1º receipt: ${summary.payoutCount} de ${payoutDenominator} válidos${invalidDisclosure}`,
+    invalidPathCount: invalidCount,
     medianNet: formatUsd(summary.medianNetUsd, true),
     p10Net: formatUsd(summary.p10NetUsd, true),
     p25Net: formatUsd(summary.p25NetUsd, true),

@@ -111,6 +111,11 @@ de N=1000 nenhuma conclusão qualitativa mudou.
 
 ## 6. Lifecycle e censuras (§5)
 
+> **R3.5 update:** the `first_payout` bullet below describes the pre-R3.5
+> terminal-only policy. Current first-payout statistics use every valid path,
+> including explicit interim values; invalid/missing paths are counted separately.
+> Lifecycle retains the terminal-only/fallback B-14 policy.
+
 - **Lifecycle: 0 censuras por construção** — verificado (R2-13):
   `incompleteCount=0`, `statSampleSize=numRuns`, identidade
   `stop + concluídas = numRuns` (R1-S8 reafirmado).

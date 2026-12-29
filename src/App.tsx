@@ -488,6 +488,14 @@ export default function App() {
           evidenceStatus: record.evidenceStatus,
           engineVersion: record.engineVersion ?? null,
           registryVersion: record.registryVersion ?? null,
+          payoutReceiptAssumption: record.mcContext?.payoutReceiptAssumption ?? null,
+          cashAccountingDisclosure: record.mcContext?.cashAccountingDisclosure ?? null,
+          statPopulation: record.mcContext?.statPopulation ?? null,
+          statSampleSize: record.mcContext?.statSampleSize ?? null,
+          invalidCount: record.mcContext?.invalidCount ?? null,
+          payoutSuccessDenominator: record.mcContext?.payoutSuccessDenominator ?? null,
+          payoutCount: record.mcContext?.payoutCount ?? null,
+          incompleteCount: record.mcContext?.incompleteCount ?? null,
           calibrationParams: record.calibrationSnapshot?.params.length ?? 0,
           datasetName: record.datasetRef?.name ?? null,
           fingerprint: record.datasetRef?.fingerprint ?? null,
@@ -766,6 +774,8 @@ export default function App() {
             mediaLiquida_erroPadrao_USD: monteCarloSummary.standardErrorUsd,
             desvioPadrao_USD: monteCarloSummary.sampleStdDevUsd,
             amostraRuns: monteCarloSummary.statSampleSize,
+            runsInvalidosOuAusentes: monteCarloSummary.invalidCount ?? 0,
+            denominadorTaxaPayout: monteCarloSummary.payoutSuccessDenominator ?? monteCarloSummary.numRuns,
             seedsIndependentes: monteCarloSummary.independentSeeds,
             seed: monteCarloSummary.seedUsed,
             estrategiaRng: monteCarloSummary.runSeedStrategy,
@@ -785,7 +795,7 @@ export default function App() {
             mediaLiquida_estimativa:
               monteCarloSummary.journeyMode === 'lifecycle'
                 ? 'jornada completa incondicional (stop ou horizonte)'
-                : 'até o 1º payout (modo legado)',
+                : 'até o 1º receipt reservado; população válida com interim explícito',
             jornada: {
               modo: monteCarloSummary.journeyMode,
               horizonteDias: monteCarloSummary.horizonDays,
@@ -795,6 +805,10 @@ export default function App() {
               payoutReceiptAssumption: monteCarloSummary.payoutReceiptAssumption,
               cashAccountingDisclosure: monteCarloSummary.cashAccountingDisclosure,
               jornadasConcluidasNoHorizonte: monteCarloSummary.completedAtHorizonCount,
+              pathsComReceipt: monteCarloSummary.payoutCount,
+              runsIncompletos: monteCarloSummary.incompleteCount,
+              runsInvalidosOuAusentes: monteCarloSummary.invalidCount ?? 0,
+              denominadorTaxaPayout: monteCarloSummary.payoutSuccessDenominator ?? monteCarloSummary.numRuns,
               contasEncerradasPeloSaque: monteCarloSummary.closedByPayoutCount,
             },
             populacaoEstatistica: monteCarloSummary.statPopulation,

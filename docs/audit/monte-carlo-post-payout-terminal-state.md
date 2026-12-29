@@ -5,6 +5,8 @@ Base: `897ffabe367ab14c494ed7e4af3ccc0b7c789a21`. Branch: `arena/44f79cb6-propqu
 This is a technical correction: the Monte Carlo now obeys the drawdown rule already written in each preset at the moment of a payout. It does not verify that the preset describes the firm's contract. For the two presets that motivated the work it probably does not (see "Contract evidence").
 
 > **Update, engine `r10`.** The FTMO and FXIFY floors, and seven others, were later checked against official pages and corrected: see `post-payout-drawdown-contractual-verification.md`. The rule in this document still applies, but with the corrected presets no payout closes an account in the setup below. The numbers here describe the `r9` presets, which the tests keep in a fixture.
+>
+> **R3.5 update:** lifecycle multi-receipt continuation and post-payout closure economics are unchanged. First-payout mode now stops after every booked receipt, including an allowed uncovered receipt. Aggregation counts a receipt followed by a stop or an explicitly open/interim outcome as receipt evidence; it does not infer a receipt from the terminal label alone. See `r35-first-payout-receipt-correction.md`.
 
 ## Defect and cause
 

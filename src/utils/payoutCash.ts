@@ -9,7 +9,8 @@ import type { DailySimulationSummary, MonteCarloSummary } from '../types/quant';
 export const PAYOUT_CASH_DISCLOSURE =
   'O débito bruto do saque sai do equity de trading da conta da mesa. O recebimento líquido é o que sobra ao trader ' +
   'depois do split e da tarifa: entra no caixa externo e nunca aumenta o equity de trading. ' +
-  'Os saques são premissa do modelo (pagos quando elegíveis), não transferências observadas.';
+  'Os saques são premissas do modelo, não transferências observadas: na simulação diária são assumidos pela elegibilidade; ' +
+  'no Monte Carlo, o sucesso do 1º payout exige um receipt reservado no ledger.';
 
 export const PORTFOLIO_CASH_DISCLOSURE =
   'O débito bruto do saque sai do equity de trading da conta da mesa. O recebimento líquido entra no caixa externo e ' +

@@ -2,6 +2,8 @@
 
 Base: `d03bf4f7ee08f02bddc72efdc4ef8b152c3a2c39`. Branch: `arena/44f79cb6-propquant-engine`. All pages below were read on 2026-12-23.
 
+> **R3.5 note:** the r9/r10 engine-version statements below are historical. R3.5 later changed Monte Carlo first-payout receipt evidence and population accounting; see `r35-first-payout-receipt-correction.md` for the current `ENGINE_VERSION` and comparability rule.
+
 Before this change, 12 presets kept the funded floor at "peak minus drawdown" for the life of the account. Official pages contradict that for 9 of them. Those 9 are corrected, a tenth had a wrong evaluation drawdown, and 2 stay as they were because no official source settles their rule.
 
 **This verifies the floor after a payout, not whole programs.** Rules listed under "Not implemented" still make these presets differ from the contracts.

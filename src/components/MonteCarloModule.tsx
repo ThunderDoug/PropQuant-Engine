@@ -265,7 +265,12 @@ export function MonteCarloModule({
           payoutReceiptAssumption: summary.payoutReceiptAssumption,
           cashAccountingDisclosure: summary.cashAccountingDisclosure,
           avgPayoutsPerRun: summary.avgPayoutsPerRun,
+          payoutCount: summary.payoutCount,
           incompleteCount: summary.incompleteCount,
+          invalidCount: summary.invalidCount ?? 0,
+          payoutSuccessDenominator: summary.payoutSuccessDenominator ?? summary.numRuns,
+          statSampleSize: summary.statSampleSize,
+          statPopulation: summary.statPopulation,
           meanCi95LowUsd: summary.meanCi95LowUsd,
           meanCi95HighUsd: summary.meanCi95HighUsd,
         },
@@ -424,6 +429,10 @@ export function MonteCarloModule({
 
   const maxHistCount = Math.max(1, ...summary.histogram.map((b) => b.count));
   const kpi = buildMonteCarloKpiDisplay(summary);
+  const isFirstPayout = summary.journeyMode === 'first_payout';
+  const outcomeDenominator = isFirstPayout
+    ? summary.payoutSuccessDenominator ?? summary.statSampleSize
+    : summary.numRuns;
   const contractWarning = buildContractWarningDisplay(contractValidation.unverifiedWarnings);
   return (
     <div className="space-y-8">
@@ -527,7 +536,7 @@ export function MonteCarloModule({
         fundedWinRate = {funded101Inputs.statisticalWinRatePct}% (ilustrativo, não calibrado · R4/R5) ·
         winRate eval = {winRatePct}% · R:R = {rewardToRisk} · custo execução = $
         {executionCostPerDayUsd}/dia (banda de cenário, não medição) · modo{' '}
-        {summary.journeyMode === 'lifecycle' ? 'jornada completa' : 'até 1º payout'}. Isto é análise
+        {summary.journeyMode === 'lifecycle' ? 'jornada completa' : 'até o 1º receipt reservado'}. Isto é análise
         de cenário condicional — <strong>não é previsão nem recomendação financeira</strong>.{' '}
         <button
           type="button"
@@ -585,7 +594,7 @@ export function MonteCarloModule({
             <span className="font-mono font-semibold text-slate-800 dark:text-slate-200">
               {numRuns.toLocaleString('pt-BR')}
             </span>{' '}
-            jornadas completas aleatórias na mesa{' '}
+            {isFirstPayout ? 'jornadas até o 1º receipt reservado' : 'jornadas completas aleatórias'} na mesa{' '}
             <span className="font-semibold">{firm.name} ({firm.model})</span>, aplicando exatamente
             as regras de drawdown ({firm.drawdownType}), consistência, hedge na corretora e transição
             pós-aprovação{funded101Enabled ? ' via Método 10:1' : ''}.
@@ -610,8 +619,8 @@ export function MonteCarloModule({
                 `Audite esta simulação Monte Carlo (${summary.numRuns} rodadas) para a mesa ${firm.name} (${firm.model}): ${
                   summary.journeyMode === 'lifecycle'
                     ? `Resultado da Jornada completa — incondicional, fim por stop ou horizonte de ${summary.horizonDays}d (${kpi.statDisclosure}) ${kpi.expectedNet}; líquido médio AO 1º PAYOUT (estimativa distinta, só quem pagou): ${summary.avgNetAtFirstPayoutUsd !== null ? formatUsd(summary.avgNetAtFirstPayoutUsd, true) : '—'}; payouts por jornada: ${summary.avgPayoutsPerRun.toFixed(2)}; `
-                    : `Média do líquido ATÉ o 1º payout (modo legado — não é a jornada completa) (${kpi.statDisclosure}) ${kpi.expectedNet}; `
-                }Taxa de 1º Payout ${kpi.payoutSuccessPct}, Passam da Avaliação ${kpi.evalPassPct}, Mediana P50 ${kpi.medianNet}, P10 ${kpi.p10Net}, P90 ${kpi.p90Net}, Probabilidade de resultado < $0 sobre todos os runs (inclui censurados) de ${kpi.negativeOutcomePct} e positivas > $0 de ${kpi.positiveOutcomePct}. Precisão da média: ${kpi.uncertaintyDisclosure}. Distribuição: P25 ${kpi.p25Net} / P75 ${kpi.p75Net}. Capital Real P95 exigido na corretora de ${kpi.p95Outlay}. Proteção Anti-Loss Duplo: ${protectDoubleLoss ? 'ATIVA' : 'DESATIVADA'}. Funded 10:1: ${funded101Enabled ? `ATIVO (alvo ${formatUsd(funded101Inputs.shortTargetUsd)}, win ${funded101Inputs.statisticalWinRatePct}%)` : 'DESATIVADO'}. Avalie se a estratégia tem expectativa matemática positiva e onde estão os maiores riscos.`
+                    : `Média do líquido ATÉ o 1º receipt (paths válidos, com interim explícito; não é a jornada completa) (${kpi.statDisclosure}) ${kpi.expectedNet}; `
+                }Taxa de paths com 1º receipt reservado ${kpi.payoutSuccessPct} (${kpi.payoutPopulationDisclosure}), Passam da Avaliação ${kpi.evalPassPct}, Mediana P50 ${kpi.medianNet}, P10 ${kpi.p10Net}, P90 ${kpi.p90Net}, Probabilidade de resultado < $0 sobre os paths válidos (inclui interim quando houver) de ${kpi.negativeOutcomePct} e positivas > $0 de ${kpi.positiveOutcomePct}. Precisão da média: ${kpi.uncertaintyDisclosure}. Distribuição: P25 ${kpi.p25Net} / P75 ${kpi.p75Net}. Capital Real P95 exigido na corretora de ${kpi.p95Outlay}. Proteção Anti-Loss Duplo: ${protectDoubleLoss ? 'ATIVA' : 'DESATIVADA'}. Funded 10:1: ${funded101Enabled ? `ATIVO (alvo ${formatUsd(funded101Inputs.shortTargetUsd)}, win ${funded101Inputs.statisticalWinRatePct}%)` : 'DESATIVADO'}. Avalie se a estratégia tem expectativa matemática positiva e onde estão os maiores riscos.`
               )
             }
             className="inline-flex h-10 items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 text-xs font-semibold text-slate-800 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-[#111827] dark:text-slate-100 dark:hover:bg-slate-800 whitespace-nowrap shrink-0"
@@ -639,10 +648,13 @@ export function MonteCarloModule({
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-[#111827]">
           <div className="text-xs text-slate-500 dark:text-slate-400">
-            Taxa de Sucesso até 1º Payout
+            Taxa de paths com 1º Receipt Reservado
           </div>
           <div className="mt-1.5 font-mono text-2xl font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
             {kpi.payoutSuccessPct}
+          </div>
+          <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+            {kpi.payoutPopulationDisclosure}
           </div>
           <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">
             Passam da Avaliação:{' '}
@@ -673,7 +685,7 @@ export function MonteCarloModule({
           <div
             className="mt-1 text-[11px] leading-snug font-mono text-sky-700 dark:text-sky-400"
             data-testid="mc-uncertainty"
-            title="R2 · incerteza da média: IC95 Student-t sobre os runs completos"
+            title="R2/R3.5 · incerteza da média: IC95 Student-t sobre a população estatística exibida"
           >
             {kpi.uncertaintyDisclosure}
           </div>
@@ -701,7 +713,7 @@ export function MonteCarloModule({
             </span>
           </div>
           <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-            Saídas negativas (&lt;$0 · todos os runs):{' '}
+            Saídas negativas (&lt;$0 · todos os runs válidos):{' '}
             <span
               className={`font-mono font-medium ${
                 kpi.negativeOutcomeIsLow
@@ -1401,8 +1413,8 @@ export function MonteCarloModule({
                   <tr>
                     <td className="px-6 py-3.5 font-semibold text-emerald-600 dark:text-emerald-400">
                       {summary.journeyMode === 'lifecycle'
-                        ? '1º Payout · Líquido acumulado (Cenário B)'
-                        : '1º Payout Concluído (Cenário B)'}
+                        ? '1º Receipt · Líquido acumulado (Cenário B)'
+                        : '1º Receipt Reservado (evidência de sucesso)'}
                     </td>
                     <td className="px-4 py-3.5 text-right font-mono tabular-nums text-slate-700 dark:text-slate-200">
                       {summary.payoutCount.toLocaleString('pt-BR')}
@@ -1418,7 +1430,7 @@ export function MonteCarloModule({
                   {summary.journeyMode === 'lifecycle' && (
                     <tr>
                       <td className="px-6 py-3.5 font-semibold text-emerald-600 dark:text-emerald-400">
-                        Payouts líquidos assumidos pagos (por jornada)
+                        Payouts líquidos com receipt (por jornada)
                       </td>
                       <td className="px-4 py-3.5 text-right font-mono tabular-nums text-slate-700 dark:text-slate-200">
                         {summary.avgPayoutsPerRun.toFixed(2)} / jornada
@@ -1443,7 +1455,7 @@ export function MonteCarloModule({
                         {summary.completedAtHorizonCount.toLocaleString('pt-BR')}
                       </td>
                       <td className="px-4 py-3.5 text-right font-mono tabular-nums text-sky-700 dark:text-sky-400">
-                        {((summary.completedAtHorizonCount / summary.numRuns) * 100).toFixed(1)}%
+                        {((summary.completedAtHorizonCount / Math.max(1, outcomeDenominator)) * 100).toFixed(1)}%
                       </td>
                       <td className="px-6 py-3.5 text-right text-slate-500 dark:text-slate-400">
                         fim por horizonte de {summary.horizonDays}d (censura tratada como desfecho)
@@ -1459,7 +1471,7 @@ export function MonteCarloModule({
                       {summary.stopInEvalCount.toLocaleString('pt-BR')}
                     </td>
                     <td className="px-4 py-3.5 text-right font-mono tabular-nums text-slate-600 dark:text-slate-300">
-                      {((summary.stopInEvalCount / summary.numRuns) * 100).toFixed(1)}%
+                      {((summary.stopInEvalCount / Math.max(1, outcomeDenominator)) * 100).toFixed(1)}%
                     </td>
                     <td className="px-6 py-3.5 text-right font-mono tabular-nums text-slate-600 dark:text-slate-300">
                       {summary.stopInEvalCount + summary.stopInFundedCount > 0
@@ -1482,7 +1494,7 @@ export function MonteCarloModule({
                       {summary.stopInFundedCount.toLocaleString('pt-BR')}
                     </td>
                     <td className="px-4 py-3.5 text-right font-mono tabular-nums text-amber-600 dark:text-amber-400">
-                      {((summary.stopInFundedCount / summary.numRuns) * 100).toFixed(1)}%
+                      {((summary.stopInFundedCount / Math.max(1, outcomeDenominator)) * 100).toFixed(1)}%
                     </td>
                     <td className="px-6 py-3.5 text-right text-slate-500 dark:text-slate-400">
                       {protectDoubleLoss
@@ -1496,27 +1508,50 @@ export function MonteCarloModule({
                   {summary.incompleteCount > 0 && (
                     <tr>
                       <td className="px-6 py-3.5 font-medium text-slate-500 dark:text-slate-400">
-                        Em Andamento (censurados)
+                        {isFirstPayout ? 'Em Andamento (interim)' : 'Em Andamento (censurados)'}
                       </td>
                       <td className="px-4 py-3.5 text-right font-mono tabular-nums text-slate-500 dark:text-slate-400">
                         {summary.incompleteCount.toLocaleString('pt-BR')}
                       </td>
                       <td className="px-4 py-3.5 text-right font-mono tabular-nums text-slate-500 dark:text-slate-400">
-                        {((summary.incompleteCount / summary.numRuns) * 100).toFixed(1)}%
+                        {((summary.incompleteCount / Math.max(1, outcomeDenominator)) * 100).toFixed(1)}%
                       </td>
                       <td className="px-6 py-3.5 text-right text-slate-500 dark:text-slate-400">
-                        Excluídos de médias/percentis (B-14)
+                        {isFirstPayout
+                          ? 'Incluídos na média/percentis com líquido interim (R3.5)'
+                          : 'Excluídos de médias/percentis (B-14 lifecycle)'}
+                      </td>
+                    </tr>
+                  )}
+
+                  {kpi.invalidPathCount > 0 && (
+                    <tr>
+                      <td className="px-6 py-3.5 font-medium text-amber-600 dark:text-amber-400">
+                        Inválidos, ausentes ou excedentes
+                      </td>
+                      <td className="px-4 py-3.5 text-right font-mono tabular-nums text-amber-600 dark:text-amber-400">
+                        {kpi.invalidPathCount.toLocaleString('pt-BR')}
+                      </td>
+                      <td className="px-4 py-3.5 text-right font-mono tabular-nums text-amber-600 dark:text-amber-400">
+                        —
+                      </td>
+                      <td className="px-6 py-3.5 text-right text-slate-500 dark:text-slate-400">
+                        Fora da população válida; nunca convertido em zero
                       </td>
                     </tr>
                   )}
                 </tbody>
               </table>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-2">
+                {kpi.payoutPopulationDisclosure}. {isFirstPayout
+                  ? 'Receipt, stop e interim podem coexistir no mesmo path; os eventos não formam uma partição mutuamente exclusiva.'
+                  : 'Lifecycle preserva a política B-14 de distribuições terminais.'}
+              </p>
               {summary.incompleteCount > 0 && (
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-2">
-                  Runs censurados (sem estado terminal no limite de dias): contam em todos os
-                  totais, mas ficam <strong>fora</strong> de médias, percentis, min/max,
-                  histograma e curva diária — essas métricas usam apenas runs terminais
-                  (payout/stop).
+                  {isFirstPayout
+                    ? 'Paths incompletos entram nas médias, percentis, histograma e curva diária com o líquido interim; sem receipt não contam como sucesso.'
+                    : 'Runs censurados (sem estado terminal no limite de dias): contam nos totais, mas ficam fora das distribuições terminais (B-14 lifecycle).'}
                 </p>
               )}
             </div>

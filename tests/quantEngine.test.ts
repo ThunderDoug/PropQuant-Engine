@@ -1896,34 +1896,40 @@ describe('B-14 · política de runs censurados no MC', () => {
     daysTaken,
     maxBrokerOutlayUsd: 4000,
     series: [finalNetUsd / 2, finalNetUsd],
+    // R3.5: an approved terminal fixture must also carry receipt evidence;
+    // status alone is not a payout and is intentionally not enough.
+    payoutsCount: status === 'Aprovado para Saque' ? 1 : 0,
+    netAtFirstPayoutUsd: status === 'Aprovado para Saque' ? finalNetUsd : null,
   });
 
-  it('distribuições excluem censurados; contagens permanecem inclusivas', () => {
+  it('first_payout inclui censurados explicitamente e reconcilia todos os paths', () => {
     const results = [
       outcome('Aprovado para Saque', 1000, 10),
       outcome('Reprovado (Stop)', -500, 5, { stoppedInEval: true }),
-      outcome('Em Andamento', -99999, 15), // censurado com valor extremo
+      outcome('Em Andamento', -99999, 15), // interim explícito, não silenciosamente excluído
     ];
     const agg = aggregateMonteCarloRuns(results, { numRuns: 3, longestDay: 15 });
 
-    // A política: a média NÃO mistura o censurado extremo.
-    assert.equal(agg.expectedNetUsd, 250); // (1000 + −500) / 2
-    assert.equal(agg.minNetUsd, -500); // não −99999
+    // R3.5: a média usa a mesma população válida de todos os três paths.
+    assert.equal(agg.expectedNetUsd, -33166.33); // (1000 − 500 − 99999) / 3
+    assert.equal(agg.minNetUsd, -99999);
     assert.equal(agg.maxNetUsd, 1000);
-    assert.equal(agg.avgDaysToFinish, 7.5); // (10 + 5) / 2, não inclui 15
+    assert.equal(agg.avgDaysToFinish, 10); // (10 + 5 + 15) / 3
 
-    // Contagens continuam sobre TODOS os runs.
+    // Contagens continuam sobre TODOS os runs válidos.
     assert.equal(agg.payoutCount, 1);
+    assert.equal(agg.payoutSuccessDenominator, 3);
     assert.equal(agg.stopInEvalCount, 1);
     assert.equal(agg.stopInFundedCount, 0);
     assert.equal(agg.incompleteCount, 1);
+    assert.equal(agg.invalidCount, 0);
 
-    // Histograma e curva diária sobre a população terminal.
+    // Histograma e curva diária usam a mesma população all_runs.
     const histTotal = agg.histogram.reduce((acc, bin) => acc + bin.count, 0);
-    assert.equal(histTotal, 2);
+    assert.equal(histTotal, 3);
     assert.ok(agg.percentilesByDay.length > 0);
-    assert.equal(agg.statPopulation, 'terminal_only');
-    assert.equal(agg.statSampleSize, 2);
+    assert.equal(agg.statPopulation, 'all_runs');
+    assert.equal(agg.statSampleSize, 3);
   });
 
   it('fallback: sem run terminal, distribuições usam todos (não NaN/vazio)', () => {

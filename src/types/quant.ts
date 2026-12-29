@@ -912,8 +912,8 @@ export interface MonteCarloSummary {
   runSeedStrategy: 'shared_stream' | 'per_run';
   /**
    * R1 · semântica da jornada:
-   * - 'first_payout' (legado): termina no 1º payout aprovado; censurados =
-   *   'Em Andamento' no horizonte (população B-14).
+   * - 'first_payout' (R3.5): termina no 1º receipt reservado; censurados =
+   *   'Em Andamento' no horizonte entram como valores interim na população válida.
    * - 'lifecycle' (default): segue após cada payout (novo ciclo contratual)
    *   até STOP ou horizonte fixo — todo run é terminal
    *   ('Jornada Concluída' no horizonte), estimando o líquido acumulado da
@@ -923,11 +923,12 @@ export interface MonteCarloSummary {
   /** Horizonte fixo da jornada (maxDays) — fronteira da estimativa em lifecycle. */
   horizonDays: number;
   /**
-   * R1 · líquido CONSOLIDADO no momento do 1º payout, condicional a ≥1 payout
-   * (null quando nenhum run alcançou payout). NÃO é o resultado de vida.
+   * R1/R3.5 · líquido CONSOLIDADO no momento do 1º receipt reservado,
+   * condicional a ≥1 receipt (null quando nenhum path alcançou receipt).
+   * NÃO é o resultado de vida.
    */
   avgNetAtFirstPayoutUsd: number | null;
-  /** Média de payouts por run (eventos — em lifecycle podem ser ≥1/run). */
+  /** Média de eventos de payout por path válido (lifecycle pode ter ≥1/run). */
   avgPayoutsPerRun: number;
   /** Mean accumulated net trader payouts assumed paid per run. */
   avgAssumedPaidNetPayoutUsd: number;
@@ -937,7 +938,8 @@ export interface MonteCarloSummary {
   avgGrossAccountDebitUsd: number;
   /** Mean trading equity of the prop account at the end of each run (open or closed). */
   avgEndingTradingEquityUsd: number;
-  payoutReceiptAssumption: 'assumed_paid_on_eligibility';
+  /** R3.5 · MC counts a booked receipt, never eligibility alone. The old value remains readable in saved records. */
+  payoutReceiptAssumption: 'assumed_paid_on_eligibility' | 'assumed_paid_on_receipt';
   cashAccountingDisclosure: string;
   /** Runs que completaram o horizonte sem breach (lifecycle; 0 em first_payout). */
   completedAtHorizonCount: number;
@@ -950,26 +952,33 @@ export interface MonteCarloSummary {
   closedByPayoutCount: number;
   payoutCount: number;
   incompleteCount: number;
+  /** Invalid, missing, or excess paths in a first-payout aggregation; zero in lifecycle. */
+  invalidCount?: number;
+  /** Valid requested paths used by first-payout rates and per-run exports. */
+  payoutSuccessDenominator?: number;
   /**
    * Denominador das métricas de distribuição (média, percentis, min/max,
-   * histograma, curva diária, outlay) — política B-14.
+   * histograma, curva diária, outlay) — B-14 em lifecycle e paths válidos em
+   * first_payout (R3.5).
    */
   statSampleSize: number;
   /**
    * População estatística dessas métricas:
    * - 'terminal_only': apenas runs terminais (payout/stop);
-   * - 'all_runs_fallback': nenhum run terminal — fallback para todos.
+   * - 'all_runs': todos os runs válidos, inclusive interim de runs incompletos;
+   * - 'all_runs_fallback': nenhuma população terminal válida — fallback para todos.
    */
-  statPopulation: 'terminal_only' | 'all_runs_fallback';
+  statPopulation: 'terminal_only' | 'all_runs' | 'all_runs_fallback';
   /**
-   * Média do líquido final sobre a população estatística acima — NÃO é uma
-   * expectativa incondicional quando há runs censurados (Ciclo F · B).
+   * Média do líquido final sobre a população estatística acima.
    *
-   * R1 · por modo:
+   * R1/R3.5 · por modo:
    * - 'lifecycle' (default): INCONDICIONAL — média sobre todos os runs do
    *   líquido acumulado da jornada até stop/horizonte (sem censurados);
-   * - 'first_payout': média dos runs terminais (payout/stop) — censurados
-   *   excluídos (disclosure statSampleSize/statPopulation).
+   * - 'first_payout': média sobre todos os runs válidos, inclusive o líquido
+   *   interim de runs ainda em andamento. Runs inválidos são contados em
+   *   invalidCount e não viram zero; statSampleSize e o denominador de payout
+   *   ficam explícitos.
    */
   expectedNetUsd: number;
   medianNetUsd: number;
@@ -981,8 +990,8 @@ export interface MonteCarloSummary {
   minNetUsd: number;
   maxNetUsd: number;
   /**
-   * Taxa de runs com líquido < $0 sobre TODOS os runs; censurados entram
-   * pelo valor interim de seus runs (contagem inclusiva B-14).
+   * Taxa de paths válidos com líquido < $0. Em first_payout, incompletos entram
+   * pelo valor interim; inválidos/ausentes ficam em invalidCount, não viram zero.
    */
   negativeOutcomeRatePct: number;
   /** R2 · probabilidade de resultado POSITIVO (>$0), mesma população. */
@@ -1005,7 +1014,8 @@ export interface MonteCarloSummary {
   p95MaxBrokerOutlayUsd: number;
   /**
    * Líquido no 1º payout (condicional):
-   * - first_payout: média do líquido final dos runs terminais em payout;
+   * - first_payout: média do líquido final dos paths válidos com receipt
+   *   (inclusive receipt seguido de stop ou interim);
    * - lifecycle: média do líquido no momento do 1º payout (≥1 payout).
    * Nunca é o resultado de vida — ver journeyMode/expectedNetUsd.
    */
@@ -1015,10 +1025,13 @@ export interface MonteCarloSummary {
   percentilesByDay: MonteCarloPercentilePoint[];
   histogram: MonteCarloHistogramBin[];
   /**
-   * R2 · líquido final de cada run (ordem do índice) — presente apenas com
-   * `collectRunNets: true` (análises/estatística); nunca em goldens.
+   * R2/R3.5 · líquido final dos paths válidos coletados (mesma ordem de
+   * `runIds`) — presente apenas com `collectRunNets: true`. Em first_payout,
+   * inválidos/ausentes não são preenchidos com zero.
    */
   runNets?: number[];
-  /** Caminho e livro de saques de cada run; só com `collectRunLedgers: true`. */
+  /** Original run indices parallel to `runNets` and `runLedgers`, when collected. */
+  runIds?: number[];
+  /** Caminho e livro de saques dos mesmos paths válidos; só com `collectRunLedgers: true`. */
   runLedgers?: MonteCarloRunLedger[];
 }

@@ -1,5 +1,9 @@
 # Phase 2 — Quantitative Risk Register
 
+> **R3.5 supersession:** Q-08's historical exclude-censored recommendation was
+> superseded for `first_payout`; valid interim paths are now included and
+> invalid/missing paths are explicit. See `r35-first-payout-receipt-correction.md`.
+
 > Auditoria do código real em `origin/main` @ `2f32055`. Cada achado traz: severidade
 > (P0–P4), probabilidade, impacto, módulos afetados e correção proposta.
 > Escopo lido integralmente: `quantEngine.ts` (2.438 l.), `contractualPayoffEngine`,
