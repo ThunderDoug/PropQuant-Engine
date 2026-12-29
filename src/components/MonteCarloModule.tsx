@@ -254,6 +254,9 @@ export function MonteCarloModule({
         },
         result: {
           expectedNetUsd: summary.expectedNetUsd,
+          ...(summary.expectedExternalCashNetUsd === undefined
+            ? {}
+            : { expectedExternalCashNetUsd: summary.expectedExternalCashNetUsd }),
           medianNetUsd: summary.medianNetUsd,
           evalPassRatePct: summary.evalPassRatePct,
           payoutSuccessRatePct: summary.payoutSuccessRatePct,

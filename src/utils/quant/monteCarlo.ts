@@ -100,6 +100,8 @@ export interface MonteCarloRunOutcome {
   stoppedInFunded: boolean;
   passedEval: boolean;
   finalNetUsd: number;
+  /** Caixa líquido antes do ajuste econômico de um stop de trading. */
+  externalCashNetUsd?: number;
   daysTaken: number;
   maxBrokerOutlayUsd: number;
   series: number[];
@@ -167,6 +169,7 @@ function isValidFirstPayoutOutcome(
     if (value !== undefined && (!Number.isFinite(value) || value < 0)) return false;
   }
   if (res.netAtFirstPayoutUsd != null && !Number.isFinite(res.netAtFirstPayoutUsd)) return false;
+  if (res.externalCashNetUsd !== undefined && !Number.isFinite(res.externalCashNetUsd)) return false;
   if (
     res.payoutsCount === 0 &&
     ((res.payoutsReceivedUsd ?? 0) !== 0 || (res.payoutsGrossDebitedUsd ?? 0) !== 0)
@@ -315,6 +318,18 @@ export function aggregateMonteCarloRuns(
     : aggregatedResults;
   const statNets = statRuns.map((r) => r.finalNetUsd);
   const statOutlays = statRuns.map((r) => r.maxBrokerOutlayUsd);
+  // Never infer external cash from the economic result: a genuine trading stop
+  // may have subtracted drawdown after the cash ledger was complete. Legacy
+  // hand-built outcomes without this field stay unknown instead of becoming 0.
+  const hasExternalCashDecomposition = statRuns.length > 0 && statRuns.every(
+    (run) => typeof run.externalCashNetUsd === 'number' && Number.isFinite(run.externalCashNetUsd)
+  );
+  const expectedExternalCashNetUsd = hasExternalCashDecomposition
+    ? roundCurrency(
+        statRuns.reduce((acc, run) => acc + (run.externalCashNetUsd as number), 0) /
+          Math.max(1, statRuns.length)
+      )
+    : undefined;
 
   const sortedNets = [...statNets].sort((a, b) => a - b);
   const sortedOutlays = [...statOutlays].sort((a, b) => a - b);
@@ -458,6 +473,9 @@ export function aggregateMonteCarloRuns(
     evalPassedCount,
     negativeOutcomeCount,
     expectedNetUsd,
+    ...(expectedExternalCashNetUsd === undefined
+      ? {}
+      : { expectedExternalCashNetUsd }),
     medianNetUsd,
     p10NetUsd,
     p25NetUsd,
@@ -631,6 +649,7 @@ export function runMonteCarloSimulation(
     let stoppedInFunded = false;
     let maxBrokerOutlayUsd = feesPaidCumulativeUsd;
     let finalNetUsd = -feesPaidCumulativeUsd;
+    let externalCashNetUsd = -feesPaidCumulativeUsd;
     let daysTaken = 0;
     const series: number[] = [];
     // B-01: o MC agora obedece breachMode soft com a MESMA semântica do daily
@@ -1007,11 +1026,19 @@ export function runMonteCarloSimulation(
 
       let combinedNet =
         payoutsReceivedTotalUsd + feeRefundReceivedUsd + brokerCumulativePnl - feesPaidCumulativeUsd;
+      externalCashNetUsd = roundCurrency(combinedNet);
       // Antes da perda da conta: o líquido do 1º saque não muda se ele a encerrar.
       if (payoutOccurredToday && netAtFirstPayoutUsd === null) {
         netAtFirstPayoutUsd = roundCurrency(combinedNet);
       }
-      if (status === 'Reprovado (Stop)' && !isFeeOnly) {
+      // A perda de drawdown é o custo de um stop de TRADING. Quando o único
+      // evento terminal é o débito do saque deixar a conta no piso, não há uma
+      // perda de trading nova a cobrar: o débito bruto já foi registrado no
+      // equity e o recebimento líquido, no caixa externo. Cobrar `activeDdLimit`
+      // aqui seria contar duas vezes a mesma closure e divergir da diária e do
+      // lifecycle. Os stops de daily loss/drawdown mantêm a semântica existente.
+      const payoutInducedClosure = terminalReason === 'post_payout_drawdown_breached';
+      if (status === 'Reprovado (Stop)' && !isFeeOnly && !payoutInducedClosure) {
         combinedNet -= activeDdLimit;
       }
 
@@ -1035,6 +1062,7 @@ export function runMonteCarloSimulation(
       stoppedInFunded,
       passedEval,
       finalNetUsd,
+      externalCashNetUsd,
       daysTaken,
       maxBrokerOutlayUsd: roundCurrency(maxBrokerOutlayUsd),
       series,
@@ -1072,6 +1100,7 @@ export function runMonteCarloSimulation(
     evalPassedCount,
     negativeOutcomeCount,
     expectedNetUsd,
+    expectedExternalCashNetUsd,
     medianNetUsd,
     p10NetUsd,
     p25NetUsd,
@@ -1102,6 +1131,10 @@ export function runMonteCarloSimulation(
     ? selectValidFirstPayoutResults(results, numRuns)
     : results;
   const shouldCollectRunIds = Boolean(options.collectRunNets || options.collectRunLedgers);
+  const collectedExternalCashNets = collectedResults.map((run) => run.externalCashNetUsd);
+  const hasCollectedExternalCashDecomposition = collectedExternalCashNets.every(
+    (net): net is number => typeof net === 'number' && Number.isFinite(net)
+  );
 
   return {
     numRuns,
@@ -1109,7 +1142,7 @@ export function runMonteCarloSimulation(
     /** R4 · custo diário do hedge aplicado nesta execução (0 = idealizado). */
     executionCostPerDayUsd,
     payoutReceiptAssumption: 'assumed_paid_on_receipt' as const,
-    cashAccountingDisclosure: 'Net trader receipts are assumed paid only when the modeled payout event is booked in the run ledger; eligibility alone is not a receipt and is not counted as success. These are not observed transfers. Account withdrawals are gross debits corresponding to the net payout after split and configured transfer fee. Trading P&L/equity is separate from external cash; unconfigured reset, financing, tax, and conversion costs are excluded.',
+    cashAccountingDisclosure: 'Net trader receipts are assumed paid only when the modeled payout event is booked in the run ledger; eligibility alone is not a receipt and is not counted as success. These are not observed transfers. Account withdrawals are gross debits corresponding to the net payout after split and configured transfer fee. Trading P&L/equity is separate from external cash; expectedExternalCashNetUsd excludes any genuine trading-stop economic adjustment, while expectedNetUsd includes it. Unconfigured reset, financing, tax, and conversion costs are excluded.',
     /** R2 · nº de seeds independentes desta execução (análises multi-seed ficam em monteCarloAnalysis). */
     independentSeeds: 1,
     runSeedStrategy,
@@ -1135,6 +1168,9 @@ export function runMonteCarloSimulation(
     statSampleSize,
     statPopulation,
     expectedNetUsd,
+    ...(expectedExternalCashNetUsd === undefined
+      ? {}
+      : { expectedExternalCashNetUsd }),
     medianNetUsd,
     p10NetUsd,
     p25NetUsd,
@@ -1160,7 +1196,12 @@ export function runMonteCarloSimulation(
     histogram,
     ...(shouldCollectRunIds ? { runIds: collectedResults.map((r) => r.id) } : {}),
     ...(options.collectRunNets
-      ? { runNets: collectedResults.map((r) => r.finalNetUsd) }
+      ? {
+          runNets: collectedResults.map((r) => r.finalNetUsd),
+          ...(hasCollectedExternalCashDecomposition
+            ? { runExternalCashNets: collectedExternalCashNets as number[] }
+            : {}),
+        }
       : {}),
     ...(options.collectRunLedgers
       ? { runLedgers: collectedResults.map((r) => runLedgers[r.id]!) }

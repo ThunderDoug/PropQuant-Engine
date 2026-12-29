@@ -7,6 +7,8 @@ This is a technical correction: the Monte Carlo now obeys the drawdown rule alre
 > **Update, engine `r10`.** The FTMO and FXIFY floors, and seven others, were later checked against official pages and corrected: see `post-payout-drawdown-contractual-verification.md`. The rule in this document still applies, but with the corrected presets no payout closes an account in the setup below. The numbers here describe the `r9` presets, which the tests keep in a fixture.
 >
 > **R3.5 update:** lifecycle multi-receipt continuation and post-payout closure economics are unchanged. First-payout mode now stops after every booked receipt, including an allowed uncovered receipt. Aggregation counts a receipt followed by a stop or an explicitly open/interim outcome as receipt evidence; it does not infer a receipt from the terminal label alone. See `r35-first-payout-receipt-correction.md`.
+>
+> **R3.6 update (2026-12-23):** payout-induced closure no longer receives the generic trading-stop drawdown charge. The gross debit remains in trading equity and the validated net receipt remains in external cash; the floor/terminal classification is unchanged. Genuine trading stops retain their existing economic stop adjustment. New cash fields are `externalCashNetUsd` / `expectedExternalCashNetUsd`; the saved-evidence engine version is `r36-2026-12-23`. See `r36-payout-closure-accounting.md` for the identity and reconciliation. The table below records the current rule; its earlier historical examples are superseded only on this accounting point.
 
 ## Defect and cause
 
@@ -40,8 +42,8 @@ A closed run ends on the payout day, so there are no later days, P&L, qualifying
 | `status` | `Reprovado (Stop)`, counted in `stopInFundedCount` |
 | `terminalReason` (new) | `post_payout_drawdown_breached`, the lifecycle engine's code |
 | `closedByPayoutCount` (new, summary) | also shown in the Monte Carlo table, the AI context and saved history |
-| Final net | in `include_dd` mode the drawdown is charged, as for every other stop |
-| Net at first payout | taken before that charge, so it does not change |
+| Final net | before R3.6, `include_dd` charged the drawdown as for every other stop; after R3.6, `post_payout_drawdown_breached` adds no trading-stop charge |
+| Net at first payout | taken before any genuine trading-stop charge; payout-induced closure therefore has the same value in both modes |
 
 The comparison is one function, `isClosedByPayout`, used by the Monte Carlo and the lifecycle engine. Daily does not need it: its first approved payout ends the run, and its uncovered payouts require $50 of room. The path-dependent Monte Carlo runs on the lifecycle engine, which already closed these accounts.
 

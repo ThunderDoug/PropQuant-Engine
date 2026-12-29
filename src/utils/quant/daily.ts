@@ -879,9 +879,12 @@ export function runDailySimulation(
     currentPhaseRules.consistencyRule
   );
 
-  let finalNetOutcomeUsd = roundCurrency(
+  // Caixa externo antes do ajuste econômico de stop. O resultado econômico
+  // final pode subtrair o drawdown, mas esse ajuste não é um fluxo de caixa.
+  const externalCashNetUsd = roundCurrency(
     payoutsReceivedTotalUsd + feeRefundReceivedUsd + brokerCumulativePnl - feesPaidCumulativeUsd
   );
+  let finalNetOutcomeUsd = externalCashNetUsd;
   if (status === 'Reprovado (Stop)') {
     const breachedPhaseRules = getActiveRulesForPhase(lastStep?.phase ?? currentPhase);
     finalNetOutcomeUsd = roundCurrency(
@@ -913,8 +916,9 @@ export function runDailySimulation(
     payoutsGrossDebitedTotalUsd,
     endingTradingEquityUsd: phaseEquity,
     payoutReceiptAssumption: 'assumed_paid_on_eligibility',
-    cashAccountingDisclosure: 'Net trader receipts are assumed paid on eligibility, not observed transfers. The account debits the gross withdrawal corresponding to net payout after split and transfer fee. Trading account equity/P&L is separate from external cash; unconfigured costs are excluded.',
+    cashAccountingDisclosure: 'Net trader receipts are assumed paid on eligibility, not observed transfers. The account debits the gross withdrawal corresponding to net payout after split and transfer fee. Trading account equity/P&L is separate from external cash; externalCashNetUsd excludes any genuine trading-stop economic adjustment, while finalNetOutcomeUsd includes it. Unconfigured costs are excluded.',
     finalNetOutcomeUsd,
+    externalCashNetUsd,
     payoutEligibility,
     contractValidation,
     softBreachEvents,

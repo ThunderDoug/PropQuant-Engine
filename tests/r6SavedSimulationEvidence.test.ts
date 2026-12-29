@@ -40,6 +40,7 @@ describe('R6 · SavedSimulation evidence preservation (Workstream C)', () => {
   it('T1 · novo salvamento captura bundle completo (registry, opções, saídas, engine)', () => {
     const summary = {
       expectedNetUsd: -2705.36,
+      expectedExternalCashNetUsd: -2500,
       meanCi95LowUsd: -2913,
       meanCi95HighUsd: -2498,
       payoutSuccessRatePct: 45.4,
@@ -79,6 +80,7 @@ describe('R6 · SavedSimulation evidence preservation (Workstream C)', () => {
     assert.equal(evidence.calibrationSnapshot?.registryVersion, PROVENANCE_REGISTRY_VERSION);
     assert.ok((evidence.mcContext as { numRuns?: number })?.numRuns === 1000);
     assert.equal(evidence.keyOutputs?.expectedNetUsd, -2705.36);
+    assert.equal(evidence.keyOutputs?.expectedExternalCashNetUsd, -2500);
     assert.equal(evidence.keyOutputs?.payoutCount, 454);
     assert.equal(evidence.keyOutputs?.payoutSuccessDenominator, 998);
     assert.equal(evidence.keyOutputs?.invalidCount, 2);
@@ -163,13 +165,13 @@ describe('R6 · SavedSimulation evidence preservation (Workstream C)', () => {
   });
 
   it('T5 · resultado de outro motor fica identificado e não é apresentado como comparável', () => {
-    assert.equal(ENGINE_VERSION, 'r35-2026-12-23');
+    assert.equal(ENGINE_VERSION, 'r36-2026-12-23');
     // A migração não toca na versão gravada: o registro da r9 continua da r9.
     const r9 = { ...LEGACY_RECORD, ...captureSavedEvidence({}), engineVersion: 'r9-2026-12-23' };
     assert.equal(migrateSavedSimulations([r9])[0]!.engineVersion, 'r9-2026-12-23');
 
     assert.equal(getEngineMismatchNotice(ENGINE_VERSION), null);
-    assert.match(getEngineMismatchNotice('r9-2026-12-23')!, /r9-2026-12-23 × r35-2026-12-23.*não são comparáveis/);
+    assert.match(getEngineMismatchNotice('r9-2026-12-23')!, /r9-2026-12-23 × r36-2026-12-23.*não são comparáveis/);
     assert.match(getEngineMismatchNotice(undefined)!, /sem versão/);
 
     const saved = (engineVersion?: string | null) => ({ snapshot: { evidence: { engineVersion } } });

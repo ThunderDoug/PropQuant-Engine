@@ -20,9 +20,10 @@ import {
 // Monte Carlo, a conta que o próprio saque deixa no piso ou abaixo dele; a r10
 // recomeça ou trava o piso da funded como diz o contrato em 9 presets (e corrige
 // valores em outros campos de alguns): post-payout-drawdown-contractual-verification.md.
-// R3.5 muda a evidência de first-payout success e a população estatística; novos
-// resultados, portanto, não são comparáveis com snapshots gravados pela r10.
-export const ENGINE_VERSION = 'r35-2026-12-23';
+// R3.5 muda a evidência de first-payout success e a população estatística;
+// R3.6 separa o caixa externo do resultado econômico de stop e corrige a closure
+// pelo saque. Novos resultados não são comparáveis com snapshots anteriores.
+export const ENGINE_VERSION = 'r36-2026-12-23';
 
 /** Aviso quando os resultados vêm de versões diferentes do motor; `null` = mesma versão. */
 export function getEngineMismatchNotice(a?: string | null, b: string | null | undefined = ENGINE_VERSION): string | null {
@@ -99,6 +100,8 @@ export interface McContextSnapshot {
 
 export interface KeyOutputsSnapshot {
   expectedNetUsd: number;
+  /** Ausente em snapshots anteriores à R3.6; nunca deriva dele o caixa. */
+  expectedExternalCashNetUsd?: number;
   meanCi95LowUsd: number;
   meanCi95HighUsd: number;
   payoutSuccessRatePct: number;
@@ -176,6 +179,9 @@ export function buildCalibrationSnapshot(): CalibrationSnapshot {
 export function buildKeyOutputs(summary: MonteCarloSummary): KeyOutputsSnapshot {
   return {
     expectedNetUsd: summary.expectedNetUsd,
+    ...(summary.expectedExternalCashNetUsd === undefined
+      ? {}
+      : { expectedExternalCashNetUsd: summary.expectedExternalCashNetUsd }),
     meanCi95LowUsd: summary.meanCi95LowUsd,
     meanCi95HighUsd: summary.meanCi95HighUsd,
     payoutSuccessRatePct: summary.payoutSuccessRatePct,

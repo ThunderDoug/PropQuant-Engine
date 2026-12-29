@@ -170,14 +170,29 @@ test('a comparação com o piso é a do pregão: tocar já encerra', () => {
   assert.equal(isClosedByPayout(0.1 + 0.2, 0.3), true, 'erro de ponto flutuante não reabre a conta');
 });
 
-test('a perda da conta entra no líquido final, não no líquido do 1º saque', () => {
+test('a closure pelo saque não duplica drawdown; o stop de trading mantém a perda', () => {
   const inputs = { hedgeFactorMode: 'include_dd' as const };
   const noHedge = { hedgeDuringFunded: false };
   const { runs, summary } = fourteenWins(funded(FTMO), 358, noHedge, inputs);
-  // 4.510,80 recebidos − 500 de taxa − 5.000 do drawdown, como em qualquer stop.
-  for (const { netUsd } of runs) assert.equal(netUsd, -989.2);
+  // O recebimento líquido é 4.510,80 e a taxa é 500. O débito bruto de 5.012 já
+  // reduziu o equity; o piso violado pelo saque não é uma nova perda de trading.
+  for (const { netUsd } of runs) assert.equal(netUsd, 4010.8);
   const firstOnly = fourteenWins(funded(FTMO), 358, { ...noHedge, journeyMode: 'first_payout' }, inputs).summary;
   assert.equal(summary.avgNetAtFirstPayoutUsd, firstOnly.avgNetAtFirstPayoutUsd);
+
+  // Um stop de trading de um dia continua usando a semântica R1: mirror +1.500
+  // e dedução do drawdown de 5.000, sem criar um payout ou um offset.
+  const stopped = runMonteCarloSimulation(funded(FTMO), arbitrage(funded(FTMO), {
+    payoutGrossProfitUsd: 5012, hedgeFactorMode: 'include_dd',
+  }), 1, {
+    ...COLLECT, maxDays: 15, sizingMode: 'dd_max_meta_dias', minDaysDivisor: 14,
+    winRatePct: 5, fundedWinRatePct: 50,
+  });
+  const firstLoss = stopped.runLedgers!.find((ledger) =>
+    ledger.dailyPnlUsd.length === 1 && ledger.payouts.length === 0 &&
+    ledger.terminalReason?.endsWith('breached'));
+  assert.ok(firstLoss, 'precisa de um stop de trading de um dia');
+  assert.equal(stopped.runNets![stopped.runLedgers!.indexOf(firstLoss)]!, -3500);
 });
 
 test('no modo first_payout nada muda: o 1º saque aprovado já encerrava o run', () => {

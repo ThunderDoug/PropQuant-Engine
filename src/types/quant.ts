@@ -790,6 +790,12 @@ export interface DailySimulationSummary {
   payoutsReceivedTotalUsd: number;
   /** Débitos brutos na conta da mesa correspondentes a esses recebimentos. */
   payoutsGrossDebitedTotalUsd: number;
+  /**
+   * Resultado líquido no caixa externo: saques/recebimentos, reembolsos e P&L
+   * do hedge, menos taxas. Não inclui o ajuste econômico de um stop de trading.
+   * Ausente apenas em snapshots legados que ainda não grava esse campo.
+   */
+  externalCashNetUsd?: number;
   /** Equity de trading da conta da mesa no fim, já sem os débitos brutos. */
   endingTradingEquityUsd: number;
   payoutReceiptAssumption: 'assumed_paid_on_eligibility';
@@ -981,6 +987,12 @@ export interface MonteCarloSummary {
    *   ficam explícitos.
    */
   expectedNetUsd: number;
+  /**
+   * Média do resultado líquido no caixa externo sobre a MESMA população de
+   * `expectedNetUsd`. Exclui o ajuste econômico de stop de trading. Ausente em
+   * fixtures/agregações legadas sem a decomposição por run.
+   */
+  expectedExternalCashNetUsd?: number;
   medianNetUsd: number;
   p10NetUsd: number;
   /** R2 · quartis intermediários (mesma população da média — type-7). */
@@ -1030,6 +1042,8 @@ export interface MonteCarloSummary {
    * inválidos/ausentes não são preenchidos com zero.
    */
   runNets?: number[];
+  /** Caixa líquido por run, na mesma ordem de `runNets`; ausente em exports legados. */
+  runExternalCashNets?: number[];
   /** Original run indices parallel to `runNets` and `runLedgers`, when collected. */
   runIds?: number[];
   /** Caminho e livro de saques dos mesmos paths válidos; só com `collectRunLedgers: true`. */

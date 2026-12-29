@@ -581,6 +581,9 @@ export default function App() {
             currentPhase: summary.currentPhase,
             totalDays: summary.totalDays,
             finalNetOutcomeUsd: summary.finalNetOutcomeUsd,
+            ...(summary.externalCashNetUsd === undefined
+              ? {}
+              : { externalCashNetUsd: summary.externalCashNetUsd }),
             feesPaidTotalUsd: summary.feesPaidTotalUsd,
             payoutsCount: summary.payoutsCount,
             payoutsReceivedTotalUsd: summary.payoutsReceivedTotalUsd,

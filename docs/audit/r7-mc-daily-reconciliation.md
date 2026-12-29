@@ -62,6 +62,8 @@ Identidade nova fixada em teste: `finalNet = L_adic + min(hedgeAcumuladoAntesDoS
 
 ## 3 · Comparação item-a-item MC × daily (pós-fix)
 
+> **R3.6 update (2026-12-23):** the R7 scope declaration below is historical, not the current API contract. Since R3.6, `expectedNetUsd` and `finalNetOutcomeUsd` are both economic journey results and can include a genuine trading-stop adjustment. The cash measures are now explicit: `expectedExternalCashNetUsd` / `externalCashNetUsd` exclude that adjustment. A payout-induced `post_payout_drawdown_breached` closure has no such adjustment. See `r36-payout-closure-accounting.md`.
+
 | Mecânica | MonteCarlo | Simulador Diário | Status |
 |---|---|---|---|
 | **Fator F dinâmico** | `max(brokerCum,0)` (R1 §5) | `max(brokerCum,0)` (fix R7) | **paridade** |
@@ -71,13 +73,14 @@ Identidade nova fixada em teste: `finalNet = L_adic + min(hedgeAcumuladoAntesDoS
 | Breach / stop / soft breach | espelho no limite | espelho no limite | **paridade** (r6-T5, quantEngine) |
 | Custo de execução | gate `!isFeeOnly`, outlay visível (`avgMaxBrokerOutlayUsd`) | gate `!isFeeOnly`, `executionCostTotalUsd` | **paridade** (R6-T2/T3) |
 | Efeito do custo em F | invariante (eventos idênticos c0/c15) | invariante (fix R7: F(c0)≡F(c30)) | **paridade** |
-| **Fluxo de caixa final** | `expectedNetUsd` = livros combinados (inclui perda MESA no stop) | `finalNetOutcomeUsd` = caixa (payouts + livro hedge − taxas) | **diferença de escopo DECLARADA** — o MC reporta o resultado econômico da jornada; o daily reporta o caixa do usuário. Ambos reconciliam por `Δ = −custos` |
+| **Fluxo de caixa final (R7 histórico; ver atualização R3.6)** | `expectedNetUsd` = livros combinados (inclui perda MESA no stop) | `finalNetOutcomeUsd` = caixa (payouts + livro hedge − taxas) | **diferença de escopo DECLARADA no R7** — substituída pela separação R3.6 entre resultado econômico e campos de caixa externo |
 | **Terminação** | `avgDaysToFinish` / status por iteração | `status` + `totalDays` | mesmas regras; um é amostral, outro determinístico (declarado) |
 | Seed / trajetória | semente fixa, trajetórias estocásticas | sequência de entradas determinística | **declarado na UI/docs** |
 
 Nenhuma premissa foi alterada para forçar paridade — apenas o daily passou a usar a fórmula que o
-R1 já sancionou. A diferença de escopo (E vs caixa) é a única distinção remanescente e está
-declarada nesta seção e no relatório principal.
+R1 já sancionou. No R7, a diferença de escopo (E vs caixa) era a distinção remanescente. A atualização
+R3.6 substitui essa declaração pelo contrato atual: ambos os resultados finais são econômicos;
+`expectedExternalCashNetUsd` e `externalCashNetUsd` são as grandezas de caixa externo.
 
 ## 4 · Goldens alterados (justificativa prévia — §11)
 
