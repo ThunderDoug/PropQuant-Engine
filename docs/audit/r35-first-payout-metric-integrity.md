@@ -1,3 +1,5 @@
+> **Historical / superseded:** this report documents the parallel R3.5 implementation. The integrated branch uses the later authorized-branch contract in `docs/audit/r35-first-payout-receipt-correction.md` (including its explicit `terminal_only` versus `all_runs` population label). Use that report as the current specification.
+
 # R3.5 · Integridade da métrica de 1º payout (Monte Carlo)
 
 **Escopo:** correção do modo `journeyMode: 'first_payout'` para que probabilidade

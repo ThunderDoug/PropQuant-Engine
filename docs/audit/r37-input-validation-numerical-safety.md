@@ -1,3 +1,5 @@
+> **Historical / superseded:** this report documents the parallel R3.7 validation API. The integrated branch uses the authorized-branch validation contract in `docs/audit/r37-validation-matrix.md`, with `QuantInputValidationError` and the shared `validation.ts` implementation. Use that report and `tests/r37ValidationHardening.test.tsx` as the current specification.
+
 # R3.7 · Validação de entrada e segurança numérica
 
 **Escopo:** nenhuma simulação pode rodar com entrada inválida e nenhum valor
