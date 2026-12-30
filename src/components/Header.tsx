@@ -15,6 +15,7 @@ const NAV_ITEMS: Array<{ id: WorkspaceSection; label: string }> = [
   { id: 'portfolio', label: 'Portfólio Multi-Mesa' },
   { id: 'firms', label: 'Mesas & Histórico' },
   { id: 'dataset', label: 'Dados' },
+  { id: 'history', label: 'Histórico' },
 ];
 
 export function Header({ activeSection, onSelectSection, onOpenConsultant }: HeaderProps) {

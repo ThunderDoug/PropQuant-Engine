@@ -54,18 +54,28 @@ import {
   type PathDependentPortfolioAccount,
 } from '../utils/pathDependentPortfolioMonteCarloEngine';
 import { runPortfolioSurvivalAnalysis } from '../utils/portfolioSurvivalEngine';
-import { formatFactor, formatUsd } from '../utils/quantEngine';
+import { formatFactor, formatUsd, getPayoutCycleTradingDays } from '../utils/quantEngine';
+import { findHedgingPolicy, getPolicyBadges } from '../data/firmPolicies';
 import {
   buildAccountContractBadge,
   buildPhase11KpiDisplay,
   extractModelingNotes,
   formatPct,
 } from './portfolioQuant/displayModel';
+// Stage F · transparência contratual no portfólio (F3/F5)
+import {
+  ContractualTransparencySummary,
+  ContractualUncertaintyNotice,
+  LucidProgramStatusCards,
+} from './contractual';
+import { buildEconomicUncertaintyNotices } from '../utils/contractualTransparencyData';
 import {
   runUnifiedPortfolioSimulation,
   type UnifiedPortfolioAccount,
   type UnifiedPortfolioScenario,
 } from '../utils/unifiedPortfolioSimulationEngine';
+import { HedgeStatusTag } from './HedgeStatusTag';
+import { FirmRatingsList } from './FirmRatingsList';
 
 export interface PortfolioQuantSummarySnapshot {
   accountCount: number;
@@ -144,6 +154,9 @@ const PAYOUT_STATUS_LABELS: Record<JointPayoutStatus, string> = {
   rejected: 'Rejeitado',
 };
 
+// Stage F · avisos econômicos derivados do registro (puros, imutáveis).
+const ECONOMIC_UNCERTAINTY_NOTICES = buildEconomicUncertaintyNotices();
+
 function inferOutcomeType(grossPnlUsd: number): JointOutcomeType {
   if (grossPnlUsd > 0) return 'win';
   if (grossPnlUsd < 0) return 'loss';
@@ -155,7 +168,8 @@ function pickInitialFirms(firms: PropFirmPreset[], activeFirm: PropFirmPreset): 
     const validation = validateFirmContract(item);
     return (
       validation.isCompleteForSimulation &&
-      (item.fundedRules.payoutCycleDays.value ?? 0) > 0 &&
+      // 0 é válido: a Lucid não fixa janela de saque.
+      (getPayoutCycleTradingDays(item) ?? -1) >= 0 &&
       item.evaluationRules.dailyLossLimit.methodology !== 'unknown' &&
       item.fundedRules.dailyLossLimit.methodology !== 'unknown'
     );
@@ -545,6 +559,7 @@ export function PortfolioQuantModule({
         maxPortfolioLossUsd: maxPortfolioLossUsd > 0 ? maxPortfolioLossUsd : null,
         samplePathCount: Math.min(8, iterations),
         stopCashFlowsOnBreach,
+        freshAccountPerPhase: true,
       });
     });
   }, [
@@ -761,7 +776,6 @@ export function PortfolioQuantModule({
     }
     return safeRun(() => {
       // Build a curated pool of up to 6 distinct candidate firms (always including currently selected firms)
-      const selectedFirmIds = new Set(resolvedAccounts.map((a) => a.firm.id));
       const candidatePool: PropFirmPreset[] = [];
       const seenPresetIds = new Set<string>();
       for (const acc of resolvedAccounts) {
@@ -773,10 +787,9 @@ export function PortfolioQuantModule({
       for (const preset of firms) {
         if (candidatePool.length >= 6) break;
         if (seenPresetIds.has(preset.id)) continue;
-        if (preset.viability !== 'Incompatível' || selectedFirmIds.has(preset.id)) {
-          seenPresetIds.add(preset.id);
-          candidatePool.push(preset);
-        }
+        // Restrição contratual não tira a mesa da otimização: o selo diz qual é.
+        seenPresetIds.add(preset.id);
+        candidatePool.push(preset);
       }
 
       const slots: ContractAccountSlot[] = resolvedAccounts.map((acc) => ({
@@ -1287,6 +1300,14 @@ export function PortfolioQuantModule({
         </div>
       </section>
 
+      {/* Stage F · Transparência contratual no portfólio (F3) — contagens
+          distintas de presets/programas/cenários + status por programa.
+          LucidDaily permanece visível com conflito não resolvido. */}
+      <section className="space-y-6" data-testid="portfolio-transparency">
+        <ContractualTransparencySummary />
+        <LucidProgramStatusCards />
+      </section>
+
       {/* Shared Portfolio Builder + Joint Scenario Matrix (Phase 1) */}
       <section className="grid grid-cols-1 gap-6 xl:grid-cols-12">
         {/* Accounts Configuration */}
@@ -1347,6 +1368,15 @@ export function PortfolioQuantModule({
                     )}
                   </div>
 
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <FirmRatingsList firm={acc.firm} className="flex flex-wrap gap-x-3" />
+                    {getPolicyBadges(acc.firm.firmId).length > 0 && (
+                      <p className="text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                        {getPolicyBadges(acc.firm.firmId).join(' · ')}
+                      </p>
+                    )}
+                  </div>
+
                   <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
                     <label className="col-span-2 sm:col-span-2 space-y-1">
                       <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">
@@ -1361,7 +1391,7 @@ export function PortfolioQuantModule({
                       >
                         {firms.map((preset) => (
                           <option key={preset.id} value={preset.id}>
-                            {preset.name} — {preset.model}
+                            {[`${preset.name} — ${preset.model}`, ...getPolicyBadges(preset.firmId)].join(' · ')}
                           </option>
                         ))}
                       </select>
@@ -1893,6 +1923,11 @@ export function PortfolioQuantModule({
             </div>
           ) : phase11Result.data ? (
             <>
+              {/* Stage F · limitações contratuais das estimativas (F5) —
+                  identifica regra afetada, output, conhecido vs premissa;
+                  não quantificável exibe a string oficial, nunca zero/infinito. */}
+              <ContractualUncertaintyNotice notices={ECONOMIC_UNCERTAINTY_NOTICES} />
+
               {/* 4 KPI Summary Strip */}
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
                 <div className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-[#0F1624]">
@@ -2462,6 +2497,19 @@ export function PortfolioQuantModule({
                 <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
                   Busca exaustiva na grade discreta de multiplicadores por conta sobre a matriz conjunta.
                 </p>
+                {[
+                  ...new Map(
+                    resolvedAccounts
+                      .map((a) => [findHedgingPolicy(a.firm.firmId)?.firmId ?? a.firm.firmId, a.firm] as const)
+                  ).values(),
+                ].map((firm) => (
+                  <HedgeStatusTag
+                    key={firm.firmId}
+                    firmId={firm.firmId}
+                    firmName={firm.name}
+                    className="mr-2 mt-2"
+                  />
+                ))}
               </div>
               {phase8Result.data?.status === 'optimal' && (
                 <button

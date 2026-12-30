@@ -30,11 +30,16 @@ describe('R7 · getFundedContractMinDays — export público e piso contratual',
   });
 
   it('T2 · presets representativos: piso = max(1, minProfitableDays, payoutCycleDays) recomputado à mão', () => {
+    // Dias corridos (Funding Pips): 14 → 10 pregões, 7 → 5.
+    const cycleTradingDays = (firm: (typeof DEFAULT_PROP_FIRMS_2026)[number]) => {
+      const days = firm.fundedRules.payoutCycleDays.value;
+      return firm.fundedRules.payoutCycleUnit === 'calendar_days' ? ({ 14: 10, 7: 5 }[days!] ?? NaN) : days;
+    };
     for (const firm of DEFAULT_PROP_FIRMS_2026) {
       const expected = Math.max(
         1,
         firm.fundedRules.minProfitableDays.value ?? 1,
-        firm.fundedRules.payoutCycleDays.value ?? 1,
+        cycleTradingDays(firm) ?? 1,
       );
       const actual = getFundedContractMinDays(firm);
       assert.equal(actual, expected, `${firm.id}: ${actual} ≠ ${expected}`);
@@ -43,8 +48,9 @@ describe('R7 · getFundedContractMinDays — export público e piso contratual',
       if (firm.fundedRules.minProfitableDays.value !== null) {
         assert.ok(actual >= firm.fundedRules.minProfitableDays.value, `${firm.id}: ≥ minProfitableDays`);
       }
-      if (firm.fundedRules.payoutCycleDays.value !== null) {
-        assert.ok(actual >= firm.fundedRules.payoutCycleDays.value, `${firm.id}: ≥ payoutCycleDays`);
+      const cycle = cycleTradingDays(firm);
+      if (cycle !== null) {
+        assert.ok(actual >= cycle, `${firm.id}: ≥ payoutCycleDays`);
       }
     }
     // pins de configurações representativas (ciclo domina, mínimo domina, empate)

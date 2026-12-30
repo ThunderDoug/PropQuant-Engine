@@ -13,14 +13,20 @@ import { roundCurrency } from './format';
  * - trailing `_locked`   → floor = min(accountSize + lockOffsetUsd, hwm − dd)
  *   (the floor trails until it reaches the lock cap, then freezes there —
  *   e.g. `lockOffsetUsd: 100` locks the floor at initial balance + $100)
+ * - `lockAfterFirstPayout` + `hasPaidOut` → floor = accountSize + lockOffsetUsd,
+ *   regardless of the high-water mark (e.g. Topstep XFA: MLL = $0 after payout)
  */
 export function computePhaseDrawdownFloor(
   accountSize: number,
   ddLimit: number,
   rule: DrawdownRule,
-  hwm: number
+  hwm: number,
+  hasPaidOut = false
 ): number {
   const safeDd = Math.max(1, ddLimit);
+  if (hasPaidOut && rule.lockAfterFirstPayout) {
+    return roundCurrency(accountSize + (rule.lockOffsetUsd ?? 0));
+  }
   if (rule.methodology === 'static') {
     return roundCurrency(accountSize - safeDd);
   }

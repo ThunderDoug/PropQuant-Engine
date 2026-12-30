@@ -1,0 +1,1996 @@
+{
+  "stage": "Stage 0 — Repository discovery and baseline (account-size catalog expansion)",
+  "generatedAt": "2026-12-18",
+  "repository": {
+    "repo": "ThunderDoug/PropQuant-Engine",
+    "branch": "arena/5021f265-propquant-engine",
+    "head": "704d8a64d2afdc37a64125f0474a40c5d32409bc",
+    "baselineCommit": "704d8a64d2afdc37a64125f0474a40c5d32409bc",
+    "headEqualsBaseline": true,
+    "localBranches": [
+      "main",
+      "arena/5021f265-propquant-engine"
+    ],
+    "remoteBranches": {
+      "origin/main": "704d8a64d2afdc37a64125f0474a40c5d32409bc",
+      "origin/arena/5021f265-propquant-engine": "5d774f4596a242d75253fb12f2d57bc7059ae7ba"
+    },
+    "workingTree": {
+      "clean": false,
+      "note": "Artefatos não commitados da sessão anterior (feature History) presentes na árvore; NÃO fazem parte do baseline e não foram tocados na Stage 0.",
+      "modified": [
+        "src/App.tsx",
+        "src/components/DatasetModule.tsx",
+        "src/components/Header.tsx",
+        "src/components/MonteCarloModule.tsx",
+        "src/components/PropFirmsModule.tsx",
+        "src/types/quant.ts",
+        "src/utils/catalogStorage.ts"
+      ],
+      "untracked": [
+        "src/components/HistoryModule.tsx",
+        "src/types/history.ts",
+        "src/utils/history.ts",
+        "tests/history.test.ts",
+        "tests/historyCorrective.test.tsx"
+      ]
+    }
+  },
+  "baselineValidation": {
+    "executedIn": "clean git-archive of 704d8a6 (separate directory) — validação local no commit exato do baseline",
+    "lint": {
+      "command": "npm run lint (tsc --noEmit)",
+      "exit": 0,
+      "errors": 0
+    },
+    "test": {
+      "command": "npm test (tsx --test)",
+      "exit": 0,
+      "tests": 296,
+      "suites": 65,
+      "pass": 296,
+      "fail": 0
+    },
+    "build": {
+      "command": "npm run build (vite)",
+      "exit": 0
+    },
+    "audits": {
+      "audit-data": {
+        "exit": 0,
+        "output": "Audited 49 presets. NO ISSUES FOUND"
+      },
+      "audit-provenance": {
+        "exit": 0,
+        "output": "PROVENANCE AUDIT OK (registro r4-2026-12-10); campos contratuais 1180 (verified=1009, unverified=130, missing=41); presets SEM sourceUrls 38/49; verified sem fonte por campo 759; com sourceUrl por campo 14; históricos 0"
+      },
+      "audit-viability": {
+        "exit": 0,
+        "output": "39 linhas F-factor+viability (49 presets; 10 com dd<=0 apenas viability)"
+      },
+      "check-test-inventory": {
+        "exit": 0,
+        "output": "TEST INVENTORY OK: 34 arquivos de teste cobertos pelo glob do npm test."
+      },
+      "repro-inconsistencies": {
+        "exit": 0,
+        "note": "script informativo (exit 0) com 4 inconsistências cross-engine conhecidas: (1) trailing floor quantEngine vs Phase 10 em locked; (2) generateRandomTrajectory omitindo requireHedgeCoverageForPayout; (3) hedge mirror cap runDailySimulation vs runMonteCarloSimulation; (4) defaults hedgeDuringFunded divergentes"
+      }
+    }
+  },
+  "catalog": {
+    "version": "2026-nov-contractual-v3",
+    "storageKeys": {
+      "firms": "propquant_firms_2026_v1",
+      "firmsCatalogVersion": "propquant_firms_catalog_v2"
+    },
+    "presetCount": 49,
+    "firmCount": 23,
+    "ids": [
+      "lucid-50k-flex",
+      "funding-pips-std-100k",
+      "funding-pips-pro-100k",
+      "ftmo-std-100k",
+      "fundednext-stellar-100k",
+      "the5ers-high-stakes-100k",
+      "topstep-50k",
+      "apex-50k",
+      "tradeify-select-flex-50k",
+      "lucid-lucidflex-50k",
+      "topstep-combine-50k-xfa",
+      "tradeify-select-daily-50k",
+      "mffu-rapid-intraday-50k",
+      "alpha-futures-zero-50k",
+      "fff-premier-plus-eod-50k",
+      "fff-prime-50k",
+      "goat-funded-futures-daily-50k",
+      "bulenox-momentum-50k",
+      "fundednext-futures-rapid-daily-50k",
+      "tradeday-quick-pay-50k",
+      "uprofit-day-eod-50k",
+      "apex-50k-eod-pa",
+      "tpt-test-pro-50k",
+      "fundednext-futures-flex-50k",
+      "ftmo-1step-50k-cfd",
+      "plutus-lightning-freedom-50k",
+      "fxify-futures-expert-50k",
+      "fundingtraders-instant-50k",
+      "onefunded-1step-50k-cfd",
+      "elite-trader-1step-50k",
+      "blue-guardian-50k",
+      "ftmo-std-10k",
+      "ftmo-std-25k",
+      "funding-pips-std-10k",
+      "funding-pips-std-25k",
+      "funding-pips-pro-10k",
+      "fundednext-stellar-15k",
+      "fundednext-stellar-25k",
+      "the5ers-high-stakes-10k",
+      "the5ers-high-stakes-20k",
+      "onefunded-1step-10k-cfd",
+      "onefunded-1step-25k-cfd",
+      "lucid-lucidflex-25k",
+      "tradeify-select-flex-25k",
+      "fundednext-futures-flex-25k",
+      "bulenox-momentum-25k",
+      "uprofit-25k-eod",
+      "tpt-test-pro-25k",
+      "apex-25k-eod"
+    ],
+    "perFirm": {
+      "lucid-trading": {
+        "planIds": [
+          "lucid-50k-flex",
+          "lucidflex-50k",
+          "lucidflex-25k"
+        ],
+        "sizes": [
+          25000,
+          50000,
+          50000
+        ],
+        "ids": [
+          "lucid-50k-flex",
+          "lucid-lucidflex-50k",
+          "lucid-lucidflex-25k"
+        ],
+        "models": [
+          "Futuros $50K Flex",
+          "LucidFlex 50K (Nov/2026)",
+          "LucidFlex 25K"
+        ]
+      },
+      "funding-pips": {
+        "planIds": [
+          "std-2step-100k",
+          "pro-2step-100k",
+          "std-2step-10k",
+          "std-2step-25k",
+          "pro-2step-10k"
+        ],
+        "sizes": [
+          10000,
+          10000,
+          25000,
+          100000,
+          100000
+        ],
+        "ids": [
+          "funding-pips-std-100k",
+          "funding-pips-pro-100k",
+          "funding-pips-std-10k",
+          "funding-pips-std-25k",
+          "funding-pips-pro-10k"
+        ],
+        "models": [
+          "Standard 2-Step ($100K)",
+          "Pro Model ($100K)",
+          "Standard 2-Step ($10K)",
+          "Standard 2-Step ($25K)",
+          "Pro Model ($10K)"
+        ]
+      },
+      "ftmo": {
+        "planIds": [
+          "ftmo-std-100k",
+          "1step-50k-cfd",
+          "ftmo-std-10k",
+          "ftmo-std-25k"
+        ],
+        "sizes": [
+          10000,
+          25000,
+          50000,
+          100000
+        ],
+        "ids": [
+          "ftmo-std-100k",
+          "ftmo-1step-50k-cfd",
+          "ftmo-std-10k",
+          "ftmo-std-25k"
+        ],
+        "models": [
+          "Standard 2-Step ($100K)",
+          "1-Step 50K CFD (Nov/2026)",
+          "Standard 2-Step ($10K)",
+          "Standard 2-Step ($25K)"
+        ]
+      },
+      "fundednext": {
+        "planIds": [
+          "stellar-2step-100k",
+          "stellar-2step-15k",
+          "stellar-2step-25k"
+        ],
+        "sizes": [
+          15000,
+          25000,
+          100000
+        ],
+        "ids": [
+          "fundednext-stellar-100k",
+          "fundednext-stellar-15k",
+          "fundednext-stellar-25k"
+        ],
+        "models": [
+          "Stellar 2-Step ($100K)",
+          "Stellar 2-Step ($15K)",
+          "Stellar 2-Step ($25K)"
+        ]
+      },
+      "the5ers": {
+        "planIds": [
+          "high-stakes-100k",
+          "high-stakes-10k",
+          "high-stakes-20k"
+        ],
+        "sizes": [
+          10000,
+          20000,
+          100000
+        ],
+        "ids": [
+          "the5ers-high-stakes-100k",
+          "the5ers-high-stakes-10k",
+          "the5ers-high-stakes-20k"
+        ],
+        "models": [
+          "High Stakes ($100K)",
+          "High Stakes ($10K)",
+          "High Stakes ($20K)"
+        ]
+      },
+      "topstep": {
+        "planIds": [
+          "trading-combine-50k",
+          "combine-50k-xfa"
+        ],
+        "sizes": [
+          50000,
+          50000
+        ],
+        "ids": [
+          "topstep-50k",
+          "topstep-combine-50k-xfa"
+        ],
+        "models": [
+          "Trading Combine ($50K)",
+          "Combine 50K · XFA Consistency (Nov/2026)"
+        ]
+      },
+      "apex": {
+        "planIds": [
+          "full-50k-intraday",
+          "50k-eod-pa",
+          "25k-eod-pa"
+        ],
+        "sizes": [
+          25000,
+          50000,
+          50000
+        ],
+        "ids": [
+          "apex-50k",
+          "apex-50k-eod-pa",
+          "apex-25k-eod"
+        ],
+        "models": [
+          "Full 50K ($50K)",
+          "50K EOD PA (Nov/2026)",
+          "25K EOD PA"
+        ]
+      },
+      "tradeify": {
+        "planIds": [
+          "select-flex-50k",
+          "select-daily-50k",
+          "select-flex-25k"
+        ],
+        "sizes": [
+          25000,
+          50000,
+          50000
+        ],
+        "ids": [
+          "tradeify-select-flex-50k",
+          "tradeify-select-daily-50k",
+          "tradeify-select-flex-25k"
+        ],
+        "models": [
+          "Select Flex 50K (Nov/2026)",
+          "Select Daily 50K (Nov/2026)",
+          "Select Flex 25K"
+        ]
+      },
+      "myfundedfutures": {
+        "planIds": [
+          "rapid-intraday-50k"
+        ],
+        "sizes": [
+          50000
+        ],
+        "ids": [
+          "mffu-rapid-intraday-50k"
+        ],
+        "models": [
+          "Rapid Intraday 50K (Nov/2026)"
+        ]
+      },
+      "alpha-futures": {
+        "planIds": [
+          "zero-50k"
+        ],
+        "sizes": [
+          50000
+        ],
+        "ids": [
+          "alpha-futures-zero-50k"
+        ],
+        "models": [
+          "Zero 50K (Nov/2026)"
+        ]
+      },
+      "funded-futures-family": {
+        "planIds": [
+          "premier-plus-eod-50k",
+          "prime-50k"
+        ],
+        "sizes": [
+          50000,
+          50000
+        ],
+        "ids": [
+          "fff-premier-plus-eod-50k",
+          "fff-prime-50k"
+        ],
+        "models": [
+          "Premier+ EOD 50K (Nov/2026)",
+          "Prime 50K (Nov/2026)"
+        ]
+      },
+      "goat-funded-futures": {
+        "planIds": [
+          "daily-payouts-50k"
+        ],
+        "sizes": [
+          50000
+        ],
+        "ids": [
+          "goat-funded-futures-daily-50k"
+        ],
+        "models": [
+          "Daily Payouts 50K (Nov/2026)"
+        ]
+      },
+      "bulenox": {
+        "planIds": [
+          "momentum-50k",
+          "momentum-25k"
+        ],
+        "sizes": [
+          25000,
+          50000
+        ],
+        "ids": [
+          "bulenox-momentum-50k",
+          "bulenox-momentum-25k"
+        ],
+        "models": [
+          "Momentum 50K (Nov/2026)",
+          "Momentum 25K"
+        ]
+      },
+      "fundednext-futures": {
+        "planIds": [
+          "rapid-daily-50k",
+          "flex-50k",
+          "flex-25k"
+        ],
+        "sizes": [
+          25000,
+          50000,
+          50000
+        ],
+        "ids": [
+          "fundednext-futures-rapid-daily-50k",
+          "fundednext-futures-flex-50k",
+          "fundednext-futures-flex-25k"
+        ],
+        "models": [
+          "Rapid Daily 50K (Nov/2026)",
+          "Flex 50K (Nov/2026)",
+          "Flex 25K"
+        ]
+      },
+      "tradeday": {
+        "planIds": [
+          "quick-pay-50k"
+        ],
+        "sizes": [
+          50000
+        ],
+        "ids": [
+          "tradeday-quick-pay-50k"
+        ],
+        "models": [
+          "Quick Pay 50K (Nov/2026)"
+        ]
+      },
+      "uprofit": {
+        "planIds": [
+          "day-eod-50k",
+          "day-eod-25k"
+        ],
+        "sizes": [
+          25000,
+          50000
+        ],
+        "ids": [
+          "uprofit-day-eod-50k",
+          "uprofit-25k-eod"
+        ],
+        "models": [
+          "Day EOD 50K (Nov/2026)",
+          "Day EOD 25K"
+        ]
+      },
+      "take-profit-trader": {
+        "planIds": [
+          "test-pro-50k",
+          "test-pro-25k"
+        ],
+        "sizes": [
+          25000,
+          50000
+        ],
+        "ids": [
+          "tpt-test-pro-50k",
+          "tpt-test-pro-25k"
+        ],
+        "models": [
+          "Test+PRO 50K (Nov/2026)",
+          "Test+PRO 25K"
+        ]
+      },
+      "plutus-trade-base": {
+        "planIds": [
+          "lightning-freedom-50k"
+        ],
+        "sizes": [
+          50000
+        ],
+        "ids": [
+          "plutus-lightning-freedom-50k"
+        ],
+        "models": [
+          "Lightning / Freedom CFD (Nov/2026)"
+        ]
+      },
+      "fxify-futures": {
+        "planIds": [
+          "expert-50k"
+        ],
+        "sizes": [
+          50000
+        ],
+        "ids": [
+          "fxify-futures-expert-50k"
+        ],
+        "models": [
+          "Expert 50K (Nov/2026)"
+        ]
+      },
+      "fundingtraders": {
+        "planIds": [
+          "instant-50k-cfd"
+        ],
+        "sizes": [
+          50000
+        ],
+        "ids": [
+          "fundingtraders-instant-50k"
+        ],
+        "models": [
+          "Instant Funding 50K CFD (Nov/2026)"
+        ]
+      },
+      "onefunded": {
+        "planIds": [
+          "1step-50k-cfd",
+          "1step-10k-cfd",
+          "1step-25k-cfd"
+        ],
+        "sizes": [
+          10000,
+          25000,
+          50000
+        ],
+        "ids": [
+          "onefunded-1step-50k-cfd",
+          "onefunded-1step-10k-cfd",
+          "onefunded-1step-25k-cfd"
+        ],
+        "models": [
+          "1-Step 50K CFD (Nov/2026)",
+          "1-Step 10K CFD",
+          "1-Step 25K CFD"
+        ]
+      },
+      "elite-trader-funding": {
+        "planIds": [
+          "1step-50k"
+        ],
+        "sizes": [
+          50000
+        ],
+        "ids": [
+          "elite-trader-1step-50k"
+        ],
+        "models": [
+          "1-Step 50K (Nov/2026)"
+        ]
+      },
+      "blue-guardian": {
+        "planIds": [
+          "challenge-50k"
+        ],
+        "sizes": [
+          50000
+        ],
+        "ids": [
+          "blue-guardian-50k"
+        ],
+        "models": [
+          "Futures / Challenge 50K (Nov/2026)"
+        ]
+      }
+    },
+    "accountSizesPresent": [
+      10000,
+      15000,
+      20000,
+      25000,
+      50000,
+      100000
+    ],
+    "jsonSizeBytes": 221804,
+    "storageLimits": {
+      "explicitInCode": null,
+      "note": "nenhum limite de tamanho em código; limite externo = cota ~5MB/localStorage por origem do browser"
+    },
+    "scaleProjections": {
+      "49": 221804,
+      "150": 678992,
+      "300": 1357984,
+      "note": "extrapolação linear da densidade atual (bytes/preset), apenas projeção"
+    }
+  },
+  "contractualFieldStatus": {
+    "walkMethod": "recursivo sobre ContractualValue {value,status} em pricing/evaluationRules/fundedRules",
+    "fieldCount": 1131,
+    "byStatus": {
+      "verified": 982,
+      "unverified": 114,
+      "missing": 35
+    },
+    "provenanceAuditCounts": {
+      "total": 1180,
+      "verified": 1009,
+      "unverified": 130,
+      "missing": 41,
+      "note": "coletor collectContractEvidence (inclui 1 item extra por preset vs walk de campos)"
+    },
+    "presetLevelVerificationStatus": {
+      "verified": 27,
+      "unverified": 16,
+      "missing": 6
+    },
+    "statusesExistentes": [
+      "verified",
+      "unverified",
+      "historical",
+      "missing",
+      "user_assumed",
+      "calibrated"
+    ],
+    "statusesAusentesDoModelo": [
+      "conflict",
+      "unknown (ha 'missing')"
+    ],
+    "userAssumedNoCatalogo": 0,
+    "historicalNoCatalogo": 0
+  },
+  "sourceUrls": {
+    "zeroUrlCount": 38,
+    "homepageOnlyCount": 8,
+    "homepageOnlyIds": [
+      "lucid-50k-flex",
+      "funding-pips-std-100k",
+      "funding-pips-pro-100k",
+      "ftmo-std-100k",
+      "fundednext-stellar-100k",
+      "the5ers-high-stakes-100k",
+      "topstep-50k",
+      "apex-50k"
+    ],
+    "deepUrlIds": [
+      "fundednext-futures-flex-50k",
+      "fxify-futures-expert-50k",
+      "fundednext-futures-flex-25k"
+    ],
+    "deepUrlExamples": [
+      [
+        "fundednext-futures-flex-50k",
+        [
+          "https://helpfutures.fundednext.com/en/articles/17229848-fundednext-futures-flex-fundednext-account-all-rules"
+        ]
+      ],
+      [
+        "fxify-futures-expert-50k",
+        [
+          "https://intercom.help/fxify-futures/en/articles/10236063"
+        ]
+      ],
+      [
+        "fundednext-futures-flex-25k",
+        [
+          "https://helpfutures.fundednext.com/en/articles/17229848-fundednext-futures-flex-fundednext-account-all-rules"
+        ]
+      ]
+    ],
+    "fieldLevelSourceUrls": 14
+  },
+  "datesAndVersions": {
+    "contractVersions": {
+      "2026.11": 49
+    },
+    "effectiveDates": {
+      "2026-11-01": 49
+    },
+    "lastVerificationDates": {
+      "2026-11-01": 49
+    },
+    "effectiveVsLastMismatches": [],
+    "legacyVersionSentinel": "legacy-migrated (normalizePropFirmPreset)"
+  },
+  "validateFirmContract": {
+    "summary": {
+      "total": 49,
+      "incomplete": 0,
+      "withUnverifiedWarnings": 26,
+      "withUserAssumed": 0
+    },
+    "perPreset": [
+      {
+        "id": "lucid-50k-flex",
+        "firmId": "lucid-trading",
+        "planId": "lucid-50k-flex",
+        "accountSize": 50000,
+        "name": "Lucid Trading",
+        "model": "Futuros $50K Flex",
+        "isCompleteForSimulation": true,
+        "missingCriticalFields": [],
+        "unverifiedWarnings": [],
+        "userAssumedFields": [],
+        "verificationStatus": "verified",
+        "viability": "Ideal",
+        "contractVersion": "2026.11"
+      },
+      {
+        "id": "funding-pips-std-100k",
+        "firmId": "funding-pips",
+        "planId": "std-2step-100k",
+        "accountSize": 100000,
+        "name": "Funding Pips",
+        "model": "Standard 2-Step ($100K)",
+        "isCompleteForSimulation": true,
+        "missingCriticalFields": [],
+        "unverifiedWarnings": [],
+        "userAssumedFields": [],
+        "verificationStatus": "verified",
+        "viability": "Ideal",
+        "contractVersion": "2026.11"
+      },
+      {
+        "id": "funding-pips-pro-100k",
+        "firmId": "funding-pips",
+        "planId": "pro-2step-100k",
+        "accountSize": 100000,
+        "name": "Funding Pips",
+        "model": "Pro Model ($100K)",
+        "isCompleteForSimulation": true,
+        "missingCriticalFields": [],
+        "unverifiedWarnings": [],
+        "userAssumedFields": [],
+        "verificationStatus": "verified",
+        "viability": "Ideal",
+        "contractVersion": "2026.11"
+      },
+      {
+        "id": "ftmo-std-100k",
+        "firmId": "ftmo",
+        "planId": "ftmo-std-100k",
+        "accountSize": 100000,
+        "name": "FTMO",
+        "model": "Standard 2-Step ($100K)",
+        "isCompleteForSimulation": true,
+        "missingCriticalFields": [],
+        "unverifiedWarnings": [],
+        "userAssumedFields": [],
+        "verificationStatus": "verified",
+        "viability": "Ideal",
+        "contractVersion": "2026.11"
+      },
+      {
+        "id": "fundednext-stellar-100k",
+        "firmId": "fundednext",
+        "planId": "stellar-2step-100k",
+        "accountSize": 100000,
+        "name": "FundedNext",
+        "model": "Stellar 2-Step ($100K)",
+        "isCompleteForSimulation": true,
+        "missingCriticalFields": [],
+        "unverifiedWarnings": [],
+        "userAssumedFields": [],
+        "verificationStatus": "verified",
+        "viability": "Moderada",
+        "contractVersion": "2026.11"
+      },
+      {
+        "id": "the5ers-high-stakes-100k",
+        "firmId": "the5ers",
+        "planId": "high-stakes-100k",
+        "accountSize": 100000,
+        "name": "The 5%ers",
+        "model": "High Stakes ($100K)",
+        "isCompleteForSimulation": true,
+        "missingCriticalFields": [],
+        "unverifiedWarnings": [],
+        "userAssumedFields": [],
+        "verificationStatus": "verified",
+        "viability": "Ideal",
+        "contractVersion": "2026.11"
+      },
+      {
+        "id": "topstep-50k",
+        "firmId": "topstep",
+        "planId": "trading-combine-50k",
+        "accountSize": 50000,
+        "name": "Topstep",
+        "model": "Trading Combine ($50K)",
+        "isCompleteForSimulation": true,
+        "missingCriticalFields": [],
+        "unverifiedWarnings": [],
+        "userAssumedFields": [],
+        "verificationStatus": "verified",
+        "viability": "Moderada",
+        "contractVersion": "2026.11"
+      },
+      {
+        "id": "apex-50k",
+        "firmId": "apex",
+        "planId": "full-50k-intraday",
+        "accountSize": 50000,
+        "name": "Apex Trader Funding",
+        "model": "Full 50K ($50K)",
+        "isCompleteForSimulation": true,
+        "missingCriticalFields": [],
+        "unverifiedWarnings": [
+          "Taxa de Ativação Funded pendente de verificação oficial"
+        ],
+        "userAssumedFields": [],
+        "verificationStatus": "verified",
+        "viability": "Incompatível",
+        "contractVersion": "2026.11"
+      },
+      {
+        "id": "tradeify-select-flex-50k",
+        "firmId": "tradeify",
+        "planId": "select-flex-50k",
+        "accountSize": 50000,
+        "name": "Tradeify",
+        "model": "Select Flex 50K (Nov/2026)",
+        "isCompleteForSimulation": true,
+        "missingCriticalFields": [],
+        "unverifiedWarnings": [],
+        "userAssumedFields": [],
+        "verificationStatus": "verified",
+        "viability": "Moderada",
+        "contractVersion": "2026.11"
+      },
+      {
+        "id": "lucid-lucidflex-50k",
+        "firmId": "lucid-trading",
+        "planId": "lucidflex-50k",
+        "accountSize": 50000,
+        "name": "Lucid Trading",
+        "model": "LucidFlex 50K (Nov/2026)",
+        "isCompleteForSimulation": true,
+        "missingCriticalFields": [],
+        "unverifiedWarnings": [],
+        "userAssumedFields": [],
+        "verificationStatus": "verified",
+        "viability": "Ideal",
+        "contractVersion": "2026.11"
+      },
+      {
+        "id": "topstep-combine-50k-xfa",
+        "firmId": "topstep",
+        "planId": "combine-50k-xfa",
+        "accountSize": 50000,
+        "name": "Topstep",
+        "model": "Combine 50K · XFA Consistency (Nov/2026)",
+        "isCompleteForSimulation": true,
+        "missingCriticalFields": [],
+        "unverifiedWarnings": [
+          "Consistência (Avaliação) pendente de verificação oficial"
+        ],
+        "userAssumedFields": [],
+        "verificationStatus": "unverified",
+        "viability": "Moderada",
+        "contractVersion": "2026.11"
+      },
+      {
+        "id": "tradeify-select-daily-50k",
+        "firmId": "tradeify",
+        "planId": "select-daily-50k",
+        "accountSize": 50000,
+        "name": "Tradeify",
+        "model": "Select Daily 50K (Nov/2026)",
+        "isCompleteForSimulation": true,
+        "missingCriticalFields": [],
+        "unverifiedWarnings": [],
+        "userAssumedFields": [],
+        "verificationStatus": "verified",
+        "viability": "Moderada",
+        "contractVersion": "2026.11"
+      },
+      {
+        "id": "mffu-rapid-intraday-50k",
+        "firmId": "myfundedfutures",
+        "planId": "rapid-intraday-50k",
+        "accountSize": 50000,
+        "name": "MyFundedFutures",
+        "model": "Rapid Intraday 50K (Nov/2026)",
+        "isCompleteForSimulation": true,
+        "missingCriticalFields": [],
+        "unverifiedWarnings": [
+          "Teto de Payout pendente de verificação oficial"
+        ],
+        "userAssumedFields": [],
+        "verificationStatus": "verified",
+        "viability": "Incompatível",
+        "contractVersion": "2026.11"
+      },
+      {
+        "id": "alpha-futures-zero-50k",
+        "firmId": "alpha-futures",
+        "planId": "zero-50k",
+        "accountSize": 50000,
+        "name": "Alpha Futures",
+        "model": "Zero 50K (Nov/2026)",
+        "isCompleteForSimulation": true,
+        "missingCriticalFields": [],
+        "unverifiedWarnings": [
+          "Taxa de Avaliação (T) pendente de verificação oficial"
+        ],
+        "userAssumedFields": [],
+        "verificationStatus": "unverified",
+        "viability": "Moderada",
+        "contractVersion": "2026.11"
+      },
+      {
+        "id": "fff-premier-plus-eod-50k",
+        "firmId": "funded-futures-family",
+        "planId": "premier-plus-eod-50k",
+        "accountSize": 50000,
+        "name": "Funded Futures Family",
+        "model": "Premier+ EOD 50K (Nov/2026)",
+        "isCompleteForSimulation": true,
+        "missingCriticalFields": [],
+        "unverifiedWarnings": [
+          "Drawdown Máximo (Avaliação) pendente de verificação oficial",
+          "Drawdown Máximo (Funded) pendente de verificação oficial"
+        ],
+        "userAssumedFields": [],
+        "verificationStatus": "unverified",
+        "viability": "Moderada",
+        "contractVersion": "2026.11"
+      },
+      {
+        "id": "fff-prime-50k",
+        "firmId": "funded-futures-family",
+        "planId": "prime-50k",
+        "accountSize": 50000,
+        "name": "Funded Futures Family",
+        "model": "Prime 50K (Nov/2026)",
+        "isCompleteForSimulation": true,
+        "missingCriticalFields": [],
+        "unverifiedWarnings": [
+          "Taxa de Avaliação (T) pendente de verificação oficial"
+        ],
+        "userAssumedFields": [],
+        "verificationStatus": "unverified",
+        "viability": "Moderada",
+        "contractVersion": "2026.11"
+      },
+      {
+        "id": "goat-funded-futures-daily-50k",
+        "firmId": "goat-funded-futures",
+        "planId": "daily-payouts-50k",
+        "accountSize": 50000,
+        "name": "Goat Funded Futures",
+        "model": "Daily Payouts 50K (Nov/2026)",
+        "isCompleteForSimulation": true,
+        "missingCriticalFields": [],
+        "unverifiedWarnings": [
+          "Taxa de Avaliação (T) pendente de verificação oficial",
+          "Taxa de Ativação Funded ausente (Taxa de ativação não confirmada no relatório)",
+          "Drawdown Máximo (Avaliação) pendente de verificação oficial",
+          "Drawdown Máximo (Funded) pendente de verificação oficial",
+          "Consistência (Avaliação) pendente de verificação oficial",
+          "Buffer de Lucro (Funded) pendente de verificação oficial",
+          "Teto de Payout pendente de verificação oficial"
+        ],
+        "userAssumedFields": [],
+        "verificationStatus": "missing",
+        "viability": "Moderada",
+        "contractVersion": "2026.11"
+      },
+      {
+        "id": "bulenox-momentum-50k",
+        "firmId": "bulenox",
+        "planId": "momentum-50k",
+        "accountSize": 50000,
+        "name": "Bulenox",
+        "model": "Momentum 50K (Nov/2026)",
+        "isCompleteForSimulation": true,
+        "missingCriticalFields": [],
+        "unverifiedWarnings": [
+          "Taxa de Ativação Funded pendente de verificação oficial",
+          "Buffer de Lucro (Funded) pendente de verificação oficial"
+        ],
+        "userAssumedFields": [],
+        "verificationStatus": "verified",
+        "viability": "Moderada",
+        "contractVersion": "2026.11"
+      },
+      {
+        "id": "fundednext-futures-rapid-daily-50k",
+        "firmId": "fundednext-futures",
+        "planId": "rapid-daily-50k",
+        "accountSize": 50000,
+        "name": "FundedNext Futures",
+        "model": "Rapid Daily 50K (Nov/2026)",
+        "isCompleteForSimulation": true,
+        "missingCriticalFields": [],
+        "unverifiedWarnings": [
+          "Taxa de Avaliação (T) pendente de verificação oficial"
+        ],
+        "userAssumedFields": [],
+        "verificationStatus": "unverified",
+        "viability": "Ideal",
+        "contractVersion": "2026.11"
+      },
+      {
+        "id": "tradeday-quick-pay-50k",
+        "firmId": "tradeday",
+        "planId": "quick-pay-50k",
+        "accountSize": 50000,
+        "name": "TradeDay",
+        "model": "Quick Pay 50K (Nov/2026)",
+        "isCompleteForSimulation": true,
+        "missingCriticalFields": [],
+        "unverifiedWarnings": [
+          "Taxa de Ativação Funded ausente (Taxa de ativação em branco no relatório Nov/2026)",
+          "Drawdown Máximo (Avaliação) pendente de verificação oficial",
+          "Drawdown Máximo (Funded) pendente de verificação oficial",
+          "Buffer de Lucro (Funded) pendente de verificação oficial",
+          "Teto de Payout ausente (Cap não detalhado)"
+        ],
+        "userAssumedFields": [],
+        "verificationStatus": "unverified",
+        "viability": "Moderada",
+        "contractVersion": "2026.11"
+      },
+      {
+        "id": "uprofit-day-eod-50k",
+        "firmId": "uprofit",
+        "planId": "day-eod-50k",
+        "accountSize": 50000,
+        "name": "UProfit",
+        "model": "Day EOD 50K (Nov/2026)",
+        "isCompleteForSimulation": true,
+        "missingCriticalFields": [],
+        "unverifiedWarnings": [
+          "Buffer de Lucro (Funded) pendente de verificação oficial",
+          "Teto de Payout pendente de verificação oficial"
+        ],
+        "userAssumedFields": [],
+        "verificationStatus": "verified",
+        "viability": "Moderada",
+        "contractVersion": "2026.11"
+      },
+      {
+        "id": "apex-50k-eod-pa",
+        "firmId": "apex",
+        "planId": "50k-eod-pa",
+        "accountSize": 50000,
+        "name": "Apex Trader Funding",
+        "model": "50K EOD PA (Nov/2026)",
+        "isCompleteForSimulation": true,
+        "missingCriticalFields": [],
+        "unverifiedWarnings": [
+          "Taxa de Ativação Funded ausente (Ativação/mensalidade PA não incluída no promo $35)"
+        ],
+        "userAssumedFields": [],
+        "verificationStatus": "unverified",
+        "viability": "Moderada",
+        "contractVersion": "2026.11"
+      },
+      {
+        "id": "tpt-test-pro-50k",
+        "firmId": "take-profit-trader",
+        "planId": "test-pro-50k",
+        "accountSize": 50000,
+        "name": "Take Profit Trader",
+        "model": "Test+PRO 50K (Nov/2026)",
+        "isCompleteForSimulation": true,
+        "missingCriticalFields": [],
+        "unverifiedWarnings": [],
+        "userAssumedFields": [],
+        "verificationStatus": "verified",
+        "viability": "Incompatível",
+        "contractVersion": "2026.11"
+      },
+      {
+        "id": "fundednext-futures-flex-50k",
+        "firmId": "fundednext-futures",
+        "planId": "flex-50k",
+        "accountSize": 50000,
+        "name": "FundedNext Futures",
+        "model": "Flex 50K (Nov/2026)",
+        "isCompleteForSimulation": true,
+        "missingCriticalFields": [],
+        "unverifiedWarnings": [],
+        "userAssumedFields": [],
+        "verificationStatus": "unverified",
+        "viability": "Moderada",
+        "contractVersion": "2026.11"
+      },
+      {
+        "id": "ftmo-1step-50k-cfd",
+        "firmId": "ftmo",
+        "planId": "1step-50k-cfd",
+        "accountSize": 50000,
+        "name": "FTMO",
+        "model": "1-Step 50K CFD (Nov/2026)",
+        "isCompleteForSimulation": true,
+        "missingCriticalFields": [],
+        "unverifiedWarnings": [
+          "Taxa de Avaliação (T) pendente de verificação oficial"
+        ],
+        "userAssumedFields": [],
+        "verificationStatus": "missing",
+        "viability": "Moderada",
+        "contractVersion": "2026.11"
+      },
+      {
+        "id": "plutus-lightning-freedom-50k",
+        "firmId": "plutus-trade-base",
+        "planId": "lightning-freedom-50k",
+        "accountSize": 50000,
+        "name": "Plutus Trade Base",
+        "model": "Lightning / Freedom CFD (Nov/2026)",
+        "isCompleteForSimulation": true,
+        "missingCriticalFields": [],
+        "unverifiedWarnings": [
+          "Taxa de Avaliação (T) pendente de verificação oficial",
+          "Meta Fase 1 pendente de verificação oficial",
+          "Drawdown Máximo (Avaliação) pendente de verificação oficial",
+          "Drawdown Máximo (Funded) pendente de verificação oficial",
+          "Consistência (Avaliação) ausente (Regra Best Day varia por plano)",
+          "Consistência (Funded) ausente (Regra de consistência funded não documentada na fonte deste plano — preencher na re-verificação)",
+          "Buffer de Lucro (Funded) ausente (N/C)",
+          "Teto de Payout ausente (N/C)"
+        ],
+        "userAssumedFields": [],
+        "verificationStatus": "missing",
+        "viability": "Moderada",
+        "contractVersion": "2026.11"
+      },
+      {
+        "id": "fxify-futures-expert-50k",
+        "firmId": "fxify-futures",
+        "planId": "expert-50k",
+        "accountSize": 50000,
+        "name": "FXIFY Futures",
+        "model": "Expert 50K (Nov/2026)",
+        "isCompleteForSimulation": true,
+        "missingCriticalFields": [],
+        "unverifiedWarnings": [
+          "Base do teto de saque não verificada — o motor usa o lucro acima do buffer; confirme se o firmante aplica o percentual sobre o lucro total"
+        ],
+        "userAssumedFields": [],
+        "verificationStatus": "unverified",
+        "viability": "Moderada",
+        "contractVersion": "2026.11"
+      },
+      {
+        "id": "fundingtraders-instant-50k",
+        "firmId": "fundingtraders",
+        "planId": "instant-50k-cfd",
+        "accountSize": 50000,
+        "name": "FundingTraders",
+        "model": "Instant Funding 50K CFD (Nov/2026)",
+        "isCompleteForSimulation": true,
+        "missingCriticalFields": [],
+        "unverifiedWarnings": [
+          "Taxa de Avaliação (T) pendente de verificação oficial",
+          "Teto de Payout ausente (N/C)",
+          "Target do preset ausente — a simulação usa o valor informado pelo usuário"
+        ],
+        "userAssumedFields": [],
+        "verificationStatus": "missing",
+        "viability": "Moderada",
+        "contractVersion": "2026.11"
+      },
+      {
+        "id": "onefunded-1step-50k-cfd",
+        "firmId": "onefunded",
+        "planId": "1step-50k-cfd",
+        "accountSize": 50000,
+        "name": "OneFunded",
+        "model": "1-Step 50K CFD (Nov/2026)",
+        "isCompleteForSimulation": true,
+        "missingCriticalFields": [],
+        "unverifiedWarnings": [
+          "Taxa de Avaliação (T) pendente de verificação oficial",
+          "Meta Fase 1 pendente de verificação oficial",
+          "Drawdown Máximo (Avaliação) pendente de verificação oficial",
+          "Drawdown Máximo (Funded) pendente de verificação oficial",
+          "Consistência (Avaliação) pendente de verificação oficial",
+          "Consistência (Funded) pendente de verificação oficial",
+          "Buffer de Lucro (Funded) ausente (N/C)",
+          "Teto de Payout ausente (N/C)"
+        ],
+        "userAssumedFields": [],
+        "verificationStatus": "missing",
+        "viability": "Moderada",
+        "contractVersion": "2026.11"
+      },
+      {
+        "id": "elite-trader-1step-50k",
+        "firmId": "elite-trader-funding",
+        "planId": "1step-50k",
+        "accountSize": 50000,
+        "name": "Elite Trader Funding",
+        "model": "1-Step 50K (Nov/2026)",
+        "isCompleteForSimulation": true,
+        "missingCriticalFields": [],
+        "unverifiedWarnings": [
+          "Taxa de Avaliação (T) pendente de verificação oficial"
+        ],
+        "userAssumedFields": [],
+        "verificationStatus": "unverified",
+        "viability": "Incompatível",
+        "contractVersion": "2026.11"
+      },
+      {
+        "id": "blue-guardian-50k",
+        "firmId": "blue-guardian",
+        "planId": "challenge-50k",
+        "accountSize": 50000,
+        "name": "Blue Guardian",
+        "model": "Futures / Challenge 50K (Nov/2026)",
+        "isCompleteForSimulation": true,
+        "missingCriticalFields": [],
+        "unverifiedWarnings": [
+          "Taxa de Avaliação (T) pendente de verificação oficial",
+          "Taxa de Ativação Funded ausente (N/C)",
+          "Drawdown Máximo (Avaliação) pendente de verificação oficial",
+          "Drawdown Máximo (Funded) pendente de verificação oficial",
+          "Consistência (Avaliação) pendente de verificação oficial",
+          "Consistência (Funded) pendente de verificação oficial",
+          "Buffer de Lucro (Funded) pendente de verificação oficial",
+          "Mín. Dias Lucrativos (Payout) ausente (N/C)",
+          "Lucro Mínimo Diário (Payout) ausente (N/C)",
+          "Teto de Payout pendente de verificação oficial"
+        ],
+        "userAssumedFields": [],
+        "verificationStatus": "missing",
+        "viability": "Moderada",
+        "contractVersion": "2026.11"
+      },
+      {
+        "id": "ftmo-std-10k",
+        "firmId": "ftmo",
+        "planId": "ftmo-std-10k",
+        "accountSize": 10000,
+        "name": "FTMO",
+        "model": "Standard 2-Step ($10K)",
+        "isCompleteForSimulation": true,
+        "missingCriticalFields": [],
+        "unverifiedWarnings": [],
+        "userAssumedFields": [],
+        "verificationStatus": "verified",
+        "viability": "Ideal",
+        "contractVersion": "2026.11"
+      },
+      {
+        "id": "ftmo-std-25k",
+        "firmId": "ftmo",
+        "planId": "ftmo-std-25k",
+        "accountSize": 25000,
+        "name": "FTMO",
+        "model": "Standard 2-Step ($25K)",
+        "isCompleteForSimulation": true,
+        "missingCriticalFields": [],
+        "unverifiedWarnings": [],
+        "userAssumedFields": [],
+        "verificationStatus": "verified",
+        "viability": "Ideal",
+        "contractVersion": "2026.11"
+      },
+      {
+        "id": "funding-pips-std-10k",
+        "firmId": "funding-pips",
+        "planId": "std-2step-10k",
+        "accountSize": 10000,
+        "name": "Funding Pips",
+        "model": "Standard 2-Step ($10K)",
+        "isCompleteForSimulation": true,
+        "missingCriticalFields": [],
+        "unverifiedWarnings": [],
+        "userAssumedFields": [],
+        "verificationStatus": "verified",
+        "viability": "Ideal",
+        "contractVersion": "2026.11"
+      },
+      {
+        "id": "funding-pips-std-25k",
+        "firmId": "funding-pips",
+        "planId": "std-2step-25k",
+        "accountSize": 25000,
+        "name": "Funding Pips",
+        "model": "Standard 2-Step ($25K)",
+        "isCompleteForSimulation": true,
+        "missingCriticalFields": [],
+        "unverifiedWarnings": [],
+        "userAssumedFields": [],
+        "verificationStatus": "verified",
+        "viability": "Ideal",
+        "contractVersion": "2026.11"
+      },
+      {
+        "id": "funding-pips-pro-10k",
+        "firmId": "funding-pips",
+        "planId": "pro-2step-10k",
+        "accountSize": 10000,
+        "name": "Funding Pips",
+        "model": "Pro Model ($10K)",
+        "isCompleteForSimulation": true,
+        "missingCriticalFields": [],
+        "unverifiedWarnings": [],
+        "userAssumedFields": [],
+        "verificationStatus": "verified",
+        "viability": "Ideal",
+        "contractVersion": "2026.11"
+      },
+      {
+        "id": "fundednext-stellar-15k",
+        "firmId": "fundednext",
+        "planId": "stellar-2step-15k",
+        "accountSize": 15000,
+        "name": "FundedNext",
+        "model": "Stellar 2-Step ($15K)",
+        "isCompleteForSimulation": true,
+        "missingCriticalFields": [],
+        "unverifiedWarnings": [],
+        "userAssumedFields": [],
+        "verificationStatus": "verified",
+        "viability": "Moderada",
+        "contractVersion": "2026.11"
+      },
+      {
+        "id": "fundednext-stellar-25k",
+        "firmId": "fundednext",
+        "planId": "stellar-2step-25k",
+        "accountSize": 25000,
+        "name": "FundedNext",
+        "model": "Stellar 2-Step ($25K)",
+        "isCompleteForSimulation": true,
+        "missingCriticalFields": [],
+        "unverifiedWarnings": [],
+        "userAssumedFields": [],
+        "verificationStatus": "verified",
+        "viability": "Moderada",
+        "contractVersion": "2026.11"
+      },
+      {
+        "id": "the5ers-high-stakes-10k",
+        "firmId": "the5ers",
+        "planId": "high-stakes-10k",
+        "accountSize": 10000,
+        "name": "The 5%ers",
+        "model": "High Stakes ($10K)",
+        "isCompleteForSimulation": true,
+        "missingCriticalFields": [],
+        "unverifiedWarnings": [],
+        "userAssumedFields": [],
+        "verificationStatus": "verified",
+        "viability": "Ideal",
+        "contractVersion": "2026.11"
+      },
+      {
+        "id": "the5ers-high-stakes-20k",
+        "firmId": "the5ers",
+        "planId": "high-stakes-20k",
+        "accountSize": 20000,
+        "name": "The 5%ers",
+        "model": "High Stakes ($20K)",
+        "isCompleteForSimulation": true,
+        "missingCriticalFields": [],
+        "unverifiedWarnings": [],
+        "userAssumedFields": [],
+        "verificationStatus": "verified",
+        "viability": "Ideal",
+        "contractVersion": "2026.11"
+      },
+      {
+        "id": "onefunded-1step-10k-cfd",
+        "firmId": "onefunded",
+        "planId": "1step-10k-cfd",
+        "accountSize": 10000,
+        "name": "OneFunded",
+        "model": "1-Step 10K CFD",
+        "isCompleteForSimulation": true,
+        "missingCriticalFields": [],
+        "unverifiedWarnings": [
+          "Taxa de Avaliação (T) pendente de verificação oficial",
+          "Meta Fase 1 pendente de verificação oficial",
+          "Consistência (Avaliação) pendente de verificação oficial",
+          "Consistência (Funded) pendente de verificação oficial",
+          "Teto de Payout ausente (Cap N/C)"
+        ],
+        "userAssumedFields": [],
+        "verificationStatus": "unverified",
+        "viability": "Moderada",
+        "contractVersion": "2026.11"
+      },
+      {
+        "id": "onefunded-1step-25k-cfd",
+        "firmId": "onefunded",
+        "planId": "1step-25k-cfd",
+        "accountSize": 25000,
+        "name": "OneFunded",
+        "model": "1-Step 25K CFD",
+        "isCompleteForSimulation": true,
+        "missingCriticalFields": [],
+        "unverifiedWarnings": [
+          "Taxa de Avaliação (T) pendente de verificação oficial",
+          "Meta Fase 1 pendente de verificação oficial",
+          "Consistência (Avaliação) pendente de verificação oficial",
+          "Consistência (Funded) pendente de verificação oficial",
+          "Teto de Payout ausente (Cap N/C)"
+        ],
+        "userAssumedFields": [],
+        "verificationStatus": "unverified",
+        "viability": "Moderada",
+        "contractVersion": "2026.11"
+      },
+      {
+        "id": "lucid-lucidflex-25k",
+        "firmId": "lucid-trading",
+        "planId": "lucidflex-25k",
+        "accountSize": 25000,
+        "name": "Lucid Trading",
+        "model": "LucidFlex 25K",
+        "isCompleteForSimulation": true,
+        "missingCriticalFields": [],
+        "unverifiedWarnings": [],
+        "userAssumedFields": [],
+        "verificationStatus": "verified",
+        "viability": "Ideal",
+        "contractVersion": "2026.11"
+      },
+      {
+        "id": "tradeify-select-flex-25k",
+        "firmId": "tradeify",
+        "planId": "select-flex-25k",
+        "accountSize": 25000,
+        "name": "Tradeify",
+        "model": "Select Flex 25K",
+        "isCompleteForSimulation": true,
+        "missingCriticalFields": [],
+        "unverifiedWarnings": [
+          "Taxa de Avaliação (T) pendente de verificação oficial",
+          "Teto de Payout pendente de verificação oficial"
+        ],
+        "userAssumedFields": [],
+        "verificationStatus": "unverified",
+        "viability": "Moderada",
+        "contractVersion": "2026.11"
+      },
+      {
+        "id": "fundednext-futures-flex-25k",
+        "firmId": "fundednext-futures",
+        "planId": "flex-25k",
+        "accountSize": 25000,
+        "name": "FundedNext Futures",
+        "model": "Flex 25K",
+        "isCompleteForSimulation": true,
+        "missingCriticalFields": [],
+        "unverifiedWarnings": [
+          "Taxa de Avaliação (T) pendente de verificação oficial",
+          "Teto de Payout pendente de verificação oficial"
+        ],
+        "userAssumedFields": [],
+        "verificationStatus": "unverified",
+        "viability": "Moderada",
+        "contractVersion": "2026.11"
+      },
+      {
+        "id": "bulenox-momentum-25k",
+        "firmId": "bulenox",
+        "planId": "momentum-25k",
+        "accountSize": 25000,
+        "name": "Bulenox",
+        "model": "Momentum 25K",
+        "isCompleteForSimulation": true,
+        "missingCriticalFields": [],
+        "unverifiedWarnings": [
+          "Taxa de Ativação Funded pendente de verificação oficial",
+          "Buffer de Lucro (Funded) pendente de verificação oficial"
+        ],
+        "userAssumedFields": [],
+        "verificationStatus": "verified",
+        "viability": "Moderada",
+        "contractVersion": "2026.11"
+      },
+      {
+        "id": "uprofit-25k-eod",
+        "firmId": "uprofit",
+        "planId": "day-eod-25k",
+        "accountSize": 25000,
+        "name": "UProfit",
+        "model": "Day EOD 25K",
+        "isCompleteForSimulation": true,
+        "missingCriticalFields": [],
+        "unverifiedWarnings": [
+          "Taxa de Ativação Funded pendente de verificação oficial",
+          "Buffer de Lucro (Funded) pendente de verificação oficial",
+          "Teto de Payout pendente de verificação oficial"
+        ],
+        "userAssumedFields": [],
+        "verificationStatus": "unverified",
+        "viability": "Moderada",
+        "contractVersion": "2026.11"
+      },
+      {
+        "id": "tpt-test-pro-25k",
+        "firmId": "take-profit-trader",
+        "planId": "test-pro-25k",
+        "accountSize": 25000,
+        "name": "Take Profit Trader",
+        "model": "Test+PRO 25K",
+        "isCompleteForSimulation": true,
+        "missingCriticalFields": [],
+        "unverifiedWarnings": [],
+        "userAssumedFields": [],
+        "verificationStatus": "verified",
+        "viability": "Incompatível",
+        "contractVersion": "2026.11"
+      },
+      {
+        "id": "apex-25k-eod",
+        "firmId": "apex",
+        "planId": "25k-eod-pa",
+        "accountSize": 25000,
+        "name": "Apex Trader Funding",
+        "model": "25K EOD PA",
+        "isCompleteForSimulation": true,
+        "missingCriticalFields": [],
+        "unverifiedWarnings": [
+          "Taxa de Ativação Funded ausente (Taxa PA não incluída no promo $29)"
+        ],
+        "userAssumedFields": [],
+        "verificationStatus": "unverified",
+        "viability": "Moderada",
+        "contractVersion": "2026.11"
+      }
+    ]
+  },
+  "methodologies": {
+    "drawdownEvaluation": {
+      "static": 19,
+      "trailing_eod": 20,
+      "trailing_intraday_locked": 1,
+      "trailing_eod_locked": 8,
+      "trailing_intraday": 1
+    },
+    "drawdownFunded": {
+      "static": 19,
+      "trailing_eod": 15,
+      "trailing_intraday_locked": 3,
+      "trailing_eod_locked": 9,
+      "trailing_intraday": 3
+    },
+    "dailyLossEvaluation": {
+      "none": 26,
+      "equity_based": 16,
+      "balance_based": 7
+    },
+    "dailyLossFunded": {
+      "none": 27,
+      "equity_based": 16,
+      "balance_based": 6
+    },
+    "consistencyEvaluation": {
+      "none": 23,
+      "best_day_over_gross_positive": 3,
+      "best_day_over_net_profit": 19,
+      "best_day_over_target": 1,
+      "unknown": 3
+    },
+    "consistencyFunded": {
+      "none": 28,
+      "best_day_over_gross_positive": 3,
+      "best_day_over_net_profit": 15,
+      "unknown": 3
+    },
+    "lockedDrawdown": {
+      "false": 40,
+      "true": 9
+    },
+    "resetClock": {
+      "totalDailyLossRules": 98,
+      "explicitTime": 30,
+      "explicitTimezone": 26,
+      "implicitDefaultClock": 68,
+      "default": "makeDailyLossRule aplica resetTime='17:00' e timezone='America/New_York' por DEFAULT — 68/98 regras nunca tiveram o relógio pesquisado explicitamente",
+      "explicitTimes": {
+        "00:00": 12,
+        "16:59": 2,
+        "17:00": 16
+      },
+      "explicitTimezones": {
+        "America/New_York": 16,
+        "Europe/Prague": 8,
+        "America/Chicago": 2
+      },
+      "softBreachRules": 4,
+      "softBreachPresets": [
+        "goat-funded-futures-daily-50k",
+        "blue-guardian-50k"
+      ]
+    }
+  },
+  "strategyPermissions": {
+    "model": "free-text permittedStrategies: string[] + newsTradingRestricted: boolean|null + weekendHoldingRestricted: boolean|null",
+    "distinctStrategyStrings": [
+      [
+        "Arbitragem de liquidez",
+        1
+      ],
+      [
+        "Hedging em conta externa",
+        1
+      ],
+      [
+        "Arbitragem entre corretora própria e mesa",
+        1
+      ],
+      [
+        "Hedge externo permitido",
+        1
+      ],
+      [
+        "Arbitragem externa permitida (evitar copy trading entre contas FTMO)",
+        1
+      ],
+      [
+        "Hedge externo",
+        25
+      ],
+      [
+        "Hedge externo de futuros",
+        1
+      ],
+      [
+        "NÃO recomendado para arbitragem",
+        1
+      ],
+      [
+        "Arbitragem compatível com EOD",
+        2
+      ],
+      [
+        "Avaliação EOD, mas Funded muda para Intraday",
+        1
+      ],
+      [
+        "Selecionar modalidade EOD no checkout",
+        1
+      ],
+      [
+        "Validar regras antes de operar",
+        1
+      ],
+      [
+        "Escolher Option 2 (EOD)",
+        1
+      ],
+      [
+        "Selecionar EOD",
+        1
+      ],
+      [
+        "Hedge externo compatível com EOD",
+        3
+      ],
+      [
+        "Avaliação EOD, mas PRO é Intraday",
+        1
+      ],
+      [
+        "Validar termos",
+        1
+      ],
+      [
+        "Consistência restrita de 15%",
+        1
+      ],
+      [
+        "Validar checkout",
+        1
+      ],
+      [
+        "NÃO recomendado (Trailing Intradiário)",
+        1
+      ],
+      [
+        "Confirmar contrato vigente antes de operar",
+        1
+      ],
+      [
+        "Selecionar opção EOD",
+        1
+      ],
+      [
+        "Avaliação EOD / PRO Intraday",
+        1
+      ]
+    ],
+    "newsTradingRestricted": {
+      "true": 3,
+      "false": 39,
+      "null": 7
+    },
+    "weekendHoldingRestricted": {
+      "true": 27,
+      "false": 15,
+      "null": 7
+    },
+    "structuredFieldsAbsent": [
+      "hedging (separado)",
+      "arbitrage (separado)",
+      "copyTrading",
+      "expertAdvisors",
+      "status por termo"
+    ],
+    "note": "hedging e arbitragem só existem misturados no texto livre; NÃO há campo copy-trading estruturado"
+  },
+  "viability": {
+    "Ideal": 15,
+    "Moderada": 29,
+    "Incompatível": 5
+  },
+  "positionLimits": {
+    "withPositionLimits": 41,
+    "allowlistSemTeto": [
+      "ftmo-std-10k",
+      "ftmo-std-25k",
+      "ftmo-std-100k",
+      "ftmo-1step-50k-cfd",
+      "the5ers-high-stakes-10k",
+      "the5ers-high-stakes-20k",
+      "the5ers-high-stakes-100k",
+      "blue-guardian-50k"
+    ],
+    "test": "tests/positionLimits.test.ts — allowlist fail-closed + fixo total===49"
+  },
+  "structuralFindings": {
+    "planId": "nao é agrupador de programa na pratica: 48/49 planIds unicos por preset; 1 colisao cross-firm ('1step-50k-cfd' em ftmo E onefunded) → planId NAO serve como chave",
+    "multiPresetFirms": [
+      {
+        "firmId": "lucid-trading",
+        "presets": 3,
+        "sizes": [
+          25000,
+          50000
+        ],
+        "planIds": [
+          "lucid-50k-flex",
+          "lucidflex-50k",
+          "lucidflex-25k"
+        ]
+      },
+      {
+        "firmId": "funding-pips",
+        "presets": 5,
+        "sizes": [
+          10000,
+          25000,
+          100000
+        ],
+        "planIds": [
+          "std-2step-100k",
+          "pro-2step-100k",
+          "std-2step-10k",
+          "std-2step-25k",
+          "pro-2step-10k"
+        ]
+      },
+      {
+        "firmId": "ftmo",
+        "presets": 4,
+        "sizes": [
+          10000,
+          25000,
+          50000,
+          100000
+        ],
+        "planIds": [
+          "ftmo-std-100k",
+          "1step-50k-cfd",
+          "ftmo-std-10k",
+          "ftmo-std-25k"
+        ]
+      },
+      {
+        "firmId": "fundednext",
+        "presets": 3,
+        "sizes": [
+          15000,
+          25000,
+          100000
+        ],
+        "planIds": [
+          "stellar-2step-100k",
+          "stellar-2step-15k",
+          "stellar-2step-25k"
+        ]
+      },
+      {
+        "firmId": "the5ers",
+        "presets": 3,
+        "sizes": [
+          10000,
+          20000,
+          100000
+        ],
+        "planIds": [
+          "high-stakes-100k",
+          "high-stakes-10k",
+          "high-stakes-20k"
+        ]
+      },
+      {
+        "firmId": "topstep",
+        "presets": 2,
+        "sizes": [
+          50000
+        ],
+        "planIds": [
+          "trading-combine-50k",
+          "combine-50k-xfa"
+        ]
+      },
+      {
+        "firmId": "apex",
+        "presets": 3,
+        "sizes": [
+          25000,
+          50000
+        ],
+        "planIds": [
+          "full-50k-intraday",
+          "50k-eod-pa",
+          "25k-eod-pa"
+        ]
+      },
+      {
+        "firmId": "tradeify",
+        "presets": 3,
+        "sizes": [
+          25000,
+          50000
+        ],
+        "planIds": [
+          "select-flex-50k",
+          "select-daily-50k",
+          "select-flex-25k"
+        ]
+      },
+      {
+        "firmId": "funded-futures-family",
+        "presets": 2,
+        "sizes": [
+          50000
+        ],
+        "planIds": [
+          "premier-plus-eod-50k",
+          "prime-50k"
+        ]
+      },
+      {
+        "firmId": "bulenox",
+        "presets": 2,
+        "sizes": [
+          25000,
+          50000
+        ],
+        "planIds": [
+          "momentum-50k",
+          "momentum-25k"
+        ]
+      },
+      {
+        "firmId": "fundednext-futures",
+        "presets": 3,
+        "sizes": [
+          25000,
+          50000
+        ],
+        "planIds": [
+          "rapid-daily-50k",
+          "flex-50k",
+          "flex-25k"
+        ]
+      },
+      {
+        "firmId": "uprofit",
+        "presets": 2,
+        "sizes": [
+          25000,
+          50000
+        ],
+        "planIds": [
+          "day-eod-50k",
+          "day-eod-25k"
+        ]
+      },
+      {
+        "firmId": "take-profit-trader",
+        "presets": 2,
+        "sizes": [
+          25000,
+          50000
+        ],
+        "planIds": [
+          "test-pro-50k",
+          "test-pro-25k"
+        ]
+      },
+      {
+        "firmId": "onefunded",
+        "presets": 3,
+        "sizes": [
+          10000,
+          25000,
+          50000
+        ],
+        "planIds": [
+          "1step-50k-cfd",
+          "1step-10k-cfd",
+          "1step-25k-cfd"
+        ]
+      }
+    ],
+    "duplicateNameSize": [
+      [
+        "Lucid Trading::50000",
+        [
+          "lucid-50k-flex",
+          "lucid-lucidflex-50k"
+        ]
+      ],
+      [
+        "Funding Pips::100000",
+        [
+          "funding-pips-std-100k",
+          "funding-pips-pro-100k"
+        ]
+      ],
+      [
+        "Topstep::50000",
+        [
+          "topstep-50k",
+          "topstep-combine-50k-xfa"
+        ]
+      ],
+      [
+        "Apex Trader Funding::50000",
+        [
+          "apex-50k",
+          "apex-50k-eod-pa"
+        ]
+      ],
+      [
+        "Tradeify::50000",
+        [
+          "tradeify-select-flex-50k",
+          "tradeify-select-daily-50k"
+        ]
+      ],
+      [
+        "Funded Futures Family::50000",
+        [
+          "fff-premier-plus-eod-50k",
+          "fff-prime-50k"
+        ]
+      ],
+      [
+        "FundedNext Futures::50000",
+        [
+          "fundednext-futures-rapid-daily-50k",
+          "fundednext-futures-flex-50k"
+        ]
+      ],
+      [
+        "Funding Pips::10000",
+        [
+          "funding-pips-std-10k",
+          "funding-pips-pro-10k"
+        ]
+      ]
+    ],
+    "duplicateNameModel": [],
+    "sharedPlanIds": [
+      [
+        "1step-50k-cfd",
+        [
+          "ftmo-1step-50k-cfd",
+          "onefunded-1step-50k-cfd"
+        ]
+      ]
+    ]
+  },
+  "exhaustiveMappings": [
+    "src/utils/contractual.ts:114 drawdownMethodologyToUiLabel — switch exaustivo DrawdownMethodology (5 casos, sem default; TS impõe)",
+    "src/utils/contractual.ts:127 uiLabelToDrawdownMethodology — switch DrawdownType (3 casos)",
+    "src/components/PropFirmsModule.tsx:267 getVerificationBadge — switch VerificationStatus COM default ('Pendente') → tolerante a status novo",
+    "src/utils/quant/provenance.ts:107 validateProvenance switch p.status (verified/calibrated/user_assumed/...)",
+    "NENHUM Record<Enum,...> em src/scripts/tests",
+    "ArbitrageViability: sem switch; usos em ternarios (ContextToolbar 108/205, PortfolioQuantModule 776 exclui apenas 'Incompatível', PropFirmsModule 1166 select hardcoded 3 opcoes)"
+  ],
+  "tests": {
+    "inventoryBaselineFiles": 34,
+    "totalBaseline": 296,
+    "fixedCountGuards": [
+      "tests/positionLimits.test.ts total===49 (fratura deliberada p/ expansao)",
+      "tests/contractual.test.ts length>=30 (tolerante)"
+    ]
+  }
+}

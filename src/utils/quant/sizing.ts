@@ -3,6 +3,7 @@ import { INSTRUMENT_SPECS } from '../../data/propFirms2026.ts';
 import type {
   CapitalBonusInputs,
   CapitalBonusOutputs,
+  InstrumentId,
   TradeSizingInputs,
   TradeSizingOutputs,
   TradeSizingSensitivityRow,
@@ -160,4 +161,19 @@ export function calculateCapitalBonus(
       bonus100Savings: roundCurrency(requiredEquityUsd - bonus100Deposit),
     },
   };
+}
+
+/** Valor, na unidade de preço do ativo, de 1 contrato mini (NQ, YM, ES, GC). */
+const MINI_POINT_VALUE_USD: Partial<Record<InstrumentId, number>> = {
+  US100: 20,
+  US30: 5,
+  US500: 50,
+  XAUUSD: 10,
+};
+
+/** Lote do app em minis de futuros; `null` quando o ativo não tem equivalente. */
+export function toFuturesMinis(instrumentId: InstrumentId, lot: number): number | null {
+  const mini = MINI_POINT_VALUE_USD[instrumentId];
+  const spec = INSTRUMENT_SPECS.find((s) => s.id === instrumentId);
+  return mini && spec ? (lot * spec.pointValuePerStandardLot) / mini : null;
 }

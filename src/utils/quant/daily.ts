@@ -6,12 +6,15 @@ import {
   evaluateConsistency,
   evaluatePayoutEligibility,
   getFundedContractMinDays,
+  hasReachedPayoutLimit,
   type Funded101StageConfig,
 } from './eligibility';
 import { formatUsd, isFiniteNonNegative, roundCurrency, roundTo } from './format';
 import type {
   AccountLifecycleState,
   ArbitrageInputs,
+  DailyLossMethodology,
+  DailyLossRule,
   DailySimulationStep,
   DailySimulationSummary,
   DailyTradeEntry,
@@ -27,6 +30,22 @@ import type {
 } from '../../types/quant.ts';
 
 /**
+ * Limite diário vigente no dia. LucidScale: depois que o maior fechamento passa
+ * do ponto de ativação, vale o maior entre o fixo e X% do lucro de pico.
+ */
+export function resolveDailyLossLimitUsd(
+  rule: DailyLossRule,
+  baseLimitUsd: number,
+  peakProfitUsd: number
+): number {
+  const { scaling } = rule;
+  if (!scaling || baseLimitUsd <= 0 || peakProfitUsd <= scaling.activationProfitUsd) {
+    return baseLimitUsd;
+  }
+  return Math.max(baseLimitUsd, roundCurrency((peakProfitUsd * scaling.pctOfPeakProfit) / 100));
+}
+
+/**
  * Avaliação de daily-loss compartilhada entre `runDailySimulation` e
  * `runMonteCarloSimulation` (B-01/Q-01): mesma semântica hard/soft em ambos os
  * motores para eliminar deriva futura.
@@ -37,6 +56,25 @@ import type {
  *   Sem `maxOccurrences` (ex.: blue-guardian) nunca reprova por daily loss.
  * A janela filtra por fase (eventos de eval não contam em funded e vice-versa).
  */
+/**
+ * Realistic daily-stop cap for the simulated account: once the daily limit or
+ * remaining max-loss floor is touched, execution stops there. Cost/slippage
+ * must be supplied in `netPnlUsd`/the configured execution-cost model.
+ */
+export function capDailyLossAtLimit(args: {
+  netPnlUsd: number;
+  dailyLossLimitUsd: number;
+  remainingDrawdownUsd: number;
+  worstDailyLossUsd: number;
+}): number {
+  const { netPnlUsd, dailyLossLimitUsd, remainingDrawdownUsd, worstDailyLossUsd } = args;
+  const stopUsd = Math.min(dailyLossLimitUsd, remainingDrawdownUsd);
+  if (!(dailyLossLimitUsd > 0) || !(remainingDrawdownUsd > 0) || worstDailyLossUsd > -stopUsd) {
+    return netPnlUsd;
+  }
+  return roundCurrency(-stopUsd);
+}
+
 export function evaluateDailyBreach(args: {
   dayIndex: number;
   worstDailyLossUsd: number;
@@ -79,6 +117,40 @@ export function evaluateDailyBreach(args: {
 
 
 /**
+ * Reconciliação FP × Stage H (3A) · pior perda do dia com sinal NEGATIVO,
+ * conforme a METODOLOGIA contratual do daily loss (base de referência):
+ *
+ * - `balance_based`    → apenas a perda REALIZADA do dia (G3 Stage G);
+ * - `equity_based`     → inclui a pior excursão intradiária (G3 Stage G);
+ * - `max_balance_equity` → `equity_based` medida a partir da referência
+ *   MAIOR(saldo, equity) da abertura: com floating negativo na abertura
+ *   (`openingFloatingPnlUsd < 0`), o saldo excede a equity e a perda medida
+ *   cresce exatamente em |floating| (referência = equity + max(0, −floating)).
+ *   Sem floating informado ⇒ IDÊNTICO a `equity_based` (retrocompatível);
+ * - `none`/`unknown`   → idêntico a `equity_based` (não chegam com limite > 0).
+ *
+ * Fronteira (tocar = breach) e reset/timezone NÃO mudam — continuam em
+ * `evaluateDailyBreach`/`sessionCalendar`.
+ */
+export function computeWorstDailyLossUsd(args: {
+  methodology: DailyLossMethodology;
+  netMesaPnlUsd: number;
+  intradayAdverseOffsetUsd?: number;
+  openingFloatingPnlUsd?: number;
+}): number {
+  const { methodology, netMesaPnlUsd, intradayAdverseOffsetUsd, openingFloatingPnlUsd } = args;
+  if (methodology === 'balance_based') return netMesaPnlUsd;
+  const equityBasedWorst = Math.min(netMesaPnlUsd, -(intradayAdverseOffsetUsd ?? 0));
+  if (methodology === 'max_balance_equity') {
+    // referência = max(saldo, equity) = equity + max(0, −floating)
+    const referenceShift = Math.max(0, -(openingFloatingPnlUsd ?? 0));
+    return equityBasedWorst - referenceShift;
+  }
+  return equityBasedWorst;
+}
+
+
+/**
  * Pior equity intradiária compartilhada entre `runDailySimulation` e
  * `runMonteCarloSimulation` (B-02/Q-02): com adverse informado, mede a excursão
  * abaixo da equity de abertura; sem adverse, o pior ponto do dia é o fechamento
@@ -102,8 +174,11 @@ export function computeIntradayWorstEquity(args: {
  *
  * - Fechamento (`nextEquity`) sempre é comparado ao piso do dia (inclui pico e
  *   fecho no `effectiveHwm`).
- * - A excursão intradiária só conta nas metodologias trailing intradiário, e a
- *   base de comparação é:
+ * - Com `realTimeBreach` (piso EOD verificado em tempo real, ex.: MLL Topstep),
+ *   a excursão intradiária é comparada ao piso do início do dia, que é o piso
+ *   vigente durante a sessão.
+ * - Sem `realTimeBreach`, a excursão intradiária só conta nas metodologias
+ *   trailing intradiário, e a base de comparação é:
  *     - **sem adverse** → o piso do **início do dia** (`floorBeforeUsd`): sem
  *       amostra de dip, a abertura só pode violar um piso que já existia —
  *       comparar contra o piso elevado pelo próprio fecho produziria falso
@@ -118,6 +193,7 @@ export function evaluateFloorBreach(args: {
   floorBeforeUsd: number;
   intradayWorstEquityUsd: number;
   intradayAdverseOffsetUsd: number;
+  realTimeBreach?: boolean;
 }): boolean {
   const {
     isIntradayMethodology,
@@ -126,9 +202,12 @@ export function evaluateFloorBreach(args: {
     floorBeforeUsd,
     intradayWorstEquityUsd,
     intradayAdverseOffsetUsd,
+    realTimeBreach,
   } = args;
   if (nextEquityUsd <= floorUsd) return true;
-  if (!isIntradayMethodology) return false;
+  if (!isIntradayMethodology) {
+    return Boolean(realTimeBreach) && intradayWorstEquityUsd <= floorBeforeUsd;
+  }
   const basisUsd = intradayAdverseOffsetUsd > 0 ? floorUsd : floorBeforeUsd;
   return intradayWorstEquityUsd <= basisUsd;
 }
@@ -251,14 +330,24 @@ export function runDailySimulation(
 
     const entry = entries[i];
     const activePhase = currentPhase;
-    const activeRules = getActiveRulesForPhase(activePhase);
+    const phaseRules = getActiveRulesForPhase(activePhase);
+    const activeRules = {
+      ...phaseRules,
+      dailyLossLimit: resolveDailyLossLimitUsd(
+        phaseRules.dailyLossRule,
+        phaseRules.dailyLossLimit,
+        phaseHighWaterMark - firm.accountSize
+      ),
+    };
     const isHedgeActiveToday = activePhase !== 'Funded' || hedgeDuringFunded;
 
+    const hasPaidOut = activePhase === 'Funded' && payoutsCount > 0;
     const floorBefore = computePhaseDrawdownFloor(
       firm.accountSize,
       activeRules.ddLimit,
       activeRules.ddRule,
-      phaseHighWaterMark
+      phaseHighWaterMark,
+      hasPaidOut
     );
     const remainingToFloorBefore = Math.max(1, roundCurrency(phaseEquity - floorBefore));
     const effectiveLiquidationLoss =
@@ -302,7 +391,19 @@ export function runDailySimulation(
     const commissionAndFeesUsd = isFiniteNonNegative(entry.commissionAndFeesUsd ?? 0)
       ? roundCurrency(entry.commissionAndFeesUsd ?? 0)
       : 0;
-    const netMesaPnlUsd = roundCurrency(entry.mesaPnlUsd - commissionAndFeesUsd);
+    let netMesaPnlUsd = roundCurrency(entry.mesaPnlUsd - commissionAndFeesUsd);
+    const observedWorstDailyLoss = computeWorstDailyLossUsd({
+      methodology: activeRules.dailyLossRule.methodology,
+      netMesaPnlUsd,
+      intradayAdverseOffsetUsd: entry.intradayAdverseOffsetUsd,
+      openingFloatingPnlUsd: entry.openingFloatingPnlUsd,
+    });
+    netMesaPnlUsd = capDailyLossAtLimit({
+      netPnlUsd: netMesaPnlUsd,
+      dailyLossLimitUsd: activeRules.dailyLossLimit,
+      remainingDrawdownUsd: remainingToFloorBefore,
+      worstDailyLossUsd: observedWorstDailyLoss,
+    });
 
     // O hedge espelha o P&L líquido operado na mesa. Em dias de perda, o TP do hedge na corretora
     // executa no limite máximo de stop/liquidação da mesa (slRiskDenominator), evitando lucro fantasma
@@ -353,7 +454,8 @@ export function runDailySimulation(
       firm.accountSize,
       activeRules.ddLimit,
       activeRules.ddRule,
-      effectiveHwm
+      effectiveHwm,
+      hasPaidOut
     );
     const drawdownRemaining = roundCurrency(Math.max(0, nextEquity - floorUsd));
     const phasePnl = roundCurrency(nextEquity - firm.accountSize);
@@ -367,8 +469,18 @@ export function runDailySimulation(
 
     let violationReason: string | undefined;
     let softBreachToday = false;
-    const worstDailyLoss = Math.min(netMesaPnlUsd, -(entry.intradayAdverseOffsetUsd ?? 0));
     const dailyRule = activeRules.dailyLossRule;
+    // Stage G (G3) + reconciliação FP×Stage H (3A) · a METODOLOGIA define a
+    // base do DLL — fórmula única em `computeWorstDailyLossUsd` (compartilhada
+    // com o Monte Carlo): `balance_based` só perda realizada; `equity_based`
+    // inclui a excursão adversa; `max_balance_equity` mede a partir de
+    // max(saldo, equity) da abertura (floating informado na entry).
+    const worstDailyLoss = computeWorstDailyLossUsd({
+      methodology: dailyRule.methodology,
+      netMesaPnlUsd,
+      intradayAdverseOffsetUsd: entry.intradayAdverseOffsetUsd,
+      openingFloatingPnlUsd: entry.openingFloatingPnlUsd,
+    });
     const dailyBreach = evaluateDailyBreach({
       dayIndex: i + 1,
       worstDailyLossUsd: worstDailyLoss,
@@ -392,6 +504,7 @@ export function runDailySimulation(
         floorBeforeUsd: floorBefore,
         intradayWorstEquityUsd: intradayWorstEquity,
         intradayAdverseOffsetUsd: entry.intradayAdverseOffsetUsd ?? 0,
+        realTimeBreach: activeRules.ddRule.realTimeBreach,
       })
     ) {
       violationReason =
@@ -500,10 +613,12 @@ export function runDailySimulation(
             feesPaidCumulativeUsd,
             feeRefundUsd: totalFeeRefundIfPayoutToday,
             payoutsReceivedCumulativeUsd: payoutsReceivedTotalUsd,
+            payoutsCompletedCount: payoutsCount,
             requireHedgeCoverage: requireHedgeCoverageForPayout,
             hedgeDuringFunded,
             effectiveFundedHedgeFactor: appliedHedgeFactor,
             minActiveDaysOverride: funded101?.enabled ? fundedMinDaysTarget : undefined,
+            highWaterMarkUsd: phaseHighWaterMark,
           }
         );
         payoutEligibility = eligibility;
@@ -527,6 +642,19 @@ export function runDailySimulation(
           });
           lifecycleState = 'payout_eligible';
           stepLifecycleState = 'payout_eligible';
+          // O último saque publicado encerra a conta simulada; uma eventual
+          // conta Live é outra fase e não é fabricada pelo motor.
+          if (hasReachedPayoutLimit(firm, payoutsCount)) {
+            status = 'Limite de Saques Atingido';
+            lifecycleState = 'payout_approved';
+            stepLifecycleState = 'payout_approved';
+          }
+          // Stage G (G5) · SUSPEITA INVESTIGADA E DESCARTADA: o ciclo NÃO
+          // precisa de reset aqui — 'Aprovado para Saque' é terminal neste
+          // motor determinístico (o loop quebra na linha 250) e a jornada
+          // multi-payout vive no MC (monteCarlo.ts lifecycle), que já rearma
+          // dias/consistência/janela em cada payout (704-710). Paridade
+          // verificada nos testes stageG.
         } else if (
           requireHedgeCoverageForPayout &&
           eligibility.isContractuallyEligible &&
@@ -565,6 +693,11 @@ export function runDailySimulation(
           );
           lifecycleState = 'funded_trading';
           stepLifecycleState = 'payout_approved';
+          if (hasReachedPayoutLimit(firm, payoutsCount)) {
+            status = 'Limite de Saques Atingido';
+            lifecycleState = 'payout_approved';
+            stepLifecycleState = 'payout_approved';
+          }
         }
       }
     }
@@ -628,11 +761,13 @@ export function runDailySimulation(
           feesPaidCumulativeUsd,
           feeRefundUsd: totalFeeRefundIfPayoutToday,
           payoutsReceivedCumulativeUsd: payoutsReceivedTotalUsd,
+            payoutsCompletedCount: payoutsCount,
           requireHedgeCoverage: requireHedgeCoverageForPayout,
           hedgeDuringFunded,
           effectiveFundedHedgeFactor:
             lastFundedAppliedHedgeFactor ?? (hedgeDuringFunded ? hedgeFactor : 0),
           minActiveDaysOverride: funded101?.enabled ? fundedMinDaysTarget : undefined,
+          highWaterMarkUsd: phaseHighWaterMark,
         }
       );
     }
@@ -676,6 +811,8 @@ export function runDailySimulation(
     executionCostTotalUsd,
     payoutsCount,
     payoutsReceivedTotalUsd,
+    payoutReceiptAssumption: 'assumed_paid_on_eligibility',
+    cashAccountingDisclosure: 'Net trader receipts are assumed paid on eligibility, not observed transfers. The account debits the gross withdrawal corresponding to net payout after split and transfer fee. Trading account equity/P&L is separate from external cash; unconfigured costs are excluded.',
     finalNetOutcomeUsd,
     payoutEligibility,
     contractValidation,

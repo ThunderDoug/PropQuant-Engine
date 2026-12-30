@@ -11,6 +11,58 @@ import {
 
 const EFF_2026 = '2026-11-01';
 
+// Topstep, conferido nas fontes oficiais em 2026-12-22
+// (docs/audit/topstep-2026-12-auditoria.md).
+const TOPSTEP_CHECKED = '2026-12-22';
+const TOPSTEP_SOURCES = [
+  'https://help.topstep.com/en/articles/8284197', // Trading Combine
+  'https://help.topstep.com/en/articles/8284204', // Maximum Loss Limit
+  'https://help.topstep.com/en/articles/8284208', // Consistency Target
+  'https://help.topstep.com/en/articles/8284215', // Express Funded Account
+  'https://help.topstep.com/en/articles/8284233', // Payout Policy
+  'https://help.topstep.com/en/articles/10490293', // Daily Loss Limit
+  'https://help.topstep.com/en/articles/14289835', // Pricing
+  'https://help.topstep.com/en/articles/10296582', // Prohibited Conduct
+];
+/** MLL $50K: trailing EOD que trava no saldo inicial e vale em tempo real. */
+const topstepMll50k = () => ({
+  ...makeDrawdownRule(2000, 'trailing_eod_locked', 'balance', 0, 'verified'),
+  realTimeBreach: true,
+});
+/** LucidFlex: limite de saques (12945796) e Scaling Plan da funded (12945808). */
+const lucidFlexExtras = (tiers: [fromProfitUsd: number, minis: number][]) => ({
+  maxPayoutCount: makeVerified(5, '2026-12-22', 'Até 5 saques; depois, revisão para conta Live'),
+  scalingPlan: {
+    tiers: tiers.map(([fromProfitUsd, minis]) => ({
+      fromProfitUsd,
+      maxMiniLots: minis,
+      maxMicroLots: minis * 10,
+    })),
+    status: 'verified' as const,
+    sourceUrl: 'https://support.lucidtrading.com/en/articles/12945808-lucidflex-scaling-plan',
+  },
+});
+/** XFA $50K: taxa por saque e Scaling Plan. */
+const topstepXfaExtras = () => ({
+  payoutTransferFeeUsd: makeVerified(
+    30,
+    TOPSTEP_CHECKED,
+    '$30 por saque em ACH ou wire (fora dos EUA, só wire); Aeropay e Prop-to-Brokerage não cobram, mas só atendem os EUA'
+  ),
+  scalingPlan: {
+    tiers: [
+      { fromProfitUsd: 0, maxMiniLots: 2, maxMicroLots: 20 },
+      { fromProfitUsd: 1500, maxMiniLots: 3, maxMicroLots: 30 },
+      { fromProfitUsd: 2000, maxMiniLots: 5, maxMicroLots: 50 },
+    ],
+    // Só as faixas de saldo e as pontas (2 e 5) estão em texto oficial.
+    status: 'unverified' as const,
+    sourceUrl: 'https://help.topstep.com/en/articles/8284223',
+    notes:
+      'Faixas de saldo em texto oficial (13613539); os lotes estão só em imagem oficial, lida em cópias de terceiros. Atualiza no fim da sessão.',
+  },
+});
+
 export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
   buildFirmPreset({
     id: 'lucid-50k-flex',
@@ -39,7 +91,8 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       minTradingDays: makeVerified(0, EFF_2026, 'Sem mínimo de dias na avaliação'),
       maxTradingDays: makeVerified(null, EFF_2026, 'Sem prazo máximo'),
       consistency: makeConsistencyRule(null, 'none', 'verified'),
-      permittedStrategies: ['Arbitragem de liquidez', 'Hedging em conta externa'],
+      // Hedge proibido pela Lucid (ver firmPolicies): nada é listado como permitido.
+      permittedStrategies: [],
       newsTradingRestricted: false,
       weekendHoldingRestricted: true,
     },
@@ -62,6 +115,9 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
     positionLimits: { maxMiniLots: 4, maxMicroLots: 40, notes: 'Eval cheio sem scaling; LucidFlex funded escala 2→3→4 por lucro' },
     rulesSummary:
       'Meta única de $3.000 com Drawdown Estático de $2.000 e taxa reduzida (~$98). Excelente relação DD/Taxa para arbitragem assimétrica.',
+    // Números mantidos (regressão Stage 0); a divergência fica visível.
+    operationalAlert:
+      'REGISTRO LEGADO, não confere com o LucidFlex oficial: o drawdown real é trailing de fim de dia com trava em +$100 (aqui: estático), com consistência de 40% ou 50% e mínimo de 3 ou 2 dias na avaliação (aqui: nenhum). Os resultados tendem a ser otimistas; use os presets LucidFlex por tamanho.',
   }),
 
   buildFirmPreset({
@@ -74,46 +130,60 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
     evaluationType: '2-Step',
     accountSize: 100000,
     effectiveDate: EFF_2026,
-    verificationStatus: 'verified',
-    sourceUrls: ['https://fundingpips.com'],
+    // Auditoria Funding Pips (21/Dez/2026): rebaixado de 'verified' — base do
+    // daily loss (maior entre saldo/equity), ciclos de payout e preço de lista
+    // seguem sem fonte oficial campo-a-campo. Ver docs/research/funding-pips-contractual-research.md.
+    verificationStatus: 'unverified',
+    sourceUrls: [
+      'https://fundingpips.com/terms-and-conditions',
+      'https://fundingpips.com/2-step-standard',
+      'https://help.fundingpips.com/hc/en-us/articles/34501809112081-2-Step-Standard',
+      'https://fundingpips.com/trading-objectives',
+    ],
     pricing: {
       currency: 'USD',
-      evaluationFee: makeVerified(399, EFF_2026),
+      evaluationFee: makeUnverified(399, '2026-12-21', 'Lista Nov/2026: $652 (5%) / $544 (3%) no 100K — $399 parece promo/desatualizado; confirmar no checkout'),
       activationFee: makeVerified(0, EFF_2026),
-      resetFee: makeUnverified(399, EFF_2026, 'Compra de novo desafio'),
+      resetFee: makeMissing('Reset = recompra com desconto (12% Fase 1 / 10% Fase 2 / 7% Master), sem taxa fixa contratual', '2026-12-21'),
       monthlySubscription: makeVerified(0, EFF_2026),
     },
     evaluationRules: {
-      phase1TargetUsd: makeVerified(8000, EFF_2026, '8% Fase 1'),
-      phase2TargetUsd: makeVerified(5000, EFF_2026, '5% Fase 2'),
-      dailyLossLimit: makeDailyLossRule(5000, 'equity_based', 'verified', '17:00', 'America/New_York'),
-      maxDrawdown: makeDrawdownRule(10000, 'static', 'balance', null, 'verified'),
-      minTradingDays: makeVerified(0, EFF_2026),
+      phase1TargetUsd: makeVerified(8000, '2026-12-21', '8% Fase 1 (T&C §8c)'),
+      phase2TargetUsd: makeVerified(5000, '2026-12-21', '5% Fase 2 (T&C §8c)'),
+      dailyLossLimit: { ...makeDailyLossRule(5000, 'max_balance_equity', 'verified', '17:00', 'America/New_York', '2026-12-22', 'Maior entre saldo e equity na abertura do dia; reset às 00:00 da plataforma (UTC+2/UTC+3 pelo horário de verão dos EUA = 17:00 de Nova York). Os T&C dizem 00:00 CEST, igual no inverno e 1h depois no verão. Sem posição aberta na virada, equivale a equity_based'), resetClockStatus: 'evidenced' },
+      maxDrawdown: makeDrawdownRule(10000, 'static', 'equity', null, 'verified', '2026-12-21'),
+      minTradingDays: makeVerified(3, '2026-12-21', 'T&C §8d: 3 dias por fase na config 5% (0 dias na config 3%)'),
       maxTradingDays: makeVerified(null, EFF_2026),
       consistency: makeConsistencyRule(null, 'none', 'verified'),
-      permittedStrategies: ['Arbitragem entre corretora própria e mesa'],
-      newsTradingRestricted: false,
+      permittedStrategies: ['Trading manual ou EA apenas como risk manager; hedging/arbitragem/latency proibidos (T&C §9b)'],
+      // Conta Master: janela de ±5 min em notícias de alto impacto.
+      newsTradingRestricted: true,
       weekendHoldingRestricted: false,
     },
     fundedRules: {
-      dailyLossLimit: makeDailyLossRule(5000, 'equity_based', 'verified', '17:00', 'America/New_York'),
-      maxDrawdown: makeDrawdownRule(10000, 'static', 'balance', null, 'verified'),
-      consistency: makeConsistencyRule(null, 'none', 'verified'),
+      dailyLossLimit: { ...makeDailyLossRule(5000, 'max_balance_equity', 'verified', '17:00', 'America/New_York', '2026-12-22', 'Maior entre saldo e equity na abertura do dia; reset às 00:00 da plataforma (UTC+2/UTC+3 pelo horário de verão dos EUA = 17:00 de Nova York). Os T&C dizem 00:00 CEST, igual no inverno e 1h depois no verão. Sem posição aberta na virada, equivale a equity_based'), resetClockStatus: 'evidenced' },
+      maxDrawdown: makeDrawdownRule(10000, 'static', 'equity', null, 'verified', '2026-12-21'),
+      consistency: makeConsistencyRule(null, 'none', 'verified', '2026-12-22', 'Sem score nos ciclos Weekly/Bi-Weekly; On Demand 100% exige 35% — preset modela Bi-Weekly'),
       profitBufferUsd: makeVerified(0, EFF_2026),
-      minProfitableDays: makeVerified(1, EFF_2026),
+      minProfitableDays: makeVerified(0, '2026-12-22', 'Ciclo Bi-Weekly: sem gate de dias lucrativos (apenas timer + mínimo 1%); On Demand exige 7 dias de 0,5%+'),
       minDailyProfitUsd: makeVerified(0, EFF_2026),
-      minWithdrawalUsd: makeVerified(100, EFF_2026),
-      maxPayoutUsd: makeVerified(null, EFF_2026, 'Sem teto nominal fixo no Standard'),
-      maxWithdrawalPct: makeVerified(null, EFF_2026),
-      payoutFrequency: 'Semanal / Bi-weekly',
-      payoutCycleDays: makeVerified(7, EFF_2026),
-      profitSplitPct: makeVerified(80, EFF_2026, 'Split inicial 80% (escala até 100%)'),
-      refundOnFirstPayout: makeVerified(true, EFF_2026),
+      minWithdrawalUsd: makeVerified(1000, '2026-12-22', '1% do tamanho da conta, incluindo a parte da mesa (cartão/cripto); Rise e transferência bancária exigem $500'),
+      maxPayoutUsd: makeUnverified(null, '2026-12-21', 'Sem teto nominal publicado (silêncio contratual ≠ garantia)'),
+      maxWithdrawalPct: makeUnverified(null, '2026-12-21', 'Sem teto percentual publicado (silêncio contratual ≠ garantia)'),
+      payoutFrequency: 'Bi-Weekly (preset modela este ciclo; Weekly 60% e On Demand 100% não modelados)',
+      payoutCycleDays: makeVerified(14, '2026-12-22', '14 dias corridos após o 1º trade na Master'),
+      payoutCycleUnit: 'calendar_days',
+      payoutCycleProfileId: 'fp-std-bi-weekly',
+      profitSplitPct: makeVerified(80, '2026-12-22', 'Split 80% no ciclo Bi-Weekly (Weekly 60%, On Demand 100%)'),
+      refundOnFirstPayout: makeVerified(false, '2026-12-21', 'Reembolso no 4º reward, não no 1º (Get Started)'),
+      refundOnPayoutNumber: makeVerified(4, '2026-12-21', 'Taxa reembolsada no 4º reward (Standard apenas)'),
     },
-    viability: 'Ideal',
-    positionLimits: { maxLots: 40, notes: 'Teto simultâneo por tamanho (help); cap por ordem na plataforma: 20 lots' },
+    viability: 'Incompatível',
+    positionLimits: { maxLots: 40, notes: 'Teto simultâneo por tamanho (help, não re-verificado); cap por ordem: 20 lots (1 lot crypto) — confirmar no help oficial' },
     rulesSummary:
-      'Metas 8% / 5%, perda diária de 5% (reset 17:00 EST), Drawdown Estático de 10%, 0 dias mínimos e split de 80% a 100%.',
+      'Metas 8% / 5% (T&C §8c), perda diária 5% (reset à meia-noite da plataforma = 17:00 de Nova York, base maior entre saldo/equity), Drawdown Estático 10% sobre equity, 3 dias mínimos por fase (config 5%), ciclo Bi-Weekly 80%/14d (preset) e reembolso no 4º reward.',
+    operationalAlert:
+      'Hedge proibido (T&C §9b e Anexo B): os números com hedge são só simulação. Preset modela apenas o ciclo Bi-Weekly 80%/14d; Weekly 60% e On Demand 100% (35% + 7 dias de 0,5%+) não são modelados. Daily loss medido sobre o maior entre saldo e equity na abertura (T&C §8b); o Monte Carlo supõe abertura sem posição aberta. Preço $399 parece promo (lista $652/$544) — confirmar no checkout.',
   }),
 
   buildFirmPreset({
@@ -126,46 +196,58 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
     evaluationType: '2-Step',
     accountSize: 100000,
     effectiveDate: EFF_2026,
-    verificationStatus: 'verified',
-    sourceUrls: ['https://fundingpips.com'],
+    // Auditoria Funding Pips (21/Dez/2026): metas corrigidas 8%/5% → 6%/6% (T&C §8c);
+    // rebaixado de 'verified' — base do daily loss, ciclos e preço seguem sem fonte campo-a-campo.
+    verificationStatus: 'unverified',
+    sourceUrls: [
+      'https://fundingpips.com/terms-and-conditions',
+      'https://fundingpips.com/2-step-pro',
+      'https://help.fundingpips.com/hc/en-us/articles/34502027344017-2-Step-Pro',
+      'https://fundingpips.com/trading-objectives',
+    ],
     pricing: {
       currency: 'USD',
-      evaluationFee: makeVerified(349, EFF_2026),
+      evaluationFee: makeUnverified(349, '2026-12-21', 'Lista Nov/2026: $466 no 100K Pro — $349 parece promo/desatualizado; confirmar no checkout'),
       activationFee: makeVerified(0, EFF_2026),
-      resetFee: makeUnverified(349, EFF_2026),
+      resetFee: makeMissing('Reset = recompra com desconto, sem taxa fixa contratual', '2026-12-21'),
       monthlySubscription: makeVerified(0, EFF_2026),
     },
     evaluationRules: {
-      phase1TargetUsd: makeVerified(8000, EFF_2026, '8% Fase 1'),
-      phase2TargetUsd: makeVerified(5000, EFF_2026, '5% Fase 2'),
-      dailyLossLimit: makeDailyLossRule(3000, 'equity_based', 'verified', '17:00', 'America/New_York'),
-      maxDrawdown: makeDrawdownRule(6000, 'static', 'balance', null, 'verified'),
-      minTradingDays: makeVerified(2, EFF_2026),
+      phase1TargetUsd: makeVerified(6000, '2026-12-21', '6% Fase 1 (T&C §8c — corrigido de 8%)'),
+      phase2TargetUsd: makeVerified(6000, '2026-12-21', '6% Fase 2 (T&C §8c — corrigido de 5%)'),
+      dailyLossLimit: { ...makeDailyLossRule(3000, 'max_balance_equity', 'verified', '17:00', 'America/New_York', '2026-12-22', 'Maior entre saldo e equity na abertura do dia; reset às 00:00 da plataforma (UTC+2/UTC+3 pelo horário de verão dos EUA = 17:00 de Nova York). Os T&C dizem 00:00 CEST, igual no inverno e 1h depois no verão. Sem posição aberta na virada, equivale a equity_based'), resetClockStatus: 'evidenced' },
+      maxDrawdown: makeDrawdownRule(6000, 'static', 'equity', null, 'verified', '2026-12-21'),
+      minTradingDays: makeVerified(0, '2026-12-21', 'T&C §8d: sem mínimo no Pro vigente (corrigido de 2; contas antigas tinham 2/1)'),
       maxTradingDays: makeVerified(null, EFF_2026),
       consistency: makeConsistencyRule(null, 'none', 'verified'),
-      permittedStrategies: ['Hedge externo permitido'],
-      newsTradingRestricted: false,
+      permittedStrategies: ['Trading manual ou EA apenas como risk manager; hedging/arbitragem/latency proibidos (T&C §9b)'],
+      // Conta Master: janela de ±5 min em notícias de alto impacto.
+      newsTradingRestricted: true,
       weekendHoldingRestricted: false,
     },
     fundedRules: {
-      dailyLossLimit: makeDailyLossRule(3000, 'equity_based', 'verified', '17:00', 'America/New_York'),
-      maxDrawdown: makeDrawdownRule(6000, 'static', 'balance', null, 'verified'),
-      consistency: makeConsistencyRule(null, 'none', 'verified'),
+      dailyLossLimit: { ...makeDailyLossRule(3000, 'max_balance_equity', 'verified', '17:00', 'America/New_York', '2026-12-22', 'Maior entre saldo e equity na abertura do dia; reset às 00:00 da plataforma (UTC+2/UTC+3 pelo horário de verão dos EUA = 17:00 de Nova York). Os T&C dizem 00:00 CEST, igual no inverno e 1h depois no verão. Sem posição aberta na virada, equivale a equity_based'), resetClockStatus: 'evidenced' },
+      maxDrawdown: makeDrawdownRule(6000, 'static', 'equity', null, 'verified', '2026-12-21'),
+      consistency: makeConsistencyRule(null, 'none', 'verified', '2026-12-22', 'Sem score no ciclo Weekly; On Demand 100% exige 35% — preset modela Weekly'),
       profitBufferUsd: makeVerified(0, EFF_2026),
-      minProfitableDays: makeVerified(2, EFF_2026),
+      minProfitableDays: makeVerified(0, '2026-12-22', 'Ciclo Weekly: sem gate de dias lucrativos (apenas timer + mínimo 1%); On Demand exige 7 dias de 0,5%+'),
       minDailyProfitUsd: makeVerified(0, EFF_2026),
-      minWithdrawalUsd: makeVerified(100, EFF_2026),
-      maxPayoutUsd: makeVerified(null, EFF_2026),
-      maxWithdrawalPct: makeVerified(null, EFF_2026),
-      payoutFrequency: 'Semanal / Bi-weekly',
-      payoutCycleDays: makeVerified(7, EFF_2026),
-      profitSplitPct: makeVerified(80, EFF_2026),
-      refundOnFirstPayout: makeVerified(true, EFF_2026),
+      minWithdrawalUsd: makeVerified(1000, '2026-12-22', '1% do tamanho da conta, incluindo a parte da mesa (cartão/cripto); Rise e transferência bancária exigem $500'),
+      maxPayoutUsd: makeUnverified(null, '2026-12-21', 'Sem teto nominal publicado (silêncio contratual ≠ garantia)'),
+      maxWithdrawalPct: makeUnverified(null, '2026-12-21', 'Sem teto percentual publicado (silêncio contratual ≠ garantia)'),
+      payoutFrequency: 'Weekly (preset modela este ciclo; On Demand 100% não modelado)',
+      payoutCycleDays: makeVerified(7, '2026-12-22', '7 dias corridos após o 1º trade na Master'),
+      payoutCycleUnit: 'calendar_days',
+      payoutCycleProfileId: 'fp-pro-weekly',
+      profitSplitPct: makeVerified(80, '2026-12-22', 'Split 80% no ciclo Weekly (On Demand 100%)'),
+      refundOnFirstPayout: makeVerified(false, '2026-12-21', 'Sem reembolso no Pro (apenas Standard, no 4º reward)'),
     },
-    viability: 'Ideal',
-    positionLimits: { maxLots: 40, notes: 'Teto simultâneo por tamanho (help); cap por ordem na plataforma: 20 lots' },
+    viability: 'Incompatível',
+    positionLimits: { maxLots: 40, notes: 'Teto simultâneo por tamanho (help, não re-verificado); cap por ordem: 20 lots (1 lot crypto) — confirmar no help oficial' },
     rulesSummary:
-      'Metas 8% / 5%, perda diária mais restrita (3%), Drawdown Estático de 6% e mínimo de 2 dias operados.',
+      'Metas 6% / 6% (T&C §8c), perda diária 3% (reset à meia-noite da plataforma = 17:00 de Nova York, base maior entre saldo/equity), Drawdown Estático 6% sobre equity, 0 dias mínimos e ciclo Weekly 80%/7d (preset).',
+    operationalAlert:
+      'Hedge proibido (T&C §9b e Anexo B): os números com hedge são só simulação. Preset modela apenas o ciclo Weekly 80%/7d; On Demand 100% (35% + 7 dias de 0,5%+) não é modelado. Daily loss medido sobre o maior entre saldo e equity na abertura (T&C §8b); o Monte Carlo supõe abertura sem posição aberta. Preço $349 parece promo (lista $466) — confirmar no checkout.',
   }),
 
   buildFirmPreset({
@@ -335,7 +417,8 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
     accountSize: 50000,
     effectiveDate: EFF_2026,
     verificationStatus: 'verified',
-    sourceUrls: ['https://topstep.com'],
+    lastVerificationDate: TOPSTEP_CHECKED,
+    sourceUrls: TOPSTEP_SOURCES,
     pricing: {
       currency: 'USD',
       evaluationFee: makeVerified(49, EFF_2026, 'Mensalidade Combine $49'),
@@ -346,26 +429,29 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
     evaluationRules: {
       phase1TargetUsd: makeVerified(3000, EFF_2026),
       phase2TargetUsd: makeVerified(0, EFF_2026),
-      dailyLossLimit: makeDailyLossRule(1000, 'balance_based', 'verified', '17:00', 'America/Chicago'),
-      maxDrawdown: makeDrawdownRule(2000, 'trailing_eod', 'balance', null, 'verified'),
+      dailyLossLimit: makeDailyLossRule(null, 'none', 'verified', '17:00', 'America/Chicago'),
+      maxDrawdown: topstepMll50k(),
       minTradingDays: makeVerified(2, EFF_2026),
       maxTradingDays: makeVerified(null, EFF_2026),
-      consistency: makeConsistencyRule(50, 'best_day_over_net_profit', 'verified'),
-      permittedStrategies: ['Hedge externo de futuros'],
-      newsTradingRestricted: false,
+      consistency: makeConsistencyRule(55, 'best_day_over_net_profit', 'verified'),
+      // Nenhum hedge é listado como permitido sem autorização escrita (ver firmPolicies).
+      permittedStrategies: [],
+      newsTradingRestricted: true,
       weekendHoldingRestricted: true,
     },
     fundedRules: {
-      dailyLossLimit: makeDailyLossRule(1000, 'balance_based', 'verified', '17:00', 'America/Chicago'),
-      maxDrawdown: makeDrawdownRule(2000, 'trailing_eod', 'balance', null, 'verified'),
+      dailyLossLimit: makeDailyLossRule(null, 'none', 'verified', '17:00', 'America/Chicago'),
+      maxDrawdown: { ...topstepMll50k(), lockAfterFirstPayout: true },
+      requireCycleNetProfit: true,
+      ...topstepXfaExtras(),
       consistency: makeConsistencyRule(null, 'none', 'verified'),
       profitBufferUsd: makeVerified(0, EFF_2026),
-      minProfitableDays: makeVerified(5, EFF_2026, '5 dias >= $200 na XFA padrão'),
-      minDailyProfitUsd: makeVerified(200, EFF_2026),
+      minProfitableDays: makeVerified(5, EFF_2026, 'XFA Standard: 5 dias vencedores, não consecutivos'),
+      minDailyProfitUsd: makeVerified(150, EFF_2026),
       minWithdrawalUsd: makeVerified(125, EFF_2026),
-      maxPayoutUsd: makeVerified(5000, EFF_2026),
+      maxPayoutUsd: makeVerified(2000, EFF_2026),
       maxWithdrawalPct: makeVerified(50, EFF_2026),
-      payoutFrequency: '5 dias vencedores >= $200',
+      payoutFrequency: 'XFA Standard: 5 dias vencedores >= $150',
       payoutCycleDays: makeVerified(5, EFF_2026),
       profitSplitPct: makeVerified(90, EFF_2026),
       refundOnFirstPayout: makeVerified(false, EFF_2026),
@@ -373,9 +459,9 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
     viability: 'Moderada',
     positionLimits: { maxMiniLots: 5, maxMicroLots: 50, notes: 'Combine $50K: 5 mini / 50 micro (pool 10:1); XFA/Pro escalam 2–5 minis por saldo' },
     rulesSummary:
-      'Meta de $3.000, perda diária de $1.000, Trailing EOD de $2.000 e regra de consistência de 50% (nenhum dia > 50% da meta).',
+      'Meta de $3.000 (melhor dia até 55% do lucro; se passar, a meta sobe) e MLL de $2.000 em trailing EOD que trava no saldo inicial, sem DLL obrigatório. XFA Standard: payout após 5 dias vencedores >= $150, até 50% do saldo, máx. $2.000.',
     operationalAlert:
-      'Trailing EOD ajusta o limite no fechamento do dia, consistência de 50% impede aprovação em dia único e XFA cobra ativação de $149.',
+      'O MLL é verificado em tempo real (conta o P&L aberto) e passa a $0 após o 1º payout; a XFA cobra ativação de $149.',
   }),
 
   buildFirmPreset({
@@ -512,13 +598,19 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       minTradingDays: makeVerified(2, EFF_2026),
       maxTradingDays: makeVerified(null, EFF_2026),
       consistency: makeConsistencyRule(50, 'best_day_over_net_profit', 'verified'),
-      permittedStrategies: ['Arbitragem compatível com EOD'],
+      permittedStrategies: [],
       newsTradingRestricted: false,
       weekendHoldingRestricted: true,
     },
     fundedRules: {
       dailyLossLimit: makeDailyLossRule(null, 'none', 'verified'),
-      maxDrawdown: makeDrawdownRule(2000, 'trailing_eod_locked', 'balance', 100, 'verified'),
+      // Regras do LucidFlex conferidas em 2026-12-22 (artigos 12945815 e 12945796).
+      maxDrawdown: {
+        ...makeDrawdownRule(2000, 'trailing_eod_locked', 'balance', 100, 'verified'),
+        lockAfterFirstPayout: true,
+      },
+      requireCycleNetProfit: true,
+      ...lucidFlexExtras([[0, 2], [1000, 3], [2000, 4]]),
       consistency: makeConsistencyRule(null, 'none', 'verified'),
       profitBufferUsd: makeVerified(0, EFF_2026),
       minProfitableDays: makeVerified(5, EFF_2026),
@@ -550,6 +642,8 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
     accountSize: 50000,
     effectiveDate: EFF_2026,
     verificationStatus: 'unverified',
+    lastVerificationDate: TOPSTEP_CHECKED,
+    sourceUrls: TOPSTEP_SOURCES,
     pricing: {
       currency: 'USD',
       evaluationFee: makeVerified(49, EFF_2026, 'Combine $49'),
@@ -560,36 +654,39 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
     evaluationRules: {
       phase1TargetUsd: makeVerified(3000, EFF_2026),
       phase2TargetUsd: makeVerified(0, EFF_2026),
-      dailyLossLimit: makeDailyLossRule(null, 'none', 'unverified'),
-      maxDrawdown: makeDrawdownRule(2000, 'trailing_eod', 'balance', null, 'verified'),
-      minTradingDays: makeVerified(3, EFF_2026),
+      dailyLossLimit: makeDailyLossRule(null, 'none', 'verified', '17:00', 'America/Chicago'),
+      maxDrawdown: topstepMll50k(),
+      minTradingDays: makeVerified(2, EFF_2026),
       maxTradingDays: makeVerified(null, EFF_2026),
-      consistency: makeConsistencyRule(55, 'best_day_over_target', 'unverified'),
-      permittedStrategies: ['Hedge externo'],
-      newsTradingRestricted: false,
+      // 'unverified': as fontes divergem entre "abaixo de 55%" e "até 55%".
+      consistency: makeConsistencyRule(55, 'best_day_over_net_profit', 'unverified'),
+      permittedStrategies: [],
+      newsTradingRestricted: true,
       weekendHoldingRestricted: true,
     },
     fundedRules: {
-      dailyLossLimit: makeDailyLossRule(null, 'none', 'unverified'),
-      maxDrawdown: makeDrawdownRule(2000, 'trailing_eod', 'balance', null, 'verified'),
+      dailyLossLimit: makeDailyLossRule(null, 'none', 'verified', '17:00', 'America/Chicago'),
+      maxDrawdown: { ...topstepMll50k(), lockAfterFirstPayout: true },
+      requireCycleNetProfit: true,
+      ...topstepXfaExtras(),
       consistency: makeConsistencyRule(40, 'best_day_over_net_profit', 'verified'),
       profitBufferUsd: makeVerified(0, EFF_2026),
-      minProfitableDays: makeVerified(5, EFF_2026),
+      minProfitableDays: makeVerified(3, EFF_2026, 'XFA Consistency: >= 3 dias operados (40% já implica 3 dias vencedores)'),
       minDailyProfitUsd: makeVerified(0, EFF_2026),
       minWithdrawalUsd: makeVerified(125, EFF_2026),
       maxPayoutUsd: makeVerified(3000, EFF_2026),
       maxWithdrawalPct: makeVerified(50, EFF_2026),
-      payoutFrequency: 'Ciclo XFA Consistency',
-      payoutCycleDays: makeVerified(5, EFF_2026),
+      payoutFrequency: 'XFA Consistency: >= 3 dias operados e melhor dia <= 40%',
+      payoutCycleDays: makeVerified(3, EFF_2026),
       profitSplitPct: makeVerified(90, EFF_2026),
       refundOnFirstPayout: makeVerified(false, EFF_2026),
     },
     viability: 'Moderada',
     positionLimits: { maxMiniLots: 5, maxMicroLots: 50, notes: 'Mesmo teto do Combine $50K; XFA escala 2–5 minis por saldo' },
     rulesSummary:
-      'Rank #3 (Nota 81). Avaliação $49 + Ativação XFA $149 (custo total $198 se aprovado). Meta $3.000, DD $2.000 EOD Trailing, consistência 55% do alvo na eval e 40% na XFA funded. Payout até 50% do saldo (cap $3.000, mín. $125).',
+      'Rank #3 (Nota 81). Avaliação $49 + Ativação XFA $149 (custo total $198 se aprovado). Meta $3.000 (melhor dia até 55% do lucro; se passar, a meta sobe), MLL $2.000 em trailing EOD que trava no saldo inicial. XFA Consistency: melhor dia até 40% do lucro do ciclo; payout até 50% do saldo (cap $3.000, mín. $125).',
     operationalAlert:
-      'Regras atuais do Combine devem ser confirmadas separadamente do regulamento XFA Consistency; ativação $149 incide na transição para Funded.',
+      'XFA Consistency: payout exige >= 3 dias operados e melhor dia <= 40% do lucro do ciclo. O MLL é verificado em tempo real e passa a $0 após o 1º payout; ativação $149 na transição para Funded.',
   }),
 
   buildFirmPreset({
@@ -1773,45 +1870,58 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
     evaluationType: '2-Step',
     accountSize: 10000,
     effectiveDate: EFF_2026,
-    verificationStatus: 'verified',
+    // Auditoria Funding Pips (21/Dez/2026): rebaixado de 'verified' (sem sourceUrls antes).
+    verificationStatus: 'unverified',
+    sourceUrls: [
+      'https://fundingpips.com/terms-and-conditions',
+      'https://fundingpips.com/2-step-standard',
+      'https://help.fundingpips.com/hc/en-us/articles/34501809112081-2-Step-Standard',
+      'https://fundingpips.com/trading-objectives',
+    ],
     pricing: {
       currency: 'USD',
-      evaluationFee: makeVerified(59, EFF_2026),
+      evaluationFee: makeUnverified(59, '2026-12-21', 'Lista Nov/2026: $72 (5%) / $59 (3%) no 10K — $59 = config 3%, mas DLL do preset é 5%; confirmar config no checkout'),
       activationFee: makeVerified(0, EFF_2026),
-      resetFee: makeVerified(59, EFF_2026),
+      resetFee: makeMissing('Reset = recompra com desconto, sem taxa fixa contratual', '2026-12-21'),
       monthlySubscription: makeVerified(0, EFF_2026),
     },
     evaluationRules: {
-      phase1TargetUsd: makeVerified(800, EFF_2026),
-      phase2TargetUsd: makeVerified(500, EFF_2026),
-      dailyLossLimit: makeDailyLossRule(500, 'equity_based', 'verified'),
-      maxDrawdown: makeDrawdownRule(1000, 'static', 'balance', null, 'verified'),
-      minTradingDays: makeVerified(0, EFF_2026),
+      phase1TargetUsd: makeVerified(800, '2026-12-21', '8% Fase 1 (T&C §8c)'),
+      phase2TargetUsd: makeVerified(500, '2026-12-21', '5% Fase 2 (T&C §8c)'),
+      dailyLossLimit: { ...makeDailyLossRule(500, 'max_balance_equity', 'verified', '17:00', 'America/New_York', '2026-12-22', 'Maior entre saldo e equity na abertura do dia; reset às 00:00 da plataforma (UTC+2/UTC+3 pelo horário de verão dos EUA = 17:00 de Nova York). Os T&C dizem 00:00 CEST, igual no inverno e 1h depois no verão. Sem posição aberta na virada, equivale a equity_based'), resetClockStatus: 'evidenced' },
+      maxDrawdown: makeDrawdownRule(1000, 'static', 'equity', null, 'verified', '2026-12-21'),
+      minTradingDays: makeVerified(3, '2026-12-21', 'T&C §8d: 3 dias por fase na config 5% (0 dias na config 3%)'),
       maxTradingDays: makeVerified(null, EFF_2026),
       consistency: makeConsistencyRule(null, 'none', 'verified'),
-      permittedStrategies: ['Hedge externo'],
-      newsTradingRestricted: false,
+      permittedStrategies: ['Trading manual ou EA apenas como risk manager; hedging/arbitragem/latency proibidos (T&C §9b)'],
+      // Conta Master: janela de ±5 min em notícias de alto impacto.
+      newsTradingRestricted: true,
       weekendHoldingRestricted: false,
     },
     fundedRules: {
-      dailyLossLimit: makeDailyLossRule(500, 'equity_based', 'verified'),
-      maxDrawdown: makeDrawdownRule(1000, 'static', 'balance', null, 'verified'),
-      consistency: makeConsistencyRule(null, 'none', 'verified'),
+      dailyLossLimit: { ...makeDailyLossRule(500, 'max_balance_equity', 'verified', '17:00', 'America/New_York', '2026-12-22', 'Maior entre saldo e equity na abertura do dia; reset às 00:00 da plataforma (UTC+2/UTC+3 pelo horário de verão dos EUA = 17:00 de Nova York). Os T&C dizem 00:00 CEST, igual no inverno e 1h depois no verão. Sem posição aberta na virada, equivale a equity_based'), resetClockStatus: 'evidenced' },
+      maxDrawdown: makeDrawdownRule(1000, 'static', 'equity', null, 'verified', '2026-12-21'),
+      consistency: makeConsistencyRule(null, 'none', 'verified', '2026-12-22', 'Sem score nos ciclos Weekly/Bi-Weekly; On Demand 100% exige 35% — preset modela Bi-Weekly'),
       profitBufferUsd: makeVerified(0, EFF_2026),
-      minProfitableDays: makeVerified(1, EFF_2026),
+      minProfitableDays: makeVerified(0, '2026-12-22', 'Ciclo Bi-Weekly: sem gate de dias lucrativos (apenas timer + mínimo 1%)'),
       minDailyProfitUsd: makeVerified(0, EFF_2026),
-      minWithdrawalUsd: makeVerified(50, EFF_2026),
-      maxPayoutUsd: makeVerified(null, EFF_2026),
-      maxWithdrawalPct: makeVerified(null, EFF_2026),
-      payoutFrequency: 'Semanal / Bi-weekly',
-      payoutCycleDays: makeVerified(7, EFF_2026),
-      profitSplitPct: makeVerified(80, EFF_2026),
-      refundOnFirstPayout: makeVerified(true, EFF_2026),
+      minWithdrawalUsd: makeVerified(100, '2026-12-22', '1% do tamanho da conta, incluindo a parte da mesa (cartão/cripto); Rise e transferência bancária exigem $500'),
+      maxPayoutUsd: makeUnverified(null, '2026-12-21', 'Sem teto nominal publicado (silêncio contratual ≠ garantia)'),
+      maxWithdrawalPct: makeUnverified(null, '2026-12-21', 'Sem teto percentual publicado (silêncio contratual ≠ garantia)'),
+      payoutFrequency: 'Bi-Weekly (preset modela este ciclo; Weekly 60% e On Demand 100% não modelados)',
+      payoutCycleDays: makeVerified(14, '2026-12-22', '14 dias corridos após o 1º trade na Master'),
+      payoutCycleUnit: 'calendar_days',
+      payoutCycleProfileId: 'fp-std-bi-weekly',
+      profitSplitPct: makeVerified(80, '2026-12-22', 'Split 80% no ciclo Bi-Weekly (Weekly 60%, On Demand 100%)'),
+      refundOnFirstPayout: makeVerified(false, '2026-12-21', 'Reembolso no 4º reward, não no 1º (Get Started)'),
+      refundOnPayoutNumber: makeVerified(4, '2026-12-21', 'Taxa reembolsada no 4º reward (Standard apenas)'),
     },
-    viability: 'Ideal',
-    positionLimits: { maxLots: null, notes: 'Sem teto publicado para $5–10K (help)' },
+    viability: 'Incompatível',
+    positionLimits: { maxLots: null, notes: 'Sem teto simultâneo publicado para $5–10K (help); cap por ordem: 20 lots (1 lot crypto) — confirmar no help oficial' },
     rulesSummary:
-      'Conta $10K: metas 8% ($800) / 5% ($500), perda diária 5% ($500), Drawdown Estático 10% ($1.000), 0 dias mínimos e taxa de entrada acessível.',
+      'Conta $10K Standard: metas 8% ($800) / 5% ($500), perda diária 5% ($500, reset 00:00 CEST), Drawdown Estático 10% sobre equity, 3 dias mínimos por fase (config 5%), ciclo Bi-Weekly 80%/14d e reembolso no 4º reward.',
+    operationalAlert:
+      'Hedge proibido (T&C §9b e Anexo B): os números com hedge são só simulação. Preset modela apenas o ciclo Bi-Weekly 80%/14d; Weekly 60% e On Demand 100% (35% + 7 dias de 0,5%+) não são modelados. Daily loss medido sobre o maior entre saldo e equity na abertura (T&C §8b); o Monte Carlo supõe abertura sem posição aberta. Taxa $59 = config 3%, mas DLL do preset é 5% — confirmar config no checkout.',
   }),
 
   buildFirmPreset({
@@ -1824,45 +1934,58 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
     evaluationType: '2-Step',
     accountSize: 25000,
     effectiveDate: EFF_2026,
-    verificationStatus: 'verified',
+    // Auditoria Funding Pips (21/Dez/2026): rebaixado de 'verified' (sem sourceUrls antes).
+    verificationStatus: 'unverified',
+    sourceUrls: [
+      'https://fundingpips.com/terms-and-conditions',
+      'https://fundingpips.com/2-step-standard',
+      'https://help.fundingpips.com/hc/en-us/articles/34501809112081-2-Step-Standard',
+      'https://fundingpips.com/trading-objectives',
+    ],
     pricing: {
       currency: 'USD',
-      evaluationFee: makeVerified(139, EFF_2026),
+      evaluationFee: makeUnverified(139, '2026-12-21', 'Lista Nov/2026: $195 (5%) / $160 (3%) no 25K — $139 abaixo de ambas; confirmar no checkout'),
       activationFee: makeVerified(0, EFF_2026),
-      resetFee: makeVerified(139, EFF_2026),
+      resetFee: makeMissing('Reset = recompra com desconto, sem taxa fixa contratual', '2026-12-21'),
       monthlySubscription: makeVerified(0, EFF_2026),
     },
     evaluationRules: {
-      phase1TargetUsd: makeVerified(2000, EFF_2026),
-      phase2TargetUsd: makeVerified(1250, EFF_2026),
-      dailyLossLimit: makeDailyLossRule(1250, 'equity_based', 'verified'),
-      maxDrawdown: makeDrawdownRule(2500, 'static', 'balance', null, 'verified'),
-      minTradingDays: makeVerified(0, EFF_2026),
+      phase1TargetUsd: makeVerified(2000, '2026-12-21', '8% Fase 1 (T&C §8c)'),
+      phase2TargetUsd: makeVerified(1250, '2026-12-21', '5% Fase 2 (T&C §8c)'),
+      dailyLossLimit: { ...makeDailyLossRule(1250, 'max_balance_equity', 'verified', '17:00', 'America/New_York', '2026-12-22', 'Maior entre saldo e equity na abertura do dia; reset às 00:00 da plataforma (UTC+2/UTC+3 pelo horário de verão dos EUA = 17:00 de Nova York). Os T&C dizem 00:00 CEST, igual no inverno e 1h depois no verão. Sem posição aberta na virada, equivale a equity_based'), resetClockStatus: 'evidenced' },
+      maxDrawdown: makeDrawdownRule(2500, 'static', 'equity', null, 'verified', '2026-12-21'),
+      minTradingDays: makeVerified(3, '2026-12-21', 'T&C §8d: 3 dias por fase na config 5% (0 dias na config 3%)'),
       maxTradingDays: makeVerified(null, EFF_2026),
       consistency: makeConsistencyRule(null, 'none', 'verified'),
-      permittedStrategies: ['Hedge externo'],
-      newsTradingRestricted: false,
+      permittedStrategies: ['Trading manual ou EA apenas como risk manager; hedging/arbitragem/latency proibidos (T&C §9b)'],
+      // Conta Master: janela de ±5 min em notícias de alto impacto.
+      newsTradingRestricted: true,
       weekendHoldingRestricted: false,
     },
     fundedRules: {
-      dailyLossLimit: makeDailyLossRule(1250, 'equity_based', 'verified'),
-      maxDrawdown: makeDrawdownRule(2500, 'static', 'balance', null, 'verified'),
-      consistency: makeConsistencyRule(null, 'none', 'verified'),
+      dailyLossLimit: { ...makeDailyLossRule(1250, 'max_balance_equity', 'verified', '17:00', 'America/New_York', '2026-12-22', 'Maior entre saldo e equity na abertura do dia; reset às 00:00 da plataforma (UTC+2/UTC+3 pelo horário de verão dos EUA = 17:00 de Nova York). Os T&C dizem 00:00 CEST, igual no inverno e 1h depois no verão. Sem posição aberta na virada, equivale a equity_based'), resetClockStatus: 'evidenced' },
+      maxDrawdown: makeDrawdownRule(2500, 'static', 'equity', null, 'verified', '2026-12-21'),
+      consistency: makeConsistencyRule(null, 'none', 'verified', '2026-12-22', 'Sem score nos ciclos Weekly/Bi-Weekly; On Demand 100% exige 35% — preset modela Bi-Weekly'),
       profitBufferUsd: makeVerified(0, EFF_2026),
-      minProfitableDays: makeVerified(1, EFF_2026),
+      minProfitableDays: makeVerified(0, '2026-12-22', 'Ciclo Bi-Weekly: sem gate de dias lucrativos (apenas timer + mínimo 1%)'),
       minDailyProfitUsd: makeVerified(0, EFF_2026),
-      minWithdrawalUsd: makeVerified(100, EFF_2026),
-      maxPayoutUsd: makeVerified(null, EFF_2026),
-      maxWithdrawalPct: makeVerified(null, EFF_2026),
-      payoutFrequency: 'Semanal / Bi-weekly',
-      payoutCycleDays: makeVerified(7, EFF_2026),
-      profitSplitPct: makeVerified(80, EFF_2026),
-      refundOnFirstPayout: makeVerified(true, EFF_2026),
+      minWithdrawalUsd: makeVerified(250, '2026-12-22', '1% do tamanho da conta, incluindo a parte da mesa (cartão/cripto); Rise e transferência bancária exigem $500'),
+      maxPayoutUsd: makeUnverified(null, '2026-12-21', 'Sem teto nominal publicado (silêncio contratual ≠ garantia)'),
+      maxWithdrawalPct: makeUnverified(null, '2026-12-21', 'Sem teto percentual publicado (silêncio contratual ≠ garantia)'),
+      payoutFrequency: 'Bi-Weekly (preset modela este ciclo; Weekly 60% e On Demand 100% não modelados)',
+      payoutCycleDays: makeVerified(14, '2026-12-22', '14 dias corridos após o 1º trade na Master'),
+      payoutCycleUnit: 'calendar_days',
+      payoutCycleProfileId: 'fp-std-bi-weekly',
+      profitSplitPct: makeVerified(80, '2026-12-22', 'Split 80% no ciclo Bi-Weekly (Weekly 60%, On Demand 100%)'),
+      refundOnFirstPayout: makeVerified(false, '2026-12-21', 'Reembolso no 4º reward, não no 1º (Get Started)'),
+      refundOnPayoutNumber: makeVerified(4, '2026-12-21', 'Taxa reembolsada no 4º reward (Standard apenas)'),
     },
-    viability: 'Ideal',
-    positionLimits: { maxLots: 10, notes: 'Teto simultâneo 10 lots (help); cap por ordem: 20 lots' },
+    viability: 'Incompatível',
+    positionLimits: { maxLots: 10, notes: 'Teto simultâneo 10 lots (help, não re-verificado); cap por ordem: 20 lots (1 lot crypto) — confirmar no help oficial' },
     rulesSummary:
-      'Conta $25K: metas 8% ($2.000) / 5% ($1.250), perda diária 5% ($1.250), Drawdown Estático 10% ($2.500), 0 dias mínimos e reembolso no 1º saque.',
+      'Conta $25K Standard: metas 8% ($2.000) / 5% ($1.250), perda diária 5% ($1.250, reset 00:00 CEST), Drawdown Estático 10% sobre equity, 3 dias mínimos por fase (config 5%), ciclo Bi-Weekly 80%/14d e reembolso no 4º reward.',
+    operationalAlert:
+      'Hedge proibido (T&C §9b e Anexo B): os números com hedge são só simulação. Preset modela apenas o ciclo Bi-Weekly 80%/14d; Weekly 60% e On Demand 100% (35% + 7 dias de 0,5%+) não são modelados. Daily loss medido sobre o maior entre saldo e equity na abertura (T&C §8b); o Monte Carlo supõe abertura sem posição aberta. Taxa $139 abaixo da lista ($195/$160) — confirmar no checkout.',
   }),
 
   buildFirmPreset({
@@ -1875,45 +1998,58 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
     evaluationType: '2-Step',
     accountSize: 10000,
     effectiveDate: EFF_2026,
-    verificationStatus: 'verified',
+    // Auditoria Funding Pips (21/Dez/2026): metas corrigidas 8%/5% → 6%/6% (T&C §8c);
+    // rebaixado de 'verified' (sem sourceUrls antes).
+    verificationStatus: 'unverified',
+    sourceUrls: [
+      'https://fundingpips.com/terms-and-conditions',
+      'https://fundingpips.com/2-step-pro',
+      'https://help.fundingpips.com/hc/en-us/articles/34502027344017-2-Step-Pro',
+      'https://fundingpips.com/trading-objectives',
+    ],
     pricing: {
       currency: 'USD',
-      evaluationFee: makeVerified(49, EFF_2026),
+      evaluationFee: makeUnverified(49, '2026-12-21', 'Lista Nov/2026: $55 no 10K Pro — $49 parece promo; confirmar no checkout'),
       activationFee: makeVerified(0, EFF_2026),
-      resetFee: makeVerified(49, EFF_2026),
+      resetFee: makeMissing('Reset = recompra com desconto, sem taxa fixa contratual', '2026-12-21'),
       monthlySubscription: makeVerified(0, EFF_2026),
     },
     evaluationRules: {
-      phase1TargetUsd: makeVerified(800, EFF_2026),
-      phase2TargetUsd: makeVerified(500, EFF_2026),
-      dailyLossLimit: makeDailyLossRule(300, 'equity_based', 'verified'),
-      maxDrawdown: makeDrawdownRule(600, 'static', 'balance', null, 'verified'),
-      minTradingDays: makeVerified(2, EFF_2026),
+      phase1TargetUsd: makeVerified(600, '2026-12-21', '6% Fase 1 (T&C §8c — corrigido de 8%)'),
+      phase2TargetUsd: makeVerified(600, '2026-12-21', '6% Fase 2 (T&C §8c — corrigido de 5%)'),
+      dailyLossLimit: { ...makeDailyLossRule(300, 'max_balance_equity', 'verified', '17:00', 'America/New_York', '2026-12-22', 'Maior entre saldo e equity na abertura do dia; reset às 00:00 da plataforma (UTC+2/UTC+3 pelo horário de verão dos EUA = 17:00 de Nova York). Os T&C dizem 00:00 CEST, igual no inverno e 1h depois no verão. Sem posição aberta na virada, equivale a equity_based'), resetClockStatus: 'evidenced' },
+      maxDrawdown: makeDrawdownRule(600, 'static', 'equity', null, 'verified', '2026-12-21'),
+      minTradingDays: makeVerified(0, '2026-12-21', 'T&C §8d: sem mínimo no Pro vigente (corrigido de 2)'),
       maxTradingDays: makeVerified(null, EFF_2026),
       consistency: makeConsistencyRule(null, 'none', 'verified'),
-      permittedStrategies: ['Hedge externo'],
-      newsTradingRestricted: false,
+      permittedStrategies: ['Trading manual ou EA apenas como risk manager; hedging/arbitragem/latency proibidos (T&C §9b)'],
+      // Conta Master: janela de ±5 min em notícias de alto impacto.
+      newsTradingRestricted: true,
       weekendHoldingRestricted: false,
     },
     fundedRules: {
-      dailyLossLimit: makeDailyLossRule(300, 'equity_based', 'verified'),
-      maxDrawdown: makeDrawdownRule(600, 'static', 'balance', null, 'verified'),
-      consistency: makeConsistencyRule(null, 'none', 'verified'),
+      dailyLossLimit: { ...makeDailyLossRule(300, 'max_balance_equity', 'verified', '17:00', 'America/New_York', '2026-12-22', 'Maior entre saldo e equity na abertura do dia; reset às 00:00 da plataforma (UTC+2/UTC+3 pelo horário de verão dos EUA = 17:00 de Nova York). Os T&C dizem 00:00 CEST, igual no inverno e 1h depois no verão. Sem posição aberta na virada, equivale a equity_based'), resetClockStatus: 'evidenced' },
+      maxDrawdown: makeDrawdownRule(600, 'static', 'equity', null, 'verified', '2026-12-21'),
+      consistency: makeConsistencyRule(null, 'none', 'verified', '2026-12-22', 'Sem score no ciclo Weekly; On Demand 100% exige 35% — preset modela Weekly'),
       profitBufferUsd: makeVerified(0, EFF_2026),
-      minProfitableDays: makeVerified(2, EFF_2026),
+      minProfitableDays: makeVerified(0, '2026-12-22', 'Ciclo Weekly: sem gate de dias lucrativos (apenas timer + mínimo 1%)'),
       minDailyProfitUsd: makeVerified(0, EFF_2026),
-      minWithdrawalUsd: makeVerified(50, EFF_2026),
-      maxPayoutUsd: makeVerified(null, EFF_2026),
-      maxWithdrawalPct: makeVerified(null, EFF_2026),
-      payoutFrequency: 'Semanal / Bi-weekly',
-      payoutCycleDays: makeVerified(7, EFF_2026),
-      profitSplitPct: makeVerified(80, EFF_2026),
-      refundOnFirstPayout: makeVerified(true, EFF_2026),
+      minWithdrawalUsd: makeVerified(100, '2026-12-22', '1% do tamanho da conta, incluindo a parte da mesa (cartão/cripto); Rise e transferência bancária exigem $500'),
+      maxPayoutUsd: makeUnverified(null, '2026-12-21', 'Sem teto nominal publicado (silêncio contratual ≠ garantia)'),
+      maxWithdrawalPct: makeUnverified(null, '2026-12-21', 'Sem teto percentual publicado (silêncio contratual ≠ garantia)'),
+      payoutFrequency: 'Weekly (preset modela este ciclo; On Demand 100% não modelado)',
+      payoutCycleDays: makeVerified(7, '2026-12-22', '7 dias corridos após o 1º trade na Master'),
+      payoutCycleUnit: 'calendar_days',
+      payoutCycleProfileId: 'fp-pro-weekly',
+      profitSplitPct: makeVerified(80, '2026-12-22', 'Split 80% no ciclo Weekly (On Demand 100%)'),
+      refundOnFirstPayout: makeVerified(false, '2026-12-21', 'Sem reembolso no Pro (apenas Standard, no 4º reward)'),
     },
-    viability: 'Ideal',
-    positionLimits: { maxLots: null, notes: 'Sem teto publicado para $5–10K (help)' },
+    viability: 'Incompatível',
+    positionLimits: { maxLots: null, notes: 'Sem teto simultâneo publicado para $5–10K (help); cap por ordem: 20 lots (1 lot crypto) — confirmar no help oficial' },
     rulesSummary:
-      'Conta $10K Pro: metas 8% ($800) / 5% ($500), perda diária 3% ($300), Drawdown Estático 6% ($600) e mínimo de 2 dias.',
+      'Conta $10K Pro: metas 6% ($600) / 6% ($600), perda diária 3% ($300, reset 00:00 CEST), Drawdown Estático 6% sobre equity, 0 dias mínimos e ciclo Weekly 80%/7d (preset).',
+    operationalAlert:
+      'Hedge proibido (T&C §9b e Anexo B): os números com hedge são só simulação. Preset modela apenas o ciclo Weekly 80%/7d; On Demand 100% (35% + 7 dias de 0,5%+) não é modelado. Daily loss medido sobre o maior entre saldo e equity na abertura (T&C §8b); o Monte Carlo supõe abertura sem posição aberta. Taxa $49 parece promo (lista $55) — confirmar no checkout.',
   }),
 
   buildFirmPreset({
@@ -2254,13 +2390,19 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       minTradingDays: makeVerified(2, EFF_2026),
       maxTradingDays: makeVerified(null, EFF_2026),
       consistency: makeConsistencyRule(50, 'best_day_over_net_profit', 'verified'),
-      permittedStrategies: ['Hedge externo compatível com EOD'],
+      permittedStrategies: [],
       newsTradingRestricted: false,
       weekendHoldingRestricted: true,
     },
     fundedRules: {
       dailyLossLimit: makeDailyLossRule(null, 'none', 'verified'),
-      maxDrawdown: makeDrawdownRule(1000, 'trailing_eod_locked', 'balance', 100, 'verified'),
+      // Regras do LucidFlex conferidas em 2026-12-22 (artigos 12945815 e 12945796).
+      maxDrawdown: {
+        ...makeDrawdownRule(1000, 'trailing_eod_locked', 'balance', 100, 'verified'),
+        lockAfterFirstPayout: true,
+      },
+      requireCycleNetProfit: true,
+      ...lucidFlexExtras([[0, 1], [1000, 2]]),
       consistency: makeConsistencyRule(null, 'none', 'verified'),
       profitBufferUsd: makeVerified(0, EFF_2026),
       minProfitableDays: makeVerified(5, EFF_2026),

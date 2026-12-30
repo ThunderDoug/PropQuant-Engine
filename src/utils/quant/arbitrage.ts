@@ -20,6 +20,7 @@ export function calculateArbitrage(inputs: ArbitrageInputs): ArbitrageOutputs {
     monthlySubscriptionUsd = 0,
     evaluationCycles = 1,
     refundOnPayoutNumber,
+    payoutTransferFeeUsd = 0,
   } = inputs;
 
   const emptyResult = (validationError: string): ArbitrageOutputs => ({
@@ -52,6 +53,7 @@ export function calculateArbitrage(inputs: ArbitrageInputs): ArbitrageOutputs {
     !isFiniteNonNegative(additionalProfitUsd) ||
     !isFiniteNonNegative(totalTargetUsd) ||
     !isFiniteNonNegative(payoutGrossProfitUsd) ||
+    !isFiniteNonNegative(payoutTransferFeeUsd) ||
     !Number.isFinite(profitSplitPct) ||
     profitSplitPct <= 0 ||
     profitSplitPct > 100
@@ -88,7 +90,9 @@ export function calculateArbitrage(inputs: ArbitrageInputs): ArbitrageOutputs {
   const accumulatedHedgeLoss = roundCurrency(totalTargetUsd * hedgeFactor);
   const evaluationFeePaid = roundCurrency(evaluationFeeUsd);
   const activationFeePaid = roundCurrency(activationFeeUsd);
-  const grossPayout = roundCurrency(payoutGrossProfitUsd * splitRatio);
+  const grossPayout = roundCurrency(
+    Math.max(0, payoutGrossProfitUsd * splitRatio - payoutTransferFeeUsd)
+  );
   const refundAtPayout = refundOnPayoutNumber ?? (refundOnFirstPayout ? 1 : null);
   // B-03: o reembolso contratual vale para QUALQUER payout N (ex.: onefunded N=3).
   // O valor fica explicito em feeRefund + feeRefundPayoutNumber; em firstPayoutNet
@@ -108,12 +112,14 @@ export function calculateArbitrage(inputs: ArbitrageInputs): ArbitrageOutputs {
       activationFeePaid -
       accumulatedHedgeLoss
   );
-  const subsequentPayoutNet = roundCurrency(payoutGrossProfitUsd * splitRatio);
+  const subsequentPayoutNet = roundCurrency(
+    Math.max(0, payoutGrossProfitUsd * splitRatio - payoutTransferFeeUsd)
+  );
 
   const breakEvenProfitNeeded = roundCurrency(
     Math.max(
       0,
-      (accumulatedHedgeLoss + evaluationFeePaid + subscriptionFeePaid + activationFeePaid - feeRefund) /
+      (accumulatedHedgeLoss + evaluationFeePaid + subscriptionFeePaid + activationFeePaid + payoutTransferFeeUsd - feeRefund) /
         splitRatio
     )
   );

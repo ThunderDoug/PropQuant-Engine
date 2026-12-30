@@ -13,11 +13,13 @@ import {
   formatLot,
   formatUsd,
 } from '../utils/quantEngine';
+import { HedgeStatusTag } from './HedgeStatusTag';
 
 interface TradeSizingModuleProps {
   inputs: TradeSizingInputs;
   outputs: TradeSizingOutputs;
   hedgeFactor: number;
+  firmId?: string;
   onChange: (next: TradeSizingInputs) => void;
   onConsultIntent: (intent: ConsultIntent, prompt: string) => void;
 }
@@ -26,6 +28,7 @@ export function TradeSizingModule({
   inputs,
   outputs,
   hedgeFactor,
+  firmId,
   onChange,
   onConsultIntent,
 }: TradeSizingModuleProps) {
@@ -256,6 +259,7 @@ export function TradeSizingModule({
                   )}
                 </button>
               </div>
+              <HedgeStatusTag firmId={firmId} className="mt-2" />
               <div className="mt-3 font-mono text-4xl font-bold tracking-tight text-emerald-600 dark:text-emerald-400">
                 {formatLot(outputs.brokerHedgeLot)}{' '}
                 <span className="text-sm font-normal text-slate-500 dark:text-slate-400">lotes</span>
@@ -278,6 +282,7 @@ export function TradeSizingModule({
               <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
                 Mantendo o risco fixo de {formatUsd(inputs.desiredRiskUsd)} em {selectedSpec.label}
               </p>
+              <HedgeStatusTag firmId={firmId} className="mt-2" />
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">

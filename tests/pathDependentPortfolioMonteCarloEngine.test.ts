@@ -84,6 +84,61 @@ function config(
   };
 }
 
+test('cash ledger separates payout receipts and other inflows, aggregates accounts, and round-trips results', () => {
+  const fundedFirm = {
+    ...firm,
+    fundedRules: {
+      ...firm.fundedRules,
+      dailyLossLimit: { ...firm.fundedRules.dailyLossLimit, methodology: 'none' as const },
+      payoutCycleDays: { ...firm.fundedRules.payoutCycleDays, value: 1, status: 'verified' as const },
+      minProfitableDays: { ...firm.fundedRules.minProfitableDays, value: 1, status: 'verified' as const },
+      minDailyProfitUsd: { ...firm.fundedRules.minDailyProfitUsd, value: 1, status: 'verified' as const },
+      profitBufferUsd: { ...firm.fundedRules.profitBufferUsd, value: 0, status: 'verified' as const },
+      minWithdrawalUsd: { ...firm.fundedRules.minWithdrawalUsd, value: 1, status: 'verified' as const },
+      maxPayoutUsd: { ...firm.fundedRules.maxPayoutUsd, value: 1000, status: 'verified' as const },
+      maxWithdrawalPct: { ...firm.fundedRules.maxWithdrawalPct, value: 100, status: 'verified' as const },
+      consistency: { ...firm.fundedRules.consistency, methodology: 'none' as const },
+    },
+  };
+  const funded: PathDependentPortfolioAccount = {
+    ...account, firm: fundedFirm, initialPhase: 'funded',
+    initialBalanceUsd: 50100, initialEquityUsd: 50100, initialCumulativeProfitUsd: 100,
+  };
+  const run = (payout: number, inflow: number, periods = 1) => runPathDependentPortfolioMonteCarlo(config(jointScenario('cash', 100, {
+    outcomes: { 'A-1': { grossPnlUsd: 100, outcomeType: 'win', accountStatus: 'active', payoutStatus: 'approved' } },
+    accountPaths: { 'A-1': { sessionId: 's', sessionIdByPeriod: Array.from({ length: periods }, (_, i) => `s${i}`), realizedPayoutUsd: payout } },
+    cashFlows: { 'A-1': { realizedCashInflowUsd: inflow } },
+  }), { accounts: [funded], iterations: 1, horizonPeriods: periods, availableCashUsd: 10, samplePathCount: 1 }));
+  assert.equal(run(50, 0).endingCashBalanceMeanUsd, 60, 'payout only');
+  assert.equal(run(0, 12).endingCashBalanceMeanUsd, 22, 'other inflow only');
+  assert.equal(run(50, 12).endingCashBalanceMeanUsd, 72, 'distinct cash categories combined once');
+  const multiple = run(50, 0, 2);
+  assert.equal(multiple.expectedRealizedPayoutUsd, 100, 'two receipts from two cycles');
+  assert.equal(multiple.endingCashBalanceMeanUsd, 110);
+  assert.ok(Math.abs(multiple.samplePaths[0].terminalAccountEquityUsd['A-1']! - (50300 - 2 * (50 / 0.9))) < 1e-6);
+  const repeated = run(0, 12, 3);
+  assert.equal(repeated.endingCashBalanceMeanUsd, 46, 'three entered period-level aggregate values applied three times');
+  assert.match(repeated.cashAccountingDisclosure, /cannot be reliably deduplicated/i);
+
+  const second: PathDependentPortfolioAccount = { ...funded, accountId: 'A-2' };
+  const joint: PathDependentJointScenario = {
+    ...jointScenario('two-accounts', 100),
+    outcomes: {
+      'A-1': { grossPnlUsd: 100, outcomeType: 'win', accountStatus: 'active', payoutStatus: 'approved' },
+      'A-2': { grossPnlUsd: 100, outcomeType: 'win', accountStatus: 'active', payoutStatus: 'approved' },
+    },
+    accountPaths: { 'A-1': { sessionId: 'a1', realizedPayoutUsd: 50 }, 'A-2': { sessionId: 'a2', realizedPayoutUsd: 25 } },
+    cashFlows: { 'A-1': { realizedCashInflowUsd: 12 }, 'A-2': { realizedCashInflowUsd: 8 } },
+  };
+  const portfolio = runPathDependentPortfolioMonteCarlo(config(joint, { accounts: [funded, second], iterations: 1, horizonPeriods: 1, availableCashUsd: 10 }));
+  assert.equal(portfolio.expectedRealizedPayoutUsd, 75);
+  assert.equal(portfolio.endingCashBalanceMeanUsd, 105, '10 initial + 75 net payouts + 20 other inflows');
+  const restored = JSON.parse(JSON.stringify(multiple)) as typeof multiple;
+  assert.equal(restored.expectedRealizedPayoutUsd, multiple.expectedRealizedPayoutUsd);
+  assert.equal(restored.endingCashBalanceMeanUsd, multiple.endingCashBalanceMeanUsd);
+  assert.equal(restored.samplePaths[0].terminalAccountEquityUsd['A-1'], multiple.samplePaths[0].terminalAccountEquityUsd['A-1']);
+});
+
 test('seeded path-dependent Monte Carlo replay is reproducible', () => {
   const input = config(jointScenario('up-day', 25));
   const first = runPathDependentPortfolioMonteCarlo(input);
@@ -217,7 +272,7 @@ test('contractual payout opportunity is not cash; only a validated withdrawal in
   }));
   assert.equal(withWithdrawal.expectedRealizedPayoutUsd, 50);
   assert.equal(withWithdrawal.endingCashBalanceMeanUsd, 60);
-  assert.equal(withWithdrawal.samplePaths[0].terminalAccountBalanceUsd['A-1'], 50150);
+  assert.ok(Math.abs(withWithdrawal.samplePaths[0].terminalAccountBalanceUsd['A-1'] - (50200 - 50 / 0.9)) < 1e-6); // débito bruto, antes do split
 });
 
 test('period-specific session IDs reset the contractual daily-loss clock', () => {

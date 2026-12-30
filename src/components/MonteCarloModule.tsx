@@ -1,5 +1,5 @@
 import { AlertTriangle, Activity, Dices, MessageSquare, ShieldCheck, TrendingUp } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArbitrageInputs,
   ConsultIntent,
@@ -17,6 +17,9 @@ import {
 } from '../utils/quantEngine';
 import { buildContractWarningDisplay, buildMonteCarloKpiDisplay } from './monteCarlo/displayModel';
 import { buildScenarioEvidence } from '../utils/quant/provenance';
+import { APP_VERSION, historyConfigHash, safeAppendHistoryRecord } from '../utils/history';
+import { ENGINE_VERSION } from '../utils/quant/savedScenarioEvidence';
+import { HedgeStatusTag } from './HedgeStatusTag';
 
 interface MonteCarloModuleProps {
   firm: PropFirmPreset;
@@ -142,6 +145,107 @@ export function MonteCarloModule({
   useEffect(() => {
     onSummaryChange?.(summary);
   }, [summary, onSummaryChange]);
+
+  // Histórico · Simulation History — registra execuções EXPLÍCITAS do MC (os botões
+  // "Gerar Nova Amostra" e a troca de seed alteram runNonce). O preview por
+  // memo, a cada edição de input, NÃO cria registro (evita spam de histórico).
+  const lastRecordedRunNonce = useRef<number | null>(null);
+  useEffect(() => {
+    if (lastRecordedRunNonce.current === null) {
+      lastRecordedRunNonce.current = runNonce;
+      return; // primeira renderização = preview inicial, não uma execução nova.
+    }
+    if (runNonce === lastRecordedRunNonce.current) return;
+    lastRecordedRunNonce.current = runNonce;
+
+    // Config estável da execução (sem runNonce): reruns com a mesma config
+    // geram registros NOVOS vinculados ao original via rerunOf.
+    const configHash = historyConfigHash({
+      firmId: firm.id,
+      numRuns,
+      seed: parsedSeed ?? null,
+      sizingMode,
+      winRatePct,
+      rewardToRisk,
+      intradayAdverseOffsetUsd,
+      minDaysDivisor,
+      baseRiskUsd: desiredRiskUsd,
+      hedgeDuringFunded,
+      funded101Enabled,
+      funded101Inputs,
+      protectDoubleLoss,
+      requireHedgeCoverageForPayout,
+      executionCostPerDayUsd,
+    });
+    const sourceRef = { kind: 'firm' as const, id: firm.id, name: firm.name };
+
+    if (!summary) {
+      // Contrato incompleto = execução que NÃO ocorreu — registrada como falha.
+      safeAppendHistoryRecord({
+        type: 'mc_run',
+        status: 'failed',
+        configHash,
+        sourceRef,
+        snapshot: {
+          firmName: firm.name,
+          plan: firm.model,
+          contractVersion: firm.contractVersion,
+          failureReason: 'contract_incomplete',
+          versions: { app: APP_VERSION, engine: ENGINE_VERSION },
+        },
+      });
+      return;
+    }
+
+    safeAppendHistoryRecord({
+      type: 'mc_run',
+      status: 'completed',
+      configHash,
+      sourceRef,
+      snapshot: {
+        firmName: firm.name,
+        plan: firm.model,
+        contractVersion: firm.contractVersion,
+        config: {
+          numRuns: summary.numRuns,
+          seed: summary.seedUsed,
+          journeyMode: summary.journeyMode,
+          horizonDays: summary.horizonDays,
+          sizingMode,
+          winRatePct,
+          rewardToRisk,
+          intradayAdverseOffsetUsd,
+          minDaysDivisor: Math.max(1, minDaysDivisor),
+          baseRiskUsd: desiredRiskUsd,
+          hedgeDuringFunded,
+          funded101Enabled,
+          protectDoubleLoss,
+          requireHedgeCoverageForPayout,
+          executionCostPerDayUsd,
+          independentSeeds: summary.independentSeeds,
+          runSeedStrategy: summary.runSeedStrategy,
+        },
+        result: {
+          expectedNetUsd: summary.expectedNetUsd,
+          medianNetUsd: summary.medianNetUsd,
+          evalPassRatePct: summary.evalPassRatePct,
+          payoutSuccessRatePct: summary.payoutSuccessRatePct,
+          stopOutRatePct: summary.stopOutRatePct,
+          avgAssumedPaidNetPayoutUsd: summary.avgAssumedPaidNetPayoutUsd,
+          avgGrossPayoutsReceivedUsd: summary.avgGrossPayoutsReceivedUsd,
+          payoutReceiptAssumption: summary.payoutReceiptAssumption,
+          cashAccountingDisclosure: summary.cashAccountingDisclosure,
+          avgPayoutsPerRun: summary.avgPayoutsPerRun,
+          incompleteCount: summary.incompleteCount,
+          meanCi95LowUsd: summary.meanCi95LowUsd,
+          meanCi95HighUsd: summary.meanCi95HighUsd,
+        },
+        versions: { app: APP_VERSION, engine: ENGINE_VERSION },
+      },
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runNonce é o
+    // gatilho; summary e inputs vêm do mesmo render da execução.
+  }, [runNonce, summary]);
 
   // R6 · snapshot das opções para evidência do cenário salvo (estável:
   // igualdade por JSON evita loop de setState no App).
@@ -432,6 +536,7 @@ export function MonteCarloModule({
           <div className="text-xs text-slate-500 dark:text-slate-400">
             {kpi.expectedNetLabel}
           </div>
+          <HedgeStatusTag firmId={firm.firmId} className="mt-1" />
           <div
             className={`mt-1.5 font-mono text-2xl font-bold tabular-nums ${
               kpi.expectedNetIsPositive
@@ -496,6 +601,7 @@ export function MonteCarloModule({
           <div className="text-xs text-slate-500 dark:text-slate-400">
             Desembolso Real P95 (Taxa + Corretora)
           </div>
+          <HedgeStatusTag firmId={firm.firmId} className="mt-1" />
           <div className="mt-1.5 font-mono text-2xl font-bold tabular-nums text-slate-900 dark:text-slate-50">
             {kpi.p95Outlay}
           </div>
@@ -955,6 +1061,7 @@ export function MonteCarloModule({
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
                   Percentis diários (P10/P50/P90) · {kpi.statDisclosure}
                 </p>
+                <HedgeStatusTag firmId={firm.firmId} className="mt-1" />
               </div>
 
               <div className="flex flex-wrap items-center gap-3 text-[11px]">
@@ -1188,7 +1295,7 @@ export function MonteCarloModule({
                   {summary.journeyMode === 'lifecycle' && (
                     <tr>
                       <td className="px-6 py-3.5 font-semibold text-emerald-600 dark:text-emerald-400">
-                        Payouts da Jornada (por evento · bruto ao trader)
+                        Payouts líquidos assumidos pagos (por jornada)
                       </td>
                       <td className="px-4 py-3.5 text-right font-mono tabular-nums text-slate-700 dark:text-slate-200">
                         {summary.avgPayoutsPerRun.toFixed(2)} / jornada
@@ -1198,8 +1305,9 @@ export function MonteCarloModule({
                       </td>
                       <td className="px-6 py-3.5 text-right font-mono tabular-nums text-slate-700 dark:text-slate-200">
                         {summary.payoutCount > 0
-                          ? formatUsd(summary.avgGrossPayoutsReceivedUsd / Math.max(1, summary.avgPayoutsPerRun), true)
+                          ? formatUsd(summary.avgAssumedPaidNetPayoutUsd / Math.max(1, summary.avgPayoutsPerRun), true)
                           : '—'}
+                        <span className="sr-only">{summary.payoutReceiptAssumption}: {summary.cashAccountingDisclosure}</span>
                       </td>
                     </tr>
                   )}

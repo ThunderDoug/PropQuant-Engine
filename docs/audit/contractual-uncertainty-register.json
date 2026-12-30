@@ -1,0 +1,1217 @@
+{
+  "registerId": "lucid-contractual-uncertainty-register",
+  "stage": "E",
+  "title": "Lucid — registro central de incerteza contratual",
+  "firm": "lucid-trading",
+  "contractVersion": "2026.11",
+  "effectiveDate": "2026-11-01",
+  "collectedAt": "2026-12-10",
+  "lastVerifiedAt": "2026-12-10",
+  "statusVocabulary": [
+    "conflict",
+    "missing",
+    "technical_default",
+    "unresolved",
+    "resolved"
+  ],
+  "statusVocabularyNotes": "Vocabulário do REGISTRO (JSON), independente do enum de código VerificationStatus. \"not_applicable\" do briefing é mapeado para \"resolved\" com nota quando a regra não se aplica; nenhum campo do código foi estendido. \"unresolved\" cobre missing-de-interpretação e pendências de origem; \"missing\" = fonte inexistente para a regra. Cada entrada documenta o mapeamento na decisão.",
+  "rules": [
+    "NUNCA resolver conflitos por cronologia ou votação (regra central Stage E).",
+    "NUNCA converter ausência em ilimitado (capUsd null ≠ unlimited).",
+    "NUNCA promover verified sem fonte oficial própria.",
+    "Preservar todos os60 presets e os registros validados — este registro NÃO altera dados de simulação.",
+    "Cada entrada referencia evidências reais que resolvem nos programas."
+  ],
+  "entries": [
+    {
+      "id": "unc-luciddaily-eval-consistency",
+      "firm": "lucid-trading",
+      "program": "luciddaily",
+      "accountSize": null,
+      "facet": "consistency",
+      "field": "phases.evaluation.consistencyPct",
+      "currentStatus": "conflict",
+      "question": "Qual percentual de consistência da Avaliação do LucidDaily vale contratualmente:50% (artigo de eval, \"No Consistency Percentage\" no funded) vs40% standard (artigo de customization)? Piso mínimo de dias (≥2 para baseline50%) publicado apenas para o baseline.",
+      "evidenceRefs": [
+        "ev-luciddaily-eval-15996664",
+        "ev-luciddaily-consist-15998336",
+        "ev-luciddaily-custom-16033858"
+      ],
+      "conflictingEvidenceRefs": [
+        "ev-luciddaily-eval-15996664",
+        "ev-luciddaily-consist-15998336",
+        "ev-luciddaily-custom-16033858"
+      ],
+      "affectedPresetIds": [],
+      "financialImpact": "Sem fonte publicada de probabilidade de breach ou distribuição de maior dia por trade, o efeito é apenas qualitativo: o critério \"maior dia vs percentual\" torna-se mais estrito quando o percentual é menor (40% exige dias menores que50%), elevando o risco de breach em volatilidade idêntica — NENHUM número quantificável sem dados de trade; cenários em sensitivityScenarios (fora dos presets).",
+      "operationalImpact": "Bloqueia qualquer preset LucidDaily (0 no catálogo); status explícito \"conflict\" em todos os4 sizes; impede gates que dependem de evaluation.consistencyPct; impede simulação do Daily.",
+      "resolutionOptions": [
+        {
+          "option": "A — só fonte eval (50%) é aplicável",
+          "description": "Se a personalização é add-on adquirido por algumas contas (customization é \"purchased\") e a fonte de eval documenta o estado padrão.",
+          "status": "not_adopted — sem declaração de escopo nas fontes"
+        },
+        {
+          "option": "B — só fonte customization (40%) é aplicável",
+          "description": "Se o artigo de configuração reflete a configuração padrão do programa (note \"40% (standard)\").",
+          "status": "not_adopted — \"standard\" na fonte = configuração padrão do add-on/compra, não do programa; nenhuma fonte estabelece isso"
+        },
+        {
+          "option": "C — ambas se aplicam em estados diferentes",
+          "description": "50% = estado sem add-on;40% = estado com add-on (customization usa \"purchased\"). Exigiria que a personalização fosse um add-on com configuração de consistência — fee do add-on não publicado na loja (store search=add-on → []).",
+          "status": "insufficient_evidence — aplicabilidade comercial não estabelecida"
+        },
+        {
+          "option": "D — conflito permanece sem arbitragem",
+          "description": "Nenhuma fonte declara supersededBy/superseded/obsolete, nem escopo de configuração; cronologia NÃO é mecanismo de resolução.",
+          "status": "ADOPTED — Outcome D (Stage E)"
+        }
+      ],
+      "resolutionDecision": "Outcome D (Stage E,2026-12-10) — conflito permanece sem arbitragem; nenhuma fonte promovida; nenhum preset criado.",
+      "decisionRationale": "Reconferido em 2026-12-22: o artigo de customização (16033858) trata 30%, 40% e 50% como opções de compra, com 40% padrão; o de consistência (15998336) diz 50% sem citar opção, e o piso de drawdown também depende da configuração. A leitura de \"opção de compra\" é a mais provável, mas I4 continua não resolvida: nenhuma fonte declara qual texto prevalece, e cronologia ou votação entre artigos continuam proibidas como critério.",
+      "lastVerifiedAt": "2026-12-22",
+      "nextAction": "Perguntar à Lucid se o LucidDaily padrão exige 40% e se 50% só vale com o adicional; até a resposta, nenhum preset.",
+      "ownerStatus": "pending_user_decision"
+    },
+    {
+      "id": "unc-luciddaily-reset-clock",
+      "firm": "lucid-trading",
+      "program": "luciddaily",
+      "accountSize": null,
+      "facet": "resetClock",
+      "field": "phases.evaluation.dailyLossResetClock.clockStatus",
+      "currentStatus": "technical_default",
+      "question": "Horário de reset do Daily Loss do Daily: nenhum artigo do Daily publica o horário. O default técnico \"17:00 America/New_York\" NUNCA pode virar verified sem fonte própria (17:00 é artefato do contrato do Pro, não evidência).",
+      "evidenceRefs": [
+        "ev-lucid-times-11404729-daily-excluded"
+      ],
+      "conflictingEvidenceRefs": [],
+      "affectedPresetIds": [],
+      "financialImpact": "Reclassificação do reset alteraria a janela de perda máxima diária usada no cálculo de breach em backtest — sem efeito enquanto o Daily não é simulável; valor econômico =0 enquanto houver lock.",
+      "operationalImpact": "Impede verified do campo; qualquer tentativa de promover o horário sem fonte é reprovada pelo teste de status; Daily permanece sem presets.",
+      "resolutionOptions": [
+        {
+          "option": "A — manter technical_default",
+          "description": "Campo documentado como default técnico, não evidência.",
+          "status": "ADOPTED"
+        },
+        {
+          "option": "B — promover para verified com fonte do Pro",
+          "description": "PROIBIDO — o horário do Pro não é evidência do Daily (regra central).",
+          "status": "prohibited"
+        },
+        {
+          "option": "C — coletar artigo próprio do Daily",
+          "description": "Buscar fonte oficial com horário de reset do Daily.",
+          "status": "available_not_yet_found"
+        }
+      ],
+      "resolutionDecision": "Mantido technical_default (Stage E reclassificou e verificou: permanece correto).",
+      "decisionRationale": "Stage E revisou as fontes: nenhum artigo do Daily (payouts, times, FAQ, activities) publica horário de reset; times article EXCLUDE Daily explicitamente (ev-lucid-times-…-daily-excluded). Não é missing de regra — é default técnico declarado como tal.",
+      "lastVerifiedAt": "2026-12-10",
+      "nextAction": "Procurar fonte oficial específica de reset clock do Daily; se não existir, manter technical_default indefinidamente.",
+      "ownerStatus": "preserved"
+    },
+    {
+      "id": "unc-luciddaily-weekend-holding",
+      "firm": "lucid-trading",
+      "program": "luciddaily",
+      "accountSize": null,
+      "facet": "weekendHolding",
+      "field": "phases.evaluation.weekendHoldingRestricted",
+      "currentStatus": "missing",
+      "question": "Overnight/weekend holding do Daily não publicado (artigo de horários exclui Daily; FAQ cobre Pro/Flex/Direct apenas).",
+      "evidenceRefs": [],
+      "conflictingEvidenceRefs": [],
+      "affectedPresetIds": [],
+      "financialImpact": "Posições de fim de semana afetam exposição a gaps de domingo→segunda — sem dado, não há como estimar custo esperado de gap; impacto apenas qualitativo (risco não modelado).",
+      "operationalImpact": "Campo missing documentado com refs vazias; nenhum preset Daily existe para carregá-lo; não bloqueia outros programas.",
+      "resolutionOptions": [
+        {
+          "option": "A — manter missing",
+          "description": "Ausência explícita sem inferência de outro programa.",
+          "status": "ADOPTED"
+        },
+        {
+          "option": "B — inferir do Pro/Flex",
+          "description": "PROIBIDO — nunca inferir regra de outro tamanho/programa.",
+          "status": "prohibited"
+        }
+      ],
+      "resolutionDecision": "Mantido missing (Stage E: permanece sem fonte).",
+      "decisionRationale": "Buscas Stage E não encontraram regra de weekend do Daily; FAQ explícito não cobre Daily.",
+      "lastVerifiedAt": "2026-12-10",
+      "nextAction": "Monitorar publicação de artigo do Daily sobre weekend/overnight.",
+      "ownerStatus": "preserved"
+    },
+    {
+      "id": "unc-luciddaily-addon-fees",
+      "firm": "lucid-trading",
+      "program": "luciddaily",
+      "accountSize": null,
+      "facet": "pricing",
+      "field": "addOnFees.consistency",
+      "currentStatus": "missing",
+      "question": "Fee do add-on \"Consistency Percentage\" (opções30/40/50, página customization) não é publicado como produto na loja (store search=add-on → []; search=consistency → []) — impossível estabelecer aplicabilidade comercial (preço/config padrão por checkout).",
+      "evidenceRefs": [
+        "ev-luciddaily-store-2026-12",
+        "ev-luciddaily-custom-16033858"
+      ],
+      "conflictingEvidenceRefs": [],
+      "affectedPresetIds": [],
+      "financialImpact": "Sem preço não há como modelar custo-benefício do add-on nem classificar \"standard\" como default contratual; efeito econômico do add-on (menor breach vs custo) é não quantificável.",
+      "operationalImpact": "Alimenta diretamente o Outcome D do conflito de consistência (Outcome C ficou insustentável); campo permanece sem registro em preset.",
+      "resolutionOptions": [
+        {
+          "option": "A — mantém missing",
+          "description": "Sem fee publicado, sem classificação.",
+          "status": "ADOPTED"
+        },
+        {
+          "option": "B — listar fee pela página de customização",
+          "description": "PROIBIDO — a página não publica preço; inventar fee = violação.",
+          "status": "prohibited"
+        }
+      ],
+      "resolutionDecision": "Mantido missing; usado como evidência NEGATIVA no Outcome D (não como resolução).",
+      "decisionRationale": "Duas buscas de loja retornaram vazio em2026-12-10; a página de customização descreve opções sem preço.",
+      "lastVerifiedAt": "2026-12-10",
+      "nextAction": "Re-verificar loja/publicação de pricing do add-on em futuras auditorias.",
+      "ownerStatus": "preserved"
+    },
+    {
+      "id": "unc-luciddirect-payout-tier-6plus",
+      "firm": "lucid-trading",
+      "program": "luciddirect",
+      "accountSize": null,
+      "facet": "maxPayoutUsd",
+      "field": "phases.evaluation.maxPayoutUsd.tier6Plus",
+      "currentStatus": "unresolved",
+      "question": "Qual o teto de uma possível6ª+ solicitação de payout? Estrutura ATUAL: Payout5 = máximo (\"maximum payout level\"/\"final payout\" → move-to-live;16558826) — não existe6ª. Estrutura LEGADA: \"sixth and final LucidDirect payout\" (13425070) com teto NÃO publicado. Intervalo [6,∞) = unresolved com capUsd null — NUNCA \"ilimitado\". Sub-abertos: gross vs withdrawable, split antes/depois do teto, efeito no drawdown, frequência por tier.",
+      "evidenceRefs": [
+        "ev-luciddirect-payouts-12890164",
+        "ev-luciddirect-live-new-16558826",
+        "ev-luciddirect-live-legacy-13425070"
+      ],
+      "conflictingEvidenceRefs": [],
+      "affectedPresetIds": [
+        "lucid-trading-luciddirect-25k",
+        "lucid-trading-luciddirect-50k",
+        "lucid-trading-luciddirect-100k",
+        "lucid-trading-luciddirect-150k"
+      ],
+      "financialImpact": "Determina o teto superior de saques antes do move-to-live; sem cap publicado para [6+] o acúmulo além da5ª é não quantificado — cenários A/B/C em sensitivityScenarios delimitam o espaço SEM assumir valor (C é hipotético e explicitamente não contratual).",
+      "operationalImpact": "Nenhum preset carrega teto pós-5º (proibição respeitada); artefato LUCID_DIRECT_PAYOUT_TIERS documenta os3 intervalos por tamanho com status; limita análises de renda máxima à5ª solicitação na estrutura atual.",
+      "resolutionOptions": [
+        {
+          "option": "A — artigo com teto da6ª (legado)",
+          "description": "Publicação do cap da solicitação final legada.",
+          "status": "available_not_published"
+        },
+        {
+          "option": "B — declaração de escopo da tabela \"Payouts4-5\"",
+          "description": "Se uma fonte disser que a tabela se estende indefinidamente — NÃO publicado; não presumir.",
+          "status": "not_published"
+        },
+        {
+          "option": "C — assumir ilimitado",
+          "description": "PROIBIDO — ausência nunca vira ilimitado.",
+          "status": "prohibited"
+        },
+        {
+          "option": "D — manter unresolved no intervalo [6,∞)",
+          "description": "Representação fiel: capUsd null + status unresolved + sub-abertos listados.",
+          "status": "ADOPTED"
+        }
+      ],
+      "resolutionDecision": "UNRESOLVED-NOT-UNLIMITED (Stage E): estrutura atual = máximo5 (evidência nova16558826); legado =6ª final sem teto publicado (13425070); artefato de tiers commitado com [6,∞) unresolved.",
+      "decisionRationale": "Duas evidências novas coletadas em2026-12-10 convergem: a \"tabela sem continuação\" do preset coincide com o máximo5 da estrutura atual; a6ª existia apenas no legado e seu cap nunca foi publicado. Converter null em ilimitado seria certeza contratual falsa.",
+      "lastVerifiedAt": "2026-12-10",
+      "nextAction": "Monitorar documentação de payouts/live; se publicarem teto da6ª legada ou regra nova, atualizar o artefato e este registro.",
+      "ownerStatus": "preserved_pending_source"
+    },
+    {
+      "id": "unc-luciddirect-25k-mll-listing",
+      "firm": "lucid-trading",
+      "program": "luciddirect",
+      "accountSize": 25000,
+      "facet": "drawdownAmountUsd",
+      "field": "phases.evaluation.drawdownAmountUsd",
+      "currentStatus": "resolved",
+      "question": "Listing25K ($329, TDV/NT) declara Max Loss Limit $1.500; as duas tabelas oficiais declaram $1.000.",
+      "evidenceRefs": [
+        "ev-luciddirect-drawdown-12890192",
+        "ev-luciddirect-funded-12890148"
+      ],
+      "conflictingEvidenceRefs": [
+        "ev-luciddirect-store-2026-12"
+      ],
+      "affectedPresetIds": [
+        "lucid-trading-luciddirect-25k"
+      ],
+      "financialImpact": "$500 de distância no piso de perda do preset — a escolha $1.000 preserva o custo de breach oficial; o listing, se fosse válido, reduziria o buffer de $500 (decisão já tomada e auditada na Stage C).",
+      "operationalImpact": "Presets registram $1.000 (verified, duas fontes oficiais); listing descartado como canal de preço; divergência documentada em verificationNotes e divergences do coverage.",
+      "resolutionOptions": [
+        {
+          "option": "A — tabelas oficiais ($1.000)",
+          "description": "Duas fontes oficiais concordam; listing é cópia de catálogo.",
+          "status": "ADOPTED"
+        },
+        {
+          "option": "B — listing ($1.500)",
+          "description": "Cópia de catálogo sem status de regra; não é fonte oficial.",
+          "status": "rejected"
+        }
+      ],
+      "resolutionDecision": "Resolvido: $1.000 (verified por duas fontes oficiais); listing não promovido.",
+      "decisionRationale": "Duas tabelas oficiais independentes (funded + drawdown) dizem $1.000; precedência de help center sobre cópia de listagem; NUNCA por cronologia.",
+      "lastVerifiedAt": "2026-12-10",
+      "nextAction": "Nenhum — decisão histórica preservada; revisar se o listing mudar.",
+      "ownerStatus": "resolved"
+    },
+    {
+      "id": "unc-luciddirect-trading-days-listing",
+      "firm": "lucid-trading",
+      "program": "luciddirect",
+      "accountSize": null,
+      "facet": "targets",
+      "field": "phases.evaluation.minTradingDays",
+      "currentStatus": "unresolved",
+      "question": "Listing25K declara \"Trading Days:8/10\"; os artigos oficiais de payouts do Direct não exigem dias mínimos (min500, split90, sem janela, sem min days). Origem publicada desse \"8/10\" não identificada — campo do preset permanece0 (ausência de exigência oficial, não zero silencioso).",
+      "evidenceRefs": [
+        "ev-luciddirect-payouts-12890164"
+      ],
+      "conflictingEvidenceRefs": [
+        "ev-luciddirect-store-2026-12"
+      ],
+      "affectedPresetIds": [
+        "lucid-trading-luciddirect-25k",
+        "lucid-trading-luciddirect-50k",
+        "lucid-trading-luciddirect-100k",
+        "lucid-trading-luciddirect-150k"
+      ],
+      "financialImpact": "Se8/10 fosse contratual, cada solicitação exigiria8-10 dias de trade antes do saque — atraso de caixa de ~1-3 semanas por payout vs preset atual sem espera; sem valor esperado publicado de frequência de trading o efeito é qualitativo (não quantificado).",
+      "operationalImpact": "preset minTradingDays=0 nos4 tamanhos com origem documentada como ausência; listing mantido como divergência; se resolvido para8/10, muda o cadence de saques de todos os presets Direct.",
+      "resolutionOptions": [
+        {
+          "option": "A — artigo de payouts com requisito de dias",
+          "description": "Fonte oficial exigindo min days por solicitação.",
+          "status": "not_published"
+        },
+        {
+          "option": "B — escopo do listing (ex.: só evaluation)",
+          "description": "Declarar que8/10 pertence a outro escopo.",
+          "status": "not_published"
+        },
+        {
+          "option": "C — aplicar8/10 ao preset",
+          "description": "PROIBIDO sem fonte oficial.",
+          "status": "prohibited"
+        },
+        {
+          "option": "D — manter0 + origem não publicada",
+          "description": "Ausência oficial registrada; listing como divergência.",
+          "status": "ADOPTED"
+        }
+      ],
+      "resolutionDecision": "Mantido0 (origem \"8/10\" não publicada; ausência ≠ zero silencioso — origem documentada).",
+      "decisionRationale": "Nenhum artigo oficial do Direct menciona min days; o listing não é fonte de regra; adotar8/10 seria inferir regra de canal de preço.",
+      "lastVerifiedAt": "2026-12-10",
+      "nextAction": "Monitorar artigos de payouts do Direct por requisito de dias.",
+      "ownerStatus": "preserved_pending_source"
+    },
+    {
+      "id": "unc-luciddirect-live-structure-terms",
+      "firm": "lucid-trading",
+      "program": "luciddirect",
+      "accountSize": null,
+      "facet": "payouts",
+      "field": "phases.evaluation.payoutStructure.liveTransition",
+      "currentStatus": "unresolved",
+      "question": "move-to-live: threshold \"significant amount\" não quantificado; \"at the discretion of the Lucid risk team\"; caps de live funding ($4.000/$8.000/$16.000) publicados apenas na estrutura LEGADA; live cashout50% + split90/10; cooldown2 sem. Critério exato de transição não publicado na estrutura atual.",
+      "evidenceRefs": [
+        "ev-luciddirect-live-new-16558826",
+        "ev-luciddirect-live-legacy-13425070"
+      ],
+      "conflictingEvidenceRefs": [],
+      "affectedPresetIds": [
+        "lucid-trading-luciddirect-25k",
+        "lucid-trading-luciddirect-50k",
+        "lucid-trading-luciddirect-100k",
+        "lucid-trading-luciddirect-150k"
+      ],
+      "financialImpact": "Determina o valor de funding live após5 payouts (simulated profits) — caps legados dão teto conhecido ($4k/8k/16k) só para contas legadas; na estrutura atual o montante não quantificado → transição de renda pós-funded não modelável com precisão.",
+      "operationalImpact": "Nenhum preset modela a fase live (fora do escopo do catálogo de evaluations); documentação registrada em evidências; não bloqueia presets existentes.",
+      "resolutionOptions": [
+        {
+          "option": "A — artigo com threshold quantificado",
+          "description": "Publicação do \"significant amount\" por tamanho.",
+          "status": "not_published"
+        },
+        {
+          "option": "B — aplicar caps legados ao atual",
+          "description": "PROIBIDO — misturar estruturas sem fonte.",
+          "status": "prohibited"
+        },
+        {
+          "option": "C — registrar unresolved",
+          "description": "Evidências coletadas + lacuna explícita.",
+          "status": "ADOPTED"
+        }
+      ],
+      "resolutionDecision": "Unresolved documentado com as duas estruturas (atual vs legada) em evidências separadas.",
+      "decisionRationale": "As duas páginas convivem sem declaração de escopo de cap live atual; misturar seria inferir.",
+      "lastVerifiedAt": "2026-12-10",
+      "nextAction": "Publicação de cap live atual → atualizar registro e evidências.",
+      "ownerStatus": "preserved_pending_source"
+    },
+    {
+      "id": "unc-lucidpro-25k-dll",
+      "firm": "lucid-trading",
+      "program": "lucidpro",
+      "accountSize": 25000,
+      "facet": "dailyLoss",
+      "field": "phases.evaluation.dailyLossAmountUsd",
+      "currentStatus": "conflict",
+      "question": "A conta funded LucidPro 25K comprada com o DLL ligado tem limite diário de $600 (artigo 12890069) ou nenhum (artigo 12890122)?",
+      "evidenceRefs": [
+        "ev-lucidpro-dll-12890122",
+        "ev-lucidpro-funded-12890069"
+      ],
+      "conflictingEvidenceRefs": [
+        "ev-lucidpro-dll-12890122",
+        "ev-lucidpro-funded-12890069"
+      ],
+      "affectedPresetIds": [],
+      "financialImpact": "Distância $600 entre as leituras do piso de perda diária do25K — impacto de breach de $600/dia se a leitura errada fosse usada; presets evitam o problema excluindo o tamanho (preset:null).",
+      "operationalImpact": "25K Pro fora do catálogo (exclusão por conflito, Stage C/Stage D); gates de DLL reprovam $0+verified — exclusão é a única saída honesta sem arbitragem.",
+      "resolutionOptions": [
+        {
+          "option": "A — artigo eval ($0)",
+          "description": "Tabela \"Daily Loss Limit\" sem linha25K ou $0.",
+          "status": "conflicting_with_B"
+        },
+        {
+          "option": "B — artigo funded ($600)",
+          "description": "Tabela funded com $600.",
+          "status": "conflicting_with_A"
+        },
+        {
+          "option": "C — excluir25K do catálogo",
+          "description": "Nenhum valor atribuído; tamanho preservado como excluded.",
+          "status": "ADOPTED (Stage C/D)"
+        },
+        {
+          "option": "D — escolher fonte por preferência",
+          "description": "PROIBIDO — arbitragem sem fonte de desempate.",
+          "status": "prohibited"
+        }
+      ],
+      "resolutionDecision": "Preservado como conflito;25K excluído do catálogo (preset:null) — nenhuma fonte promovida.",
+      "decisionRationale": "Reconferido em 2026-12-22: os dois artigos oficiais continuam discordando. O de customização (16226068) garante que, com o DLL desligado, não há limite em nenhuma fase, mas essa versão custa mais e o preço não é publicado.",
+      "lastVerifiedAt": "2026-12-22",
+      "nextAction": "Obter resposta escrita da Lucid, ou o preço oficial do 25K com DLL desligado; até lá o 25K segue fora do catálogo.",
+      "ownerStatus": "preserved"
+    },
+    {
+      "id": "unc-lucidpro-position-limits-units",
+      "firm": "lucid-trading",
+      "program": "lucidpro",
+      "accountSize": null,
+      "facet": "positionLimits",
+      "field": "phases.evaluation.positionLimits",
+      "currentStatus": "conflict",
+      "question": "Homepage: \"2 micro or20 nano\"; artigo eval: \"2 mini or20 micros\" — mesma posição máxima em unidades diferentes (micro/nano vs mini/micro).",
+      "evidenceRefs": [
+        "ev-lucid-home-2026-12",
+        "ev-lucidpro-eval-12890029"
+      ],
+      "conflictingEvidenceRefs": [
+        "ev-lucid-home-2026-12",
+        "ev-lucidpro-eval-12890029"
+      ],
+      "affectedPresetIds": [
+        "lucid-trading-lucidpro-50k",
+        "lucid-trading-lucidpro-100k",
+        "lucid-trading-lucidpro-150k"
+      ],
+      "financialImpact": "A unidade muda o capital em risco por posição em ~10x (mini vs micro) — limite errado superestimaria exposição máxima em10x; sem conversão publicada entre as fontes, nenhum valor é convertido nos presets (campo bruto preservado).",
+      "operationalImpact": "3 presets Pro carregam o campo bruto sem unidade reconciliada; nenhum gate de simulação depende de positionLimits nesta etapa;25K já excluído por DLL.",
+      "resolutionOptions": [
+        {
+          "option": "A — homepage como fonte",
+          "description": "Unidades micro/nano.",
+          "status": "conflicting_with_B"
+        },
+        {
+          "option": "B — artigo eval como fonte",
+          "description": "Unidades mini/micro.",
+          "status": "conflicting_with_A"
+        },
+        {
+          "option": "C — manter campo bruto sem conversão",
+          "description": "Sem arbitragem; risco documentado.",
+          "status": "ADOPTED"
+        },
+        {
+          "option": "D — converter unidades",
+          "description": "PROIBIDO — conversão sem fator publicado.",
+          "status": "prohibited"
+        }
+      ],
+      "resolutionDecision": "Conflito de unidade preservado; campo bruto nos presets sem conversão; nenhum número inventado.",
+      "decisionRationale": "Duas fontes oficiais com unidades incompatíveis e sem fator de conversão publicado; Stage D (D7) confirmou que os gates atuais não dependem da unidade.",
+      "lastVerifiedAt": "2026-12-10",
+      "nextAction": "Fonte que unifique unidades (ou declare escopo de cada tabela).",
+      "ownerStatus": "preserved"
+    },
+    {
+      "id": "unc-lucidpro-refund",
+      "firm": "lucid-trading",
+      "program": "lucidpro",
+      "accountSize": null,
+      "facet": "refundPolicy",
+      "field": "refundOnFirstPayout",
+      "currentStatus": "unresolved",
+      "question": "refundOnFirstPayout = \"unverified\" nos presets Pro: a política de reembolso firm-wide (artigo11-nov-2026) está registrada apenas nos escopos Direct/Daily para NÃO alterar outputs Pro existentes; aplicá-la às fases Pro mudaria presets e exige autorização.",
+      "evidenceRefs": [
+        "ev-lucid-fees-11404620"
+      ],
+      "conflictingEvidenceRefs": [],
+      "affectedPresetIds": [
+        "lucid-trading-lucidpro-50k",
+        "lucid-trading-lucidpro-100k",
+        "lucid-trading-lucidpro-150k"
+      ],
+      "financialImpact": "Aplicar a política alteraria o campo de reembolso dos presets (status, não valor) — efeito econômico indireto: cláusula de reembolso passa a constar em fase2/3 (proteção ao comprador); sem valor numérico associado.",
+      "operationalImpact": "Campo permanece unverified nos3 presets Pro; mudança de status exigiria re-auditoria dos presets Pro (não autorizada na Stage E).",
+      "resolutionOptions": [
+        {
+          "option": "A — aplicar política firm-wide aos presets Pro",
+          "description": "Mudaria status dos registros Pro — requer autorização explícita.",
+          "status": "needs_authorization"
+        },
+        {
+          "option": "B — manter unverified",
+          "description": "Nada muda; escopo preservado.",
+          "status": "ADOPTED"
+        }
+      ],
+      "resolutionDecision": "Mantido unverified (Stage E não altera registros Pro existentes — fora do escopo autorizado).",
+      "decisionRationale": "Stage E pode INVESTIGAR e REGISTRAR, mas não alterar presets Pro; a política existe e está documentada em outros escopos — a lacuna é de aplicação, não de fonte.",
+      "lastVerifiedAt": "2026-12-10",
+      "nextAction": "Autorização do usuário para propagar a política firm-wide aos presets Pro/Flex (mudaria preset → re-auditoria necessária).",
+      "ownerStatus": "needs_user_authorization"
+    },
+    {
+      "id": "unc-lucidflex-refund",
+      "firm": "lucid-trading",
+      "program": "lucidflex",
+      "accountSize": null,
+      "facet": "refundPolicy",
+      "field": "refundOnFirstPayout",
+      "currentStatus": "unresolved",
+      "question": "refundOnFirstPayout = \"unverified\" nos presets Flex — mesma lacuna de aplicação da política firm-wide (registrada só em Direct/Daily por escopo).",
+      "evidenceRefs": [],
+      "conflictingEvidenceRefs": [],
+      "affectedPresetIds": [
+        "lucid-trading-lucidflex-25k",
+        "lucid-trading-lucidflex-50k",
+        "lucid-trading-lucidflex-100k",
+        "lucid-trading-lucidflex-150k"
+      ],
+      "financialImpact": "Igual ao Pro: mudança de status sem valor numérico; reembolso em fase2 documentado apenas se aplicado por autorização.",
+      "operationalImpact": "4 presets Flex com campo unverified; preservação total dos registros Stage B/C.",
+      "resolutionOptions": [
+        {
+          "option": "A — aplicar política firm-wide aos presets Flex",
+          "description": "Requer autorização + re-auditoria.",
+          "status": "needs_authorization"
+        },
+        {
+          "option": "B — manter unverified",
+          "description": "Escopo preservado.",
+          "status": "ADOPTED"
+        }
+      ],
+      "resolutionDecision": "Mantido unverified (mesma razão do Pro).",
+      "decisionRationale": "Autorização de Stage E cobre investigação/registro, não alteração de registros Pro/Flex.",
+      "lastVerifiedAt": "2026-12-10",
+      "nextAction": "Autorização do usuário (junto com o Pro, se desejado).",
+      "ownerStatus": "needs_user_authorization"
+    },
+    {
+      "id": "unc-lucidflex-dll-on-amounts",
+      "firm": "lucid-trading",
+      "program": "lucidflex",
+      "accountSize": null,
+      "facet": "dailyLoss",
+      "field": "phases.evaluation.dailyLossAmountUsd.dllOn",
+      "currentStatus": "missing",
+      "question": "Aditivo \"DLL ON\" do Flex: a página de customização documenta as CONFIGS (DLL ON/OUT por tamanho) mas os VALORES da DLL ON por fase não são publicados (problema conhecido \"DLL Flex\" da Stage A — publicação de valores pendente).",
+      "evidenceRefs": [
+        "ev-lucidflex-custom-16226050"
+      ],
+      "conflictingEvidenceRefs": [],
+      "affectedPresetIds": [
+        "lucid-trading-lucidflex-25k",
+        "lucid-trading-lucidflex-50k",
+        "lucid-trading-lucidflex-100k",
+        "lucid-trading-lucidflex-150k"
+      ],
+      "financialImpact": "Sem valores da DLL ON não há como quantificar o pior caso de perda diária com o aditivo ativo — exposição diária extra não modelada; limitação registrada nos4 presets.",
+      "operationalImpact": "Presets Flex registram apenas a DLL base; campo dllOn ausente por falta de fonte; nenhum default silencioso aplicado.",
+      "resolutionOptions": [
+        {
+          "option": "A — publicação de valores DLL ON",
+          "description": "Artigo com valores por fase/tamanho.",
+          "status": "not_published"
+        },
+        {
+          "option": "B — inferir valores da DLL base",
+          "description": "PROIBIDO — aditivo pode alterar o valor.",
+          "status": "prohibited"
+        },
+        {
+          "option": "C — manter missing + limitação documentada",
+          "description": "Ausência explícita nos registros.",
+          "status": "ADOPTED"
+        }
+      ],
+      "resolutionDecision": "Mantido missing (Stage E: permanece sem fonte de valores).",
+      "decisionRationale": "Página de customização é a única fonte e não traz valores; nenhum aditivo de valor inventado.",
+      "lastVerifiedAt": "2026-12-10",
+      "nextAction": "Monitorar publicação de valores do aditivo DLL ON.",
+      "ownerStatus": "preserved"
+    },
+    {
+      "firm": "funding-pips",
+      "accountSize": null,
+      "conflictingEvidenceRefs": [],
+      "affectedPresetIds": [
+        "funding-pips-std-100k",
+        "funding-pips-pro-100k",
+        "funding-pips-std-10k",
+        "funding-pips-std-25k",
+        "funding-pips-pro-10k"
+      ],
+      "lastVerifiedAt": "2026-12-21",
+      "ownerStatus": "preserved",
+      "id": "unc-fp-daily-loss-basis",
+      "program": "funding-pips-std",
+      "facet": "dailyLoss",
+      "field": "evaluationRules.dailyLossLimit.methodology",
+      "currentStatus": "resolved",
+      "question": "Qual é a base de referência do daily loss: equity fixo ou maior(saldo, equity) na abertura da sessão (00:00 CEST)? (FP-05)",
+      "evidenceRefs": [
+        "fp-ev-std-terms-2026-12"
+      ],
+      "financialImpact": "Com floating negativo na abertura, a perda medida cresce em |floating| vs equity fixo — exemplos hand-checked em tests/dailyLossMaxBalanceEquity.test.ts: realizada −$3.000 + floating −$2.000 toca o limite de $5.000 (equity_based sobreviveria). Fronteiras ±$0,01 deslocam com o floating.",
+      "operationalImpact": "Modelado como nova metodologia explícita max_balance_equity no motor compartilhado (3A): daily.ts + monteCarlo.ts via computeWorstDailyLossUsd; 10 regras DLL dos 5 presets FP migrados; sem floating informado o comportamento é idêntico a equity_based (bit-idêntico testado). Demais firmantes inalterados (matriz antes/depois testada).",
+      "resolutionOptions": [
+        {
+          "option": "A — manter equity_based com nota de limitação",
+          "description": "Motor subestima a perda quando saldo > equity (floating negativo na abertura).",
+          "status": "rejected — divergente da fórmula oficial (T&C §8b)"
+        },
+        {
+          "option": "B — nova metodologia explícita max_balance_equity (3A)",
+          "description": "Referência max(saldo, equity) na abertura; preserva balance_based/equity_based; default técnico rotulado.",
+          "status": "ADOPTED — reconciliação 3A (commit 230feea)"
+        }
+      ],
+      "resolutionDecision": "Adotada a opção B: metodologia max_balance_equity implementada e testada (matriz saldo>equity, equity>saldo, igualdade, ±floating, fronteiras ±$0,01, reset/DST, paridade MC CRN).",
+      "decisionRationale": "A fórmula maior(saldo, equity) é textual no T&C §8b (fonte oficial). O RÓTULO da metodologia no motor é default técnico, não contrato verificado (decisão 3A): os valores 3%/5% seguem não verificados (unc-fp-daily-loss-limits). Implementação e testes NÃO promovem verificação.",
+      "nextAction": "Ratificação do usuário sobre o default técnico 3A; re-verificação dos limites 3%/5% junto à fonte oficial."
+    },
+    {
+      "firm": "funding-pips",
+      "accountSize": null,
+      "conflictingEvidenceRefs": [],
+      "affectedPresetIds": [
+        "funding-pips-std-100k",
+        "funding-pips-pro-100k",
+        "funding-pips-std-10k",
+        "funding-pips-std-25k",
+        "funding-pips-pro-10k"
+      ],
+      "lastVerifiedAt": "2026-12-22",
+      "ownerStatus": "preserved",
+      "id": "unc-fp-daily-loss-limits",
+      "program": "funding-pips-std",
+      "facet": "dailyLoss",
+      "field": "evaluationRules.dailyLossLimit.amountUsd",
+      "currentStatus": "resolved",
+      "question": "Quais limites diários valem por programa/configuração: Std 3% OU 5% (selecionável no checkout), Pro 3%, Flex 4%? (FP-02)",
+      "evidenceRefs": [
+        "fp-ev-std-terms-2026-12",
+        "fp-ev-std-page-2026-12",
+        "fp-ev-std-help-2026-12"
+      ],
+      "financialImpact": "O limite diário dimensiona o buffer de sobrevivência: 3% vs 5% do Std muda o nº de dias de perda suportados em ~67% (10%/3%≈3,3 dias vs 10%/5%=2 dias de perda máxima). Não quantificável sem a configuração escolhida por conta.",
+      "operationalImpact": "Presets FP modelam Std com 3% ($1.500/5K … $3.000/100K) e Pro com 3% ($300/10K, $3.000/100K) — configuração NÃO confirmada por conta; unverified+nota. Janela reset 00:00 Europe/Berlin modelada (verificado).",
+      "resolutionOptions": [
+        {
+          "option": "A — modelar Std 3% (conservador para daily maior; menos conservador para breach)",
+          "description": "3% é o default rotulado do preset.",
+          "status": "ADOPTED — rótulo unverified, configuração por conta não verificada"
+        },
+        {
+          "option": "B — modelar Std 5%",
+          "description": "Alternativa do checkout; exige seleção por conta.",
+          "status": "not_adopted — sem dado da conta"
+        }
+      ],
+      "resolutionDecision": "Limites confirmados: Standard 3% ou 5% (escolha no checkout; presets = 5%), Pro 3%.",
+      "decisionRationale": "Central de ajuda oficial de 2 Step Standard e 2 Step Pro, conferida em 2026-12-22, publica os valores e a base.",
+      "nextAction": "Nenhuma; reconferir numa nova versão do contrato."
+    },
+    {
+      "firm": "funding-pips",
+      "accountSize": null,
+      "conflictingEvidenceRefs": [
+        "fp-ev-pro-lead-rules-2026-12",
+        "fp-ev-pro-blog-2026-12"
+      ],
+      "affectedPresetIds": [
+        "funding-pips-std-100k",
+        "funding-pips-pro-100k",
+        "funding-pips-std-10k",
+        "funding-pips-std-25k",
+        "funding-pips-pro-10k"
+      ],
+      "lastVerifiedAt": "2026-12-22",
+      "ownerStatus": "preserved",
+      "id": "unc-fp-pro-mindays-date",
+      "program": "funding-pips-pro",
+      "facet": "targets",
+      "field": "evaluationRules.minTradingDays.effectiveDate",
+      "currentStatus": "resolved",
+      "question": "A partir de quando o minDays 0 do Pro vale: 26/Ago/2026 (bestprops) ou 28/Set/2026 (proptradingvibes/prop-memo)? (FP-07)",
+      "evidenceRefs": [
+        "fp-ev-pro-lead-rules-2026-12",
+        "fp-ev-pro-blog-2026-12",
+        "fp-ev-pro-page-2026-12",
+        "fp-ev-pro-help-2026-12"
+      ],
+      "financialImpact": "Min 0 vs 3 dias altera o tempo até elegibilidade de payout (3 dias de atraso de caixa) e a janela de simulação; sem probabilidade publicada o efeito é qualitativo.",
+      "operationalImpact": "Presets Pro modelam minDays 0 (valor ATUAL verificado na página do produto); a DATA de vigência fica em conflito registrado. Nenhuma regra usa a data para gates.",
+      "resolutionOptions": [
+        {
+          "option": "A — 26/Ago/2026",
+          "description": "Data segundo bestprops (terceiro).",
+          "status": "conflicting_with_B"
+        },
+        {
+          "option": "B — 28/Set/2026",
+          "description": "Data segundo proptradingvibes/prop-memo (terceiros).",
+          "status": "conflicting_with_A"
+        },
+        {
+          "option": "C — fonte oficial",
+          "description": "Blog oficial menciona a janela Ago/Set sem data exata.",
+          "status": "insufficient_evidence — conflito preservado (nunca por cronologia/votação)"
+        }
+      ],
+      "resolutionDecision": "Sem dias mínimos no Pro; a data de entrada em vigor não afeta contas compradas hoje.",
+      "decisionRationale": "A página oficial do 2 Step Pro diz \"None Min Trading Days per phase\". O conflito de datas entre terceiros só interessa a contas antigas.",
+      "nextAction": "Nenhuma para contas novas; contas antigas seguem as Legacy Rules."
+    },
+    {
+      "firm": "funding-pips",
+      "accountSize": null,
+      "conflictingEvidenceRefs": [
+        "fp-ev-std-terms-2026-12",
+        "fp-ev-std-objectives-2026-12"
+      ],
+      "affectedPresetIds": [],
+      "lastVerifiedAt": "2026-12-21",
+      "ownerStatus": "preserved",
+      "id": "unc-fp-flex-p2-target",
+      "program": "funding-pips-std",
+      "facet": "targets",
+      "field": "2-Step Flex phase2Target.amountUsd",
+      "currentStatus": "conflict",
+      "question": "O alvo da Fase 2 do 2-Step Flex é 6% (T&C §8c) ou 8% (Trading Objectives)? (FP-11)",
+      "evidenceRefs": [
+        "fp-ev-std-terms-2026-12",
+        "fp-ev-std-objectives-2026-12",
+        "fp-ev-std-home-2026-12"
+      ],
+      "financialImpact": "Flex não está no catálogo (0 presets) — impacto em simulação é zero hoje; se materializado, 6% vs 8% muda o nº de dias de avaliação em ~33%.",
+      "operationalImpact": "Sem preset Flex no catálogo (inventário protegido); conflito registrado para eventual materialização.",
+      "resolutionOptions": [
+        {
+          "option": "A — 6% (T&C §8c)",
+          "description": "Texto legal.",
+          "status": "conflicting_with_B"
+        },
+        {
+          "option": "B — 8% (Trading Objectives)",
+          "description": "Página de objetivos.",
+          "status": "conflicting_with_A"
+        }
+      ],
+      "resolutionDecision": "Conflito PRESERVADO; nenhum preset Flex materializado (sem inventar dados).",
+      "decisionRationale": "T&C e página oficial divergem; regra Stage E proíbe resolução por hierarquia implícita/cronologia.",
+      "nextAction": "Escalar conflito ao suporte oficial antes de qualquer preset Flex."
+    },
+    {
+      "firm": "funding-pips",
+      "accountSize": null,
+      "conflictingEvidenceRefs": [],
+      "affectedPresetIds": [
+        "funding-pips-std-100k",
+        "funding-pips-pro-100k",
+        "funding-pips-std-10k",
+        "funding-pips-std-25k",
+        "funding-pips-pro-10k"
+      ],
+      "lastVerifiedAt": "2026-12-21",
+      "ownerStatus": "preserved",
+      "id": "unc-fp-std-pricing-by-config",
+      "program": "funding-pips-std",
+      "facet": "pricing",
+      "field": "evaluationFeeUsd (list price por configuração diária)",
+      "currentStatus": "unresolved",
+      "question": "Qual a tabela de preços do Std por configuração diária: $36–$544 (3%) vs $44–$652 (5%) — e qual configuração o preço do preset representa? (FP-12)",
+      "evidenceRefs": [
+        "fp-ev-std-page-2026-12",
+        "fp-ev-std-lead-prices-2026-12"
+      ],
+      "financialImpact": "O evaluation fee entra no fôlego de caixa (breakeven de payouts): 50K $349 (página) vs faixas dos terceiros; deltas de até ~20% por tamanho alteram o break-even reportado.",
+      "operationalImpact": "Presets usam os preços da página do produto ($349/50K etc., unverified ⚠); variação por configuração não modelada.",
+      "resolutionOptions": [
+        {
+          "option": "A — preço da página do produto",
+          "description": "Fonte oficial direta do plano.",
+          "status": "ADOPTED — modelo atual (unverified)"
+        },
+        {
+          "option": "B — tabela por configuração (terceiros)",
+          "description": "Levam a preços diferentes por config.",
+          "status": "not_adopted — terceiros não estabelecem preço oficial"
+        }
+      ],
+      "resolutionDecision": "Preço do preset = página do produto, rotulado unverified; divergência de terceiro registrada aqui.",
+      "decisionRationale": "Decisão 1: terceiros (third_party_lead) nunca estabelecem valor; a página oficial do programa é a melhor fonte, mas a variação por configuração permanece não resolvida.",
+      "nextAction": "Confirmar tabela oficial de preços por configuração (checkout)."
+    },
+    {
+      "firm": "funding-pips",
+      "accountSize": null,
+      "conflictingEvidenceRefs": [],
+      "affectedPresetIds": [
+        "funding-pips-std-100k",
+        "funding-pips-pro-100k",
+        "funding-pips-std-10k",
+        "funding-pips-std-25k",
+        "funding-pips-pro-10k"
+      ],
+      "lastVerifiedAt": "2026-12-22",
+      "ownerStatus": "preserved",
+      "id": "unc-fp-on-demand-35",
+      "program": "funding-pips-pro",
+      "facet": "consistency",
+      "field": "payoutCycle.onDemand.consistencyLimitPct",
+      "currentStatus": "resolved",
+      "question": "Como modelar a regra 35% do On Demand (consistência sobre lucro líquido + incrementos 0.5% por pedido até 100%) sem promovê-la a verificada? (FP-10/C-11)",
+      "evidenceRefs": [
+        "fp-ev-pro-objectives-2026-12",
+        "fp-ev-pro-lead-cycles-2026-12",
+        "fp-ev-pro-help-2026-12"
+      ],
+      "financialImpact": "O pedido On Demand deixa de ser limitado a 35% do lucro: passa a alcançar 100%, condicionado a consistência, 7 dias de 0,5% e Striking System.",
+      "operationalImpact": "Perfil FP_ON_DEMAND em fundingPipsPayoutCycles.ts reescrito; não é usado pelos presets.",
+      "resolutionOptions": [
+        {
+          "option": "A — não modelar (fail closed absoluto)",
+          "description": "On Demand segue sem modelo explícito.",
+          "status": "rejected — missão 3B exige modelo explícito configurável"
+        },
+        {
+          "option": "B — modelo explícito rotulado (3B)",
+          "description": "Condições separadas, fail-closed em entradas ausentes, rótulos não promovidos.",
+          "status": "ADOPTED — reconciliação 3B (commit 8134559)"
+        }
+      ],
+      "resolutionDecision": "35% é só a consistência (melhor dia sobre o lucro total, sem reinício no saque); o pedido alcança o lucro todo, com split de 100%.",
+      "decisionRationale": "A central de ajuda (Reward Cycles e Consistency Score) desfaz a leitura anterior de \"35% do lucro + 0,5% por pedido\", que não existe no texto oficial.",
+      "nextAction": "Nenhuma; os presets continuam nos ciclos Weekly/Bi-Weekly."
+    },
+    {
+      "firm": "funding-pips",
+      "accountSize": null,
+      "conflictingEvidenceRefs": [
+        "fp-ev-pro-objectives-2026-12",
+        "fp-ev-pro-lead-rules-2026-12"
+      ],
+      "affectedPresetIds": [
+        "funding-pips-std-100k",
+        "funding-pips-pro-100k",
+        "funding-pips-std-10k",
+        "funding-pips-std-25k",
+        "funding-pips-pro-10k"
+      ],
+      "lastVerifiedAt": "2026-12-22",
+      "ownerStatus": "preserved",
+      "id": "unc-fp-on-demand-striking",
+      "program": "funding-pips-pro",
+      "facet": "payouts",
+      "field": "payoutCycle.onDemand.strikingPct",
+      "currentStatus": "resolved",
+      "question": "O Striking 1% do lucro por trade-idea ainda vale após as mudanças de Set/2026 (remoção de Risk Per Trade Idea/Striking segundo terceiros)? (FP-09/C-7)",
+      "evidenceRefs": [
+        "fp-ev-pro-objectives-2026-12",
+        "fp-ev-pro-blog-2026-12",
+        "fp-ev-pro-lead-rules-2026-12",
+        "fp-ev-pro-help-2026-12"
+      ],
+      "financialImpact": "Se aplicável, pedidos On Demand com trade-idea >1% do lucro seriam rejeitados/reduzidos — efeito de caixa por ciclo não quantificável sem estatística de trade-ideas.",
+      "operationalImpact": "NÃO modelado como gate (unmodeledConditions do perfil FP_ON_DEMAND); registrado para nunca ser esquecido. Nunca inferido.",
+      "resolutionOptions": [
+        {
+          "option": "A — modelar como gate 1%",
+          "description": "Imporia condição não verificada — proibido pela decisão 1.",
+          "status": "not_adopted — condição não verificada"
+        },
+        {
+          "option": "B — registrar como não modelada",
+          "description": "Visível em warnings, nunca gate.",
+          "status": "ADOPTED"
+        }
+      ],
+      "resolutionDecision": "Regra modelada por número de avisos informado: 50% do split no 1º, 20% no 2º, conta encerrada no 3º (ciclo escolhido depois de 7/12/2026).",
+      "decisionRationale": "Tabela oficial em Reward Cycles, com data de corte. O motor não observa trades, então o número de avisos é uma entrada.",
+      "nextAction": "Nenhuma; contas anteriores a 7/12/2026 usam a tabela de 4 avisos."
+    },
+    {
+      "firm": "funding-pips",
+      "accountSize": null,
+      "conflictingEvidenceRefs": [],
+      "affectedPresetIds": [
+        "funding-pips-std-100k",
+        "funding-pips-pro-100k",
+        "funding-pips-std-10k",
+        "funding-pips-std-25k",
+        "funding-pips-pro-10k"
+      ],
+      "lastVerifiedAt": "2026-12-22",
+      "ownerStatus": "preserved",
+      "id": "unc-fp-weekly-60-tier",
+      "program": "funding-pips-pro",
+      "facet": "payouts",
+      "field": "payoutCycle.weekly60.splitPct",
+      "currentStatus": "resolved",
+      "question": "Quais condições governam o tier \"Weekly with 60% split\" (T&C §5.2)? Valor/eligibilidade nunca publicados. (FP-08/C-11)",
+      "evidenceRefs": [
+        "fp-ev-pro-terms-2026-12",
+        "fp-ev-pro-lead-cycles-2026-12",
+        "fp-ev-pro-help-2026-12"
+      ],
+      "financialImpact": "Um tier de 60% reduziria o saque por ciclo em 20pp vs 80% — sem condições publicadas, nenhuma simulação pode assumi-lo.",
+      "operationalImpact": "Perfil FP_STD_WEEKLY substitui o perfil bloqueado; nenhum preset usa o ciclo.",
+      "resolutionOptions": [
+        {
+          "option": "A — inventar elegibilidade (ex.: igual à 80%)",
+          "description": "Fabricaria condições contratuais.",
+          "status": "prohibited — decisão 1"
+        },
+        {
+          "option": "B — tier bloqueado com razão explícita",
+          "description": "Fail closed; registrado.",
+          "status": "ADOPTED"
+        }
+      ],
+      "resolutionDecision": "Weekly 60% existe só no 2 Step Standard: 7 dias corridos após o primeiro trade na Master, sem consistência.",
+      "decisionRationale": "A página oficial do 2 Step Pro lista só Weekly 80% e On Demand 100%; o Weekly 60% aparece, com condições publicadas, apenas na do 2 Step Standard.",
+      "nextAction": "Nenhuma; perfil FP_STD_WEEKLY disponível, sem preset novo."
+    },
+    {
+      "firm": "funding-pips",
+      "accountSize": null,
+      "conflictingEvidenceRefs": [],
+      "affectedPresetIds": [
+        "funding-pips-std-100k",
+        "funding-pips-pro-100k",
+        "funding-pips-std-10k",
+        "funding-pips-std-25k",
+        "funding-pips-pro-10k"
+      ],
+      "lastVerifiedAt": "2026-12-22",
+      "ownerStatus": "preserved",
+      "id": "unc-fp-caps-and-minimums",
+      "program": "funding-pips-std",
+      "facet": "maxPayoutUsd",
+      "field": "fundedRules.maxPayoutUsd / maxWithdrawalPct / minWithdrawalUsd",
+      "currentStatus": "unresolved",
+      "question": "Quais são o teto de payout, o percentual máximo de saque e o mínimo de saque (1% do balanço modelado como unverified)? (FP-06/E5)",
+      "evidenceRefs": [
+        "fp-ev-std-terms-2026-12",
+        "fp-ev-std-page-2026-12",
+        "fp-ev-std-help-2026-12"
+      ],
+      "financialImpact": "Caps determinam o valor capturável por ciclo; mínimo de saque filtra pedidos pequenos. Modelados como unverified-null (ausência preservada: NUNCA teto implícito) — o motor trata campo missing como payout não certificável (E5 provado).",
+      "operationalImpact": "maxPayoutUsd/maxWithdrawalPct = makeUnverified(null) com nota \"silêncio contratual ≠ garantia\"; minWithdrawalUsd 1% modelado unverified (O-11). A presença de status unverified (≠ missing) flui como sem-teto COM aviso — semântica pré-existente do motor, não alterada.",
+      "resolutionOptions": [
+        {
+          "option": "A — inferir caps de terceiros",
+          "description": "Terceiros não estabelecem caps.",
+          "status": "prohibited"
+        },
+        {
+          "option": "B — ausência preservada + rotulada",
+          "description": "unverified-null documentado; E5 prova o fail-closed em missing.",
+          "status": "ADOPTED"
+        }
+      ],
+      "resolutionDecision": "Mínimo resolvido (1% da conta, bruto; $500 em Rise e transferência). Teto em dólar continua não publicado.",
+      "decisionRationale": "A central de ajuda publica o mínimo e permite pedir parte do lucro, mas não diz se há teto. Silêncio não é ausência de limite.",
+      "nextAction": "Perguntar ao suporte se existe teto por saque, por ciclo ou total, por modelo e tamanho."
+    },
+    {
+      "firm": "funding-pips",
+      "accountSize": null,
+      "conflictingEvidenceRefs": [],
+      "affectedPresetIds": [
+        "funding-pips-std-100k",
+        "funding-pips-pro-100k",
+        "funding-pips-std-10k",
+        "funding-pips-std-25k",
+        "funding-pips-pro-10k"
+      ],
+      "lastVerifiedAt": "2026-12-21",
+      "ownerStatus": "preserved",
+      "id": "unc-fp-refund-policy",
+      "program": "funding-pips-std",
+      "facet": "refundPolicy",
+      "field": "arbitrageInputs.refundOnPayoutNumber",
+      "currentStatus": "resolved",
+      "question": "Há reembolso da taxa de avaliação? Qual programa e em qual recompensa? (FP-03)",
+      "evidenceRefs": [
+        "fp-ev-std-blog-2026-12",
+        "fp-ev-std-terms-2026-12"
+      ],
+      "financialImpact": "Reembolso de $349 (50K Std) na 4ª recompensa entra como aporte pontual no caixa — fee-once + reembolso na 4ª preservados nos testes de identidade de caixa.",
+      "operationalImpact": "Std: refundOnFirstPayout=false + refundOnPayoutNumber=4 (verificado via fonte oficial); Pro: sem reembolso (verificado). Testado em fundingPipsContract.test.ts (split x reembolso, fee-once).",
+      "resolutionOptions": [
+        {
+          "option": "A — reembolso na 1ª recompensa",
+          "description": "Modelo antigo (10:1).",
+          "status": "rejected — texto oficial diz 4ª"
+        },
+        {
+          "option": "B — Std na 4ª recompensa; Pro sem refund",
+          "description": "Fonte oficial (blog) + T&C.",
+          "status": "ADOPTED — Outcome D"
+        }
+      ],
+      "resolutionDecision": "Adotada a opção B (já aplicada nos presets e preservada na reconciliação).",
+      "decisionRationale": "Fonte oficial explícita; testes de contrato cobrem exclusividade Std vs Pro.",
+      "nextAction": "Sem ação pendente — decisão documentada (Outcome D); reembolso Std na 4ª recompensa coberto por testes de contrato."
+    },
+    {
+      "firm": "funding-pips",
+      "accountSize": null,
+      "conflictingEvidenceRefs": [],
+      "affectedPresetIds": [
+        "funding-pips-std-100k",
+        "funding-pips-pro-100k",
+        "funding-pips-std-10k",
+        "funding-pips-std-25k",
+        "funding-pips-pro-10k"
+      ],
+      "lastVerifiedAt": "2026-12-21",
+      "ownerStatus": "preserved",
+      "id": "unc-fp-prohibited-strategies",
+      "program": "funding-pips-std",
+      "facet": "strategies",
+      "field": "permittedStrategies / viability (F-index)",
+      "currentStatus": "resolved",
+      "question": "Estratégias proibidas do App. B (hedge, arbitrage hedge/latency, HFT, tick scalping, copy trading, news/gap, contas opostas) tornam os presets Incompatíveis? (FP-04)",
+      "evidenceRefs": [
+        "fp-ev-std-terms-2026-12"
+      ],
+      "financialImpact": "Nenhum — a incompatibilidade é qualitativa (alertas + badges de viabilidade), sem valor $ atribuído.",
+      "operationalImpact": "5 presets FP marcados incompatíveis com alerta de estratégias proibidas; F-index 1.04–1.08 (Incompatível) preservado; sharedRules.permittedStrategies documenta o que É permitido (T&C App. A/B).",
+      "resolutionOptions": [
+        {
+          "option": "A — tratar como compatível com alerta",
+          "description": "Não reflete o veto contratual.",
+          "status": "rejected"
+        },
+        {
+          "option": "B — incompatível + alerta (conservador)",
+          "description": "Reproduz o veto do App. B.",
+          "status": "ADOPTED"
+        }
+      ],
+      "resolutionDecision": "Incompatibilidade mantida (decisão 1: estratégias proibidas incompatíveis com alertas).",
+      "decisionRationale": "T&C App. B é explícito; viabilidade conservadora preservada da auditoria FP.",
+      "nextAction": "Sem ação pendente — incompatibilidade documentada; badges de viabilidade preservados."
+    },
+    {
+      "firm": "funding-pips",
+      "accountSize": null,
+      "conflictingEvidenceRefs": [],
+      "affectedPresetIds": [
+        "funding-pips-std-100k",
+        "funding-pips-pro-100k",
+        "funding-pips-std-10k",
+        "funding-pips-std-25k",
+        "funding-pips-pro-10k"
+      ],
+      "lastVerifiedAt": "2026-12-22",
+      "ownerStatus": "preserved_pending_source",
+      "id": "unc-fp-evidence-reproducibility",
+      "program": "funding-pips-std",
+      "facet": "evidence",
+      "field": "fontes oficiais (help center inacessível)",
+      "currentStatus": "resolved",
+      "question": "O Help Center oficial (fundingpips.com/help-center, /trading-rules) não pôde ser recuperado na coleta (2026-12-21) — várias lacunas dependem dele. (R-3)",
+      "evidenceRefs": [
+        "fp-ev-std-lead-rules-2026-12",
+        "fp-ev-std-lead-prices-2026-12",
+        "fp-ev-std-help-2026-12"
+      ],
+      "financialImpact": "Sem o help center, caps/fees/reset/mínimos permanecem não verificados — sensibilidades de caixa (F-index) seguem como estimativas documentadas, nunca calibradas.",
+      "operationalImpact": "Rastreabilidade incompleta: parte das notas dos presets cita o help center não recuperado; terceiros ajudam a direcionar mas nunca verificam (R-1/R-2 preservados).",
+      "resolutionOptions": [
+        {
+          "option": "A — substituir por terceiros",
+          "description": "Viola a decisão 1 (nunca substituir fonte oficial ausente por suposição).",
+          "status": "prohibited"
+        },
+        {
+          "option": "B — registrar a lacuna e re-buscar",
+          "description": "Fail closed no que depende do help center.",
+          "status": "ADOPTED"
+        }
+      ],
+      "resolutionDecision": "Páginas oficiais lidas por completo e trechos guardados nas evidências do programa.",
+      "decisionRationale": "A central de ajuda ficou acessível em 2026-12-22 e confirma campo a campo as regras usadas nos presets.",
+      "nextAction": "Nenhuma; reconferir numa nova versão do contrato."
+    },
+    {
+      "id": "unc-fp-economic-crn-pro-mean",
+      "firm": "funding-pips",
+      "program": "funding-pips-pro",
+      "accountSize": null,
+      "facet": "evidence",
+      "field": "docs/audit/funding-pips-economic-compatibility.md §8.4 (média consolidada / p95 outlay pro)",
+      "currentStatus": "unresolved",
+      "question": "A média consolidada e o p95 de outlay do CRN pro-100k (seed 99, 1.000 runs, 60d, per_run) do relatório econômico FP (−13.526 e 43.441) não se reproduzem no motor atual (−21.390,04 e 59.871), embora evalPass/payout/stopOut (35,7/30,7/67,9%) e TODAS as estatísticas do std (5/5) reproduzam exatamente. Discrepância de reprodutibilidade preservada.",
+      "evidenceRefs": [
+        "fp-ev-pro-terms-2026-12",
+        "fp-ev-pro-page-2026-12"
+      ],
+      "conflictingEvidenceRefs": [],
+      "affectedPresetIds": [
+        "funding-pips-pro-100k",
+        "funding-pips-pro-10k"
+      ],
+      "financialImpact": "A diferença (−21.390 vs −13.526 no consolidado) muda a leitura de severidade do pro em ~37%; qualquer decisão de caixa baseada no número do relatório original deve usar o intervalo {−13.526 (registrado), −21.390 (reproduzido)} até a resolução.",
+      "operationalImpact": "Reprodutibilidade do relatório econômico parcialmente confirmada (convergência 8.2 = exata; std CRN 5/5 exato; pro 3/5 exato) com 2 estatísticas divergentes NÃO resolvidas; teste de regressão ancora os valores reproduzidos (fundingPipsStageHReconciliation.test.tsx) para detectar qualquer deriva futura.",
+      "resolutionOptions": [
+        {
+          "option": "A — assumir erro de transcrição no relatório original",
+          "description": "Sem evidência de como o número foi gerado — fabricaria uma causa.",
+          "status": "prohibited — sem evidência"
+        },
+        {
+          "option": "B — preservar ambos e escalar",
+          "description": "Intervalo honesto; re-execução com script versionado como próximo passo.",
+          "status": "ADOPTED"
+        }
+      ],
+      "resolutionDecision": "Discrepância PRESERVADA e escalada (opção B); nenhum dos números é descartado ou ajustado.",
+      "decisionRationale": "Regra: nunca afirmar que um check passou sem output; divergências entre artefatos auditados são registradas, não reconciliadas por inferência. O motor é determinístico (seed idêntica ⇒ JSON idêntico, testado) — logo os números atuais são os reproduzíveis; a origem do número do relatório não pôde ser reconstruída (diagnóstico /tmp não versionado).",
+      "nextAction": "Re-executar o diagnóstico §8.4 com script versionado e reconciliar; manter o relatório original intacto como registro histórico.",
+      "lastVerifiedAt": "2026-12-21",
+      "ownerStatus": "preserved_pending_source"
+    }
+  ],
+  "sensitivityScenarios": [
+    {
+      "id": "scen-daily-consistency-40",
+      "relatedEntryIds": [
+        "unc-luciddaily-eval-consistency"
+      ],
+      "accountSize": null,
+      "assumption": "Contrato Daily com consistência de40% (perfil \"standard\" do artigo de customization) — HIPÓTETICO, não é o contrato estabelecido.",
+      "contractual": false,
+      "expectedFinancialEffect": "Critério de maior dia contra40% (vs50%): breach ocorre com dias menores — risco de perda da conta em volatilidade idêntica é MAIOR que no baseline50%; piso de dias do perfil40% NÃO publicado (não inferido); custo de breach = perda total do pagamento da conta (preço de checkout não publicado para adicionar).",
+      "evidenceLimitations": "Sem distribuição de retornos por trade, probabilidade de breach não quantificável; sem fee do add-on, custo-benefício não quantificável.",
+      "prohibited": "NÃO entra em preset; NÃO substitui o conflito; NÃO usa valores Flex/Pro."
+    },
+    {
+      "id": "scen-daily-consistency-50",
+      "relatedEntryIds": [
+        "unc-luciddaily-eval-consistency"
+      ],
+      "accountSize": null,
+      "assumption": "Contrato Daily com consistência de50% (baseline do artigo de eval) — HIPÓTETICO (o conflito impede qualquer preset).",
+      "contractual": false,
+      "expectedFinancialEffect": "Piso de≥2 dias publicado; breach apenas se maior dia >50% do profit — mesmo custo de breach (perda da conta), menor frequência relativa que o cenário40% para a mesma volatilidade.",
+      "evidenceLimitations": "Mesmas do cenário40%: sem dados de trade, sem preço de conta (preços por tamanho checkout não publicados).",
+      "prohibited": "NÃO entra em preset; NÃO resolve o conflito por ser \"mais oficial\"."
+    },
+    {
+      "id": "scen-direct-tier-a",
+      "relatedEntryIds": [
+        "unc-luciddirect-payout-tier-6plus"
+      ],
+      "accountSize": null,
+      "assumption": "Se o teto do tier1 (Payouts1-3) fosse aplicado a TODAS as solicitações (incluindo4+): acumulado máximo por conta =5×tier1 (5 payouts × teto1) — cenário de sensibilidade A.",
+      "contractual": false,
+      "expectedFinancialEffect": "Acumulado máximo:25K $5.000 ·50K $10.000 ·100K $12.500 ·150K $15.000 (5 × teto tier1). vs estrutura documentada (3×t1+2×t2):25K $5.000 ·50K $11.000 ·100K $13.500 ·150K $16.000 — a diferença entre cenários é $0-$1.000 por conta.",
+      "evidenceLimitations": "Tabela real já cobre4-5 com tier2 (superior); cenário A é conservador, não contratual.",
+      "prohibited": "NÃO substitui a tabela oficial; NÃO vira preset."
+    },
+    {
+      "id": "scen-direct-tier-b",
+      "relatedEntryIds": [
+        "unc-luciddirect-payout-tier-6plus"
+      ],
+      "accountSize": null,
+      "assumption": "Se um tier3 existisse para6+ com teto T3 (valor hipotético T3 = tier2, NÃO publicado): acumulado máximo =3×t1+2×t2+T3 — cenário de sensibilidade B.",
+      "contractual": false,
+      "expectedFinancialEffect": "Acumulado com T3=tier2:25K $6.000 ·50K $13.500 ·100K $16.500 ·150K $19.500 — LIMITADO por T3 (6ª e7ª etc. não existem na estrutura atual; no máximo5 na atual).",
+      "evidenceLimitations": "T3 inventado para exercitar o espaço — a estrutura atual NÃO TEM6ª solicitação; o cenário é contrafactual.",
+      "prohibited": "NUNCA vira cap de preset; NUNCA é apresentado como regra."
+    },
+    {
+      "id": "scen-direct-tier-c",
+      "relatedEntryIds": [
+        "unc-luciddirect-payout-tier-6plus"
+      ],
+      "accountSize": null,
+      "assumption": "Se payouts6+ fossem SEM teto (ilimitados) — cenário de sensibilidade C: HIPÓTÉTICO, explicitamente NÃO contratual.",
+      "contractual": false,
+      "expectedFinancialEffect": "Acumulado ilimitado (unbounded) — NÃO quantificado por definição; a ausência de cap NÃO é evidência de ausência de regra.",
+      "evidenceLimitations": "A estrutura atual nem sequer permite a6ª (máximo5); o cenário contradiz a evidência16558826 — serve apenas para demonstrar o extremo proibido.",
+      "prohibited": "PROIBIDO interpretar como verdade contratual; PROIBIDO entrar em preset; PROIBIDO citar em material de produto."
+    },
+    {
+      "id": "scen-direct-documented-structure",
+      "relatedEntryIds": [
+        "unc-luciddirect-payout-tier-6plus",
+        "unc-luciddirect-live-structure-terms"
+      ],
+      "accountSize": null,
+      "assumption": "ESTRUTURA DOCUMENTADA:3 primeiras solicitações com teto tier1 +2 seguintes com teto tier2 + move-to-live (discrição do risk team) — máximo5 payouts por conta.",
+      "contractual": true,
+      "expectedFinancialEffect": "Acumulado máximo de payouts de avaliação:25K $5.000 ·50K $11.000 ·100K $13.500 ·150K $16.000 (=3×t1+2×t2). Pós-move-to-live: cashout50% do saldo live com split90/10; caps de funding legados $4.000/$8.000/$16.000 (só estrutura legada).",
+      "evidenceLimitations": "Cálculo determinístico das tabelas oficiais; valores live pós-transição não quantificados na estrutura atual (\"significant amount\").",
+      "prohibited": "Não extrapola para6+ (ver cenários A/B/C)."
+    }
+  ],
+  "notes": [
+    "Este registro é um ARTEFATO DE AUDITORIA — não é lido pelo código de simulação e não altera presets.",
+    "Entradas \"resolved\" preservam a decisão histórica e as evidências (ex.: Direct25K $1.000).",
+    "Entradas \"needs_user_authorization\" aguardam autorização para alterar registros Pro/Flex (Stage E não altera).",
+    "O Daily permanece arbitragem pendente (checkpoint3) — Outcome D não fecha a arbitragem, apenas registra a investigação Stage E.",
+    "Reconciliação FP×Stage H (2026-12-21): +12 entradas Funding Pips (unc-fp-*, unc-fp-evidence-reproducibility) integradas ao MESMO registro (sem duplicação); registro original Lucid (13 entradas) preservado byte-a-byte; fontes FP em src/data/fundingPipsContract.ts (evidência por programa, ids únicos).",
+    "Revalidação econômica (2026-12-21): convergência §8.2 reproduzida EXATA (−7169,39/289,36 · −6816,17/127,59 · −6839,99/90,20); CRN §8.4 std 5/5 exato (4,0/2,8/96,0 · −7341,01 · 24.313,6); pro 3/5 exato mas média consolidada e p95 divergem (−21.390,04 vs −13.526; 59.871 vs 43.441) — ver unc-fp-economic-crn-pro-mean."
+  ]
+}

@@ -3,7 +3,7 @@ import { calculateArbitrage } from './arbitrage';
 import { runDailySimulation } from './daily';
 import { createSeededPrng } from './prng';
 import { formatUsd } from './format';
-import type { Funded101StageConfig } from './eligibility';
+import { getPayoutCycleTradingDays, type Funded101StageConfig } from './eligibility';
 import type {
   ArbitrageInputs,
   DailyTradeEntry,
@@ -118,7 +118,7 @@ export function generateApprovalTrajectory(
   // Modo padrão (1º saque contratual na mesa)
   const fundedMinDays = Math.max(
     firm.fundedRules.minProfitableDays.value ?? 1,
-    firm.fundedRules.payoutCycleDays.value ?? 1,
+    getPayoutCycleTradingDays(firm) ?? 1,
     1
   );
   const bufferUsd = firm.fundedRules.profitBufferUsd.value ?? 0;
