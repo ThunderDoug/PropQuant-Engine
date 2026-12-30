@@ -1,5 +1,6 @@
 import { MonteCarloSummary } from '../../types/quant';
 import { formatUsd } from '../../utils/quantEngine';
+import { buildMonteCarloStatisticalReport, clopperPearsonInterval, formatProportionInterval, formatUsdJustified, precisionForHalfWidth, statisticalMethodDisclosure } from '../../utils/quant/statisticalReporting';
 
 /**
  * B-07 · Display model puro do MonteCarloModule.
@@ -21,6 +22,22 @@ export interface MonteCarloKpiDisplay {
   expectedNetIsPositive: boolean;
   /** Rótulo honesto da média (sem EV enganoso), conforme a população. */
   expectedNetLabel: string;
+  payoutSuccessCi: string;
+  evalPassCi: string;
+  stopOutCi: string;
+  intervalMethodDisclosure: string;
+  /**
+   * R3.9 · quanto do resultado é caixa REALIZADO até o horizonte, quantas contas
+   * continuaram abertas e por que elas recebem valor terminal ZERO.
+   */
+  horizonValuationDisclosure: string;
+  /**
+   * R3.10 · premissa do pico intradiário: sintética (sorteada) ou não aplicável.
+   * O texto diz explicitamente que não é dado observado.
+   */
+  intradayPeakDisclosure: string;
+  /** Resultado gravado antes da R3.10? (o pico sintético aparece como não registrado) */
+  intradayPeakNotRegistered: boolean;
   /** Divulgação do denominador/população usado pela média e percentis. */
   statDisclosure: string;
   /** Mediana P50 formatada com sinal. */
@@ -62,8 +79,52 @@ export function buildMonteCarloKpiDisplay(summary: MonteCarloSummary): MonteCarl
       : summary.statPopulation === 'all_runs'
         ? `${summary.statSampleSize} de ${summary.numRuns} paths válidos na média; ${summary.incompleteCount} incompletos usam o líquido interim${invalidDisclosure}`
         : `${summary.statSampleSize} de ${summary.numRuns} paths válidos terminais${invalidDisclosure}`;
+  const payoutCi = clopperPearsonInterval(summary.payoutCount, payoutDenominator);
+  const evalCi = clopperPearsonInterval(summary.numRuns - summary.stopInEvalCount, summary.numRuns);
+  const stopCi = clopperPearsonInterval(summary.stopInEvalCount + summary.stopInFundedCount, summary.numRuns);
+  const report = buildMonteCarloStatisticalReport(summary);
+  const meanPrecision = precisionForHalfWidth((summary.meanCi95HighUsd - summary.meanCi95LowUsd) / 2);
+  const ciLabel = (interval: ReturnType<typeof clopperPearsonInterval>) => 'IC95 ' + formatProportionInterval(interval, summary.numRuns) + ' · n=' + summary.numRuns.toLocaleString('pt-BR');
   return {
     payoutSuccessPct: `${summary.payoutSuccessRatePct.toFixed(1)}%`,
+    payoutSuccessCi: ciLabel(payoutCi),
+    evalPassCi: ciLabel(evalCi),
+    stopOutCi: ciLabel(stopCi),
+    intervalMethodDisclosure: statisticalMethodDisclosure(),
+    // R3.9 · horizonte é fronteira da estimativa: nada de valor terminal
+    // inventado para a conta que continua aberta. Resultados antigos (sem a
+    // contagem) mostram "não registrado" em vez de um número inventado.
+    horizonValuationDisclosure:
+      summary.openAtHorizonCount === undefined
+        ? 'Contas abertas no horizonte: não registrado (resultado anterior a R3.9). O caixa exibido é o realizado; nenhum valor terminal é atribuído.'
+        : `Caixa REALIZADO até o horizonte (${summary.horizonDays}d): ` +
+          `${(summary.openAtHorizonCount).toLocaleString('pt-BR')} de ${summary.numRuns.toLocaleString(
+            'pt-BR'
+          )} runs (${(summary.openAtHorizonRatePct ?? 0).toFixed(1)}%) terminaram com a CONTA ABERTA — ` +
+          `${
+            summary.openFundedAtHorizonCount !== undefined
+              ? `${summary.openFundedAtHorizonCount.toLocaleString('pt-BR')} já na funded`
+              : 'contagem por fase não registrada'
+          }, equity de trading médio ${formatUsdJustified(
+            summary.avgOpenAccountTradingEquityUsd ?? 0,
+            'dezena'
+          )} (informativo, NÃO é caixa). Valor terminal atribuído a cada conta aberta: ` +
+          `${formatUsdJustified(summary.terminalAccountValueUsd ?? 0, 'dólar')} — nenhum modelo de ` +
+          `liquidação, venda ou continuação é inventado.`, 
+    // R3.10 · premissa sintética declarada AO LADO do resultado; resultado
+    // anterior à R3.10 não ganha número inventado (dias = 0 não é "não houve").
+    intradayPeakNotRegistered: summary.intradayPeakSource === undefined,
+    intradayPeakDisclosure:
+      summary.intradayPeakSource === undefined
+        ? 'Pico intradiário: não registrado (resultado anterior a R3.10) — o motor atual usa pico SINTÉTICO nas contas trailing intradiário.'
+        : summary.intradayPeakSource === 'synthetic_uniform_of_tp'
+          ? `Pico intradiário: SINTÉTICO (não observado) · ${(summary.syntheticIntradayPeakDays ?? 0).toLocaleString(
+              'pt-BR'
+            )} dias-runs sorteados em U(0,25; 0,85)×TP · média ${formatUsdJustified(
+              summary.avgSyntheticIntradayPeakOffsetUsd ?? 0,
+              'dólar'
+            )} por dia · essa premissa sobe o piso trailing e é limitação do resultado.`
+          : 'Pico intradiário: não se aplica (nenhum dia sob drawdown trailing intradiário) — nenhum pico foi sorteado nem usado.',
     evalPassPct: `${summary.evalPassRatePct.toFixed(1)}%`,
     stopOutPct: `${summary.stopOutRatePct.toFixed(1)}%`,
     expectedNet: formatUsd(summary.expectedNetUsd, true),
@@ -98,12 +159,7 @@ export function buildMonteCarloKpiDisplay(summary: MonteCarloSummary): MonteCarl
     p25Net: formatUsd(summary.p25NetUsd, true),
     p75Net: formatUsd(summary.p75NetUsd, true),
     p90Net: formatUsd(summary.p90NetUsd, true),
-    uncertaintyDisclosure: `IC95 ${formatUsd(summary.meanCi95LowUsd, true)} a ${formatUsd(
-      summary.meanCi95HighUsd,
-      true
-    )} · ±${formatUsd(summary.standardErrorUsd)} (n=${summary.statSampleSize.toLocaleString(
-      'pt-BR'
-    )} · seed ${summary.seedUsed} · Student-t)`,
+    uncertaintyDisclosure: 'IC95 ' + formatUsdJustified(summary.meanCi95LowUsd, meanPrecision) + ' a ' + formatUsdJustified(summary.meanCi95HighUsd, meanPrecision) + ' · semi-intervalo ≈ ' + formatUsdJustified((summary.meanCi95HighUsd - summary.meanCi95LowUsd) / 2, meanPrecision) + ' (n=' + summary.statSampleSize.toLocaleString('pt-BR') + ' · seed ' + summary.seedUsed + ' · Student-t · nível 95% · incerteza amostral, não predição)' + (report.rows.some(r => r.id === 'mean_net_cash' && r.unsupportedReason) ? ' · IC INDISPONÍVEL: n < 2' : ''),
     negativeOutcomePct: `${summary.negativeOutcomeRatePct.toFixed(1)}%`,
     positiveOutcomePct: `${summary.positiveOutcomeRatePct.toFixed(1)}%`,
     negativeOutcomeIsLow: summary.negativeOutcomeRatePct <= 5,

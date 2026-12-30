@@ -578,8 +578,12 @@ export interface SavedSimulation {
   };
   /** Opções efetivas do Monte Carlo no momento do salvamento. */
   mcContext?: Record<string, unknown>;
-  /** Saídas-chave do MC (E, IC95, payout, neg, breach, horizonte, outlay). */
-  keyOutputs?: Record<string, number>;
+  /**
+   * Saídas-chave do MC (E, IC95, payout, neg, breach, horizonte, outlay).
+   * R3.10 · também carrega rótulos textuais de premissa (`intradayPeakSource`,
+   * `intradayPeakModelDisclosure`) — resultados antigos seguem só numéricos.
+   */
+  keyOutputs?: Record<string, number | string>;
   /** Referência do dataset associado (quando houver) — fingerprint incluído. */
   datasetRef?: {
     id: string;
@@ -949,6 +953,48 @@ export interface MonteCarloSummary {
   cashAccountingDisclosure: string;
   /** Runs que completaram o horizonte sem breach (lifecycle; 0 em first_payout). */
   completedAtHorizonCount: number;
+  /**
+   * R3.9 · Runs cuja conta CONTINUOU ABERTA no horizonte (`Jornada Concluída`
+   * em lifecycle, `Em Andamento` em first_payout). O caixa publicado para eles
+   * é apenas o realizado até o horizonte: **nenhum valor terminal é atribuído**.
+   */
+  openAtHorizonCount?: number;
+  /** R3.9 · Subconjunto acima que já estava na conta funded no horizonte. */
+  openFundedAtHorizonCount?: number;
+  /** R3.9 · % de runs abertos no horizonte sobre `numRuns`. */
+  openAtHorizonRatePct?: number;
+  /**
+   * R3.9 · Equity de TRADING médio das contas abertas no horizonte. Informativo:
+   * não é caixa, não é valor terminal e nunca é somado ao resultado.
+   */
+  avgOpenAccountTradingEquityUsd?: number;
+  /**
+   * R3.9 · Valor terminal atribuído a cada conta aberta no horizonte. É `0` por
+   * construção (não há modelo de liquidação/venda/continuação — de propósito).
+   */
+  terminalAccountValueUsd?: number;
+  /** R3.9 · Como o valor terminal é tratado ('none_zero_by_construction'). */
+  terminalValueAssumption?: 'none_zero_by_construction';
+  /** R3.9 · O caixa publicado é limitado ao horizonte (realizado, não avaliado). */
+  realizedCashIsHorizonBounded?: boolean;
+  /** R3.9 · Texto de divulgação da avaliação limitada ao horizonte. */
+  horizonValuationDisclosure?: string;
+  /**
+   * R3.10 · Dias (somados em todos os runs) em que o pico intradiário
+   * **SINTÉTICO** — `round(TP × U(0,25; 0,85))` — foi usado para subir o
+   * high-water mark de uma conta `trailing_intraday(_locked)`.
+   */
+  syntheticIntradayPeakDays?: number;
+  /** R3.10 · Pico sintético médio por dia (USD, informativo — nunca é caixa). */
+  avgSyntheticIntradayPeakOffsetUsd?: number;
+  /**
+   * R3.10 · De onde veio o pico intradiário: `'synthetic_uniform_of_tp'` quando
+   * o motor sorteou (premissa), `'not_applicable'` quando nenhum dia foi
+   * simulado sob drawdown trailing intradiário.
+   */
+  intradayPeakSource?: 'synthetic_uniform_of_tp' | 'not_applicable';
+  /** R3.10 · Texto que nomeia a premissa (ou a ausência dela) para o usuário. */
+  intradayPeakModelDisclosure?: string;
   evalPassRatePct: number;
   payoutSuccessRatePct: number;
   stopOutRatePct: number;

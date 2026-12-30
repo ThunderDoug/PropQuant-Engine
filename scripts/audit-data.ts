@@ -40,7 +40,8 @@ for (const f of firms) {
   if (f.phase1TargetUsd !== (p1 ?? 0)) issues.push(`FLAT SYNC: ${tag} phase1TargetUsd flat=${f.phase1TargetUsd} contractual=${p1}`);
   if (f.phase2TargetUsd !== (p2 ?? 0)) issues.push(`FLAT SYNC: ${tag} phase2TargetUsd flat=${f.phase2TargetUsd} contractual=${p2}`);
   if (f.evaluationFeeUsd !== (f.pricing.evaluationFee.value ?? 0)) issues.push(`FLAT SYNC: ${tag} evaluationFee flat=${f.evaluationFeeUsd} contractual=${f.pricing.evaluationFee.value}`);
-  if (f.activationFeeUsd !== (f.pricing.activationFee.value ?? 0)) issues.push(`FLAT SYNC: ${tag} activationFee flat=${f.activationFeeUsd} contractual=${f.pricing.activationFee.value}`);
+  // null means the fee is not established; null/null is synchronized, not $0.
+  if (f.activationFeeUsd !== (f.pricing.activationFee.value ?? null)) issues.push(`FLAT SYNC: ${tag} activationFee flat=${f.activationFeeUsd} contractual=${f.pricing.activationFee.value}`);
   if (f.profitSplitPct !== (f.fundedRules.profitSplitPct.value ?? 80)) issues.push(`FLAT SYNC: ${tag} profitSplit flat=${f.profitSplitPct} contractual=${f.fundedRules.profitSplitPct.value}`);
   if (f.refundOnFirstPayout !== (f.fundedRules.refundOnFirstPayout.value ?? false)) issues.push(`FLAT SYNC: ${tag} refund flat=${f.refundOnFirstPayout} contractual=${f.fundedRules.refundOnFirstPayout.value}`);
   if (f.maxDrawdownUsd !== (f.evaluationRules.maxDrawdown.amountUsd.value ?? 0)) issues.push(`FLAT SYNC: ${tag} maxDD flat=${f.maxDrawdownUsd} contractual=${f.evaluationRules.maxDrawdown.amountUsd.value}`);

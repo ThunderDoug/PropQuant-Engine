@@ -17,6 +17,7 @@ import {
   type JointAccountStatus,
   type JointScenarioTemplate,
 } from './jointScenarioEngine.ts';
+import { clopperPearsonInterval, waldInterval } from './quant/statisticalReporting.ts';
 
 export interface SurvivalAccountConfig extends JointAccountDefinition {
   /** Positive USD loss budget. Breach occurs when cumulative P&L <= -maxLossUsd. */
@@ -48,6 +49,13 @@ export interface SurvivalAccountSummary {
   firmId: string;
   survivalProbability: number;
   failureProbability: number;
+  /** R3.8 · intervalo binomial exato da probabilidade de sobrevivência. */
+  survivalInterval?: {
+    lower: number;
+    upper: number;
+    level: number;
+    method: 'clopper_pearson' | 'wilson' | 'student_t' | 'wald_naive';
+  };
   meanFailurePeriod: number | null;
   failureCauseCounts: Record<SurvivalFailureCause, number>;
   terminalCumulativePnlMeanUsd: number;
@@ -60,6 +68,19 @@ export interface FirmSurvivalSummary {
   accountCount: number;
   allAccountsSurvivalProbability: number;
   atLeastOneAccountSurvivalProbability: number;
+  /** R3.8 · intervalos exatos (opcionais em resultados antigos). */
+  allAccountsSurvivalInterval?: {
+    lower: number;
+    upper: number;
+    level: number;
+    method: 'clopper_pearson' | 'wilson' | 'student_t' | 'wald_naive';
+  };
+  atLeastOneAccountSurvivalInterval?: {
+    lower: number;
+    upper: number;
+    level: number;
+    method: 'clopper_pearson' | 'wilson' | 'student_t' | 'wald_naive';
+  };
 }
 
 export interface PairwiseFailureSummary {
@@ -77,7 +98,29 @@ export interface PortfolioSurvivalSummary {
   portfolioSurvivalProbability: number;
   portfolioFailureProbability: number;
   survivalStandardError: number;
+  /**
+   * IC 95% da probabilidade de sobrevivência do portfólio.
+   *
+   * R3.8: o nome é histórico; o conteúdo é o intervalo binomial EXATO
+   * (Clopper–Pearson). O Wald antigo colapsava em [0,0]/[1,1] nos extremos.
+   * Para leitura nova use `survivalInterval` (traz nível, método e n).
+   */
   survivalConfidenceInterval95: { lower: number; upper: number };
+  /** R3.8 · intervalo publicado (exato), com nível, método e n. */
+  survivalInterval?: {
+    lower: number;
+    upper: number;
+    level: number;
+    method: 'clopper_pearson' | 'wilson' | 'student_t' | 'wald_naive';
+    n: number;
+  };
+  /** Auditoria: o intervalo Wald que era publicado antes de R3.8. */
+  survivalWaldIntervalForComparison?: {
+    lower: number;
+    upper: number;
+    level: number;
+    method: 'clopper_pearson' | 'wilson' | 'student_t' | 'wald_naive';
+  };
   meanPeriodsSurvived: number;
   meanTimeToFirstAccountFailure: number | null;
   portfolioFailureCauseCounts: Record<SurvivalFailureCause, number>;
@@ -329,6 +372,10 @@ export function runPortfolioSurvivalAnalysis(
   const standardError = Math.sqrt(
     (survivalProbability * (1 - survivalProbability)) / config.iterations
   );
+  // R3.8 · IC da sobrevivência: binomial EXATO (Clopper–Pearson). O Wald
+  // anterior (`p ± 1,96·SE`) colapsava em [0,0]/[1,1] quando nenhuma iteração
+  // falhava (ou quando todas falhavam) e prometia certeza que n não sustenta.
+  const survivalInterval = clopperPearsonInterval(portfolioSurvivals, config.iterations);
   const accountSurvival: Record<string, SurvivalAccountSummary> = {};
 
   for (const account of config.accounts) {
@@ -345,6 +392,10 @@ export function runPortfolioSurvivalAnalysis(
       terminalCumulativePnlP05Usd: quantile(pnlSamples, 0.05),
       terminalCumulativePnlP50Usd: quantile(pnlSamples, 0.5),
       terminalCumulativePnlP95Usd: quantile(pnlSamples, 0.95),
+      survivalInterval: clopperPearsonInterval(
+        config.iterations - failures.length,
+        config.iterations
+      ),
     };
   }
 
@@ -355,6 +406,14 @@ export function runPortfolioSurvivalAnalysis(
       accountCount: count,
       allAccountsSurvivalProbability: firmAllSurvived[firmId] / config.iterations,
       atLeastOneAccountSurvivalProbability: firmAnySurvived[firmId] / config.iterations,
+      allAccountsSurvivalInterval: clopperPearsonInterval(
+        firmAllSurvived[firmId],
+        config.iterations
+      ),
+      atLeastOneAccountSurvivalInterval: clopperPearsonInterval(
+        firmAnySurvived[firmId],
+        config.iterations
+      ),
     };
   }
 
@@ -378,10 +437,17 @@ export function runPortfolioSurvivalAnalysis(
     portfolioSurvivalProbability: survivalProbability,
     portfolioFailureProbability: 1 - survivalProbability,
     survivalStandardError: standardError,
-    survivalConfidenceInterval95: {
-      lower: Math.max(0, survivalProbability - 1.96 * standardError),
-      upper: Math.min(1, survivalProbability + 1.96 * standardError),
+    // Nome histórico preservado; o CONTEÚDO agora é o intervalo exato (o Wald
+    // está exposto em `survivalWaldIntervalForComparison` apenas para auditoria).
+    survivalConfidenceInterval95: { lower: survivalInterval.lower, upper: survivalInterval.upper },
+    survivalInterval: {
+      lower: survivalInterval.lower,
+      upper: survivalInterval.upper,
+      level: survivalInterval.level,
+      method: survivalInterval.method,
+      n: config.iterations,
     },
+    survivalWaldIntervalForComparison: waldInterval(portfolioSurvivals, config.iterations),
     meanPeriodsSurvived: mean(periodsSurvivedSamples),
     meanTimeToFirstAccountFailure: firstFailurePeriods.length
       ? mean(firstFailurePeriods)

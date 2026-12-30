@@ -17,6 +17,8 @@ import {
   runMonteCarloSimulation,
 } from '../utils/quantEngine';
 import { buildContractWarningDisplay, buildMonteCarloKpiDisplay } from './monteCarlo/displayModel';
+import { StatisticalReportPanel } from './monteCarlo/StatisticalReportPanel';
+import { buildMonteCarloStatisticalReport } from '../utils/quant/statisticalReporting';
 import { buildScenarioEvidence } from '../utils/quant/provenance';
 import { APP_VERSION, historyConfigHash, safeAppendHistoryRecord } from '../utils/history';
 import { ENGINE_VERSION, joinRuleCaveats } from '../utils/quant/savedScenarioEvidence';
@@ -194,6 +196,12 @@ export function MonteCarloModule({
   ]);
   const summary = simulation.summary;
   const simulationError = simulation.error;
+
+  // R3.8 · relatório de confiabilidade (IC por métrica, população, n, método).
+  const statisticalReport = useMemo(
+    () => (summary ? buildMonteCarloStatisticalReport(summary) : null),
+    [summary]
+  );
 
   useEffect(() => {
     onSummaryChange?.(summary);
@@ -710,6 +718,9 @@ export function MonteCarloModule({
         </div>
       )}
 
+      {/* R3.8 · confiabilidade: IC exato por probabilidade, n e método */}
+      {statisticalReport ? <StatisticalReportPanel report={statisticalReport} /> : null}
+
       {/* 4-Column KPI Strip */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-[#111827]">
@@ -729,6 +740,17 @@ export function MonteCarloModule({
             </span>{' '}
             · Stop: <span className="font-mono">{kpi.stopOutPct}</span>
           </div>
+          <div
+            data-testid="mc-probability-ci"
+            className="mt-1 text-[10px] leading-snug font-mono text-sky-700 dark:text-sky-400"
+            title="R3.8 · intervalo binomial exato (Clopper–Pearson) — incerteza amostral, não predição"
+          >
+            1º payout: {kpi.payoutSuccessCi}
+            <br />
+            Avaliação: {kpi.evalPassCi}
+            <br />
+            Stop: {kpi.stopOutCi}
+          </div>
         </div>
 
         <div className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-[#111827]">
@@ -747,6 +769,21 @@ export function MonteCarloModule({
           </div>
           <div className="mt-1 text-[11px] leading-snug text-slate-500 dark:text-slate-400">
             {kpi.statDisclosure}
+          </div>
+          {/* R3.9 · a fronteira do horizonte é dita ao lado do número */}
+          <div
+            data-testid="mc-horizon-valuation"
+            className="mt-1 text-[10px] leading-snug text-amber-700 dark:text-amber-400"
+          >
+            {kpi.horizonValuationDisclosure}
+          </div>
+          {/* R3.10 · o pico intradiário é premissa sintética: dito aqui, não escondido */}
+          <div
+            data-testid="mc-intraday-peak"
+            className="mt-1 text-[10px] leading-snug text-fuchsia-700 dark:text-fuchsia-400"
+            title="R3.10 · pico intradiário sintético × dado observado"
+          >
+            {kpi.intradayPeakDisclosure}
           </div>
           <div
             className="mt-1 text-[11px] leading-snug font-mono text-sky-700 dark:text-sky-400"

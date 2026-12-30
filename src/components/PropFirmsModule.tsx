@@ -938,11 +938,44 @@ export function PropFirmsModule({
                         const cash = payoutCashFromKeyOutputs(sim.keyOutputs);
                         const show = (value: number | null | undefined) =>
                           value == null ? 'não registrado' : formatUsd(value);
+                        // R3.10 · keyOutputs passou a carregar também rótulos
+                        // textuais: números são lidos só quando são números.
+                        const num = (key: string): number | null => {
+                          const value = sim.keyOutputs?.[key];
+                          return typeof value === 'number' ? value : null;
+                        };
+                        const openCount = num('openAtHorizonCount');
+                        const openRate = num('openAtHorizonRatePct');
+                        const terminalValue = num('terminalAccountValueUsd');
+                        const peakSource = sim.keyOutputs?.intradayPeakSource;
+                        const peakDays = num('syntheticIntradayPeakDays');
+                        const peakAvg = num('avgSyntheticIntradayPeakOffsetUsd');
                         return (
                           <>
                             <div>bruto debitado: {show(cash?.grossAccountDebitUsd)}</div>
                             <div>líquido recebido: {show(cash?.netPayoutReceiptUsd)}</div>
                             <div>equity de trading final: {show(cash?.endingTradingEquityUsd)}</div>
+                            <div>
+                              abertas no horizonte:{' '}
+                              {openCount == null
+                                ? 'não registrado'
+                                : `${openCount} (${
+                                    openRate?.toFixed(1) ?? '0.0'
+                                  }%) · valor terminal ${formatUsd(terminalValue ?? 0)}`}
+                            </div>
+                            {/* R3.10 · premissa sintética do pico intradiário, sem eufemismo */}
+                            <div data-testid="saved-intraday-peak">
+                              pico intradiário:{' '}
+                              {peakSource == null
+                                ? 'não registrado'
+                                : peakSource === 'synthetic_uniform_of_tp'
+                                  ? `SINTÉTICO · ${(peakDays ?? 0).toLocaleString(
+                                      'pt-BR'
+                                    )} dias-runs · média ${formatUsd(
+                                      peakAvg ?? 0
+                                    )} (premissa, não observação)`
+                                  : 'não se aplica (sem drawdown trailing intradiário)'}
+                            </div>
                           </>
                         );
                       })()}
