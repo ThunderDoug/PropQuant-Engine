@@ -439,7 +439,9 @@ test('perda diária para no menor limite entre DLL e drawdown, nos três motores
   assert.equal(daily.status, 'Reprovado (Stop)');
 
   const mc = runMonteCarloSimulation(f, arb, 0, {
-    numRuns: 20, maxDays: 1, seed: 4, funded101Enabled: false,
+    // Keep the original multi-day stop-out scenario explicit. The engine no
+    // longer silently raises a caller-supplied maxDays of 1 to its old floor.
+    numRuns: 20, maxDays: 15, seed: 4, funded101Enabled: false,
     sizingMode: 'fixed_risk', baseRiskUsd: 500, hedgeDuringFunded: false, protectDoubleLoss: false,
   });
   assert.equal(mc.stopOutRatePct, 100);

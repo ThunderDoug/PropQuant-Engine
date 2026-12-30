@@ -522,6 +522,10 @@ export function validateFirmContract(firm: PropFirmPreset): ContractualValidatio
   const uncertainFields = new Map<string, string[]>();
 
   const inspect = <T>(label: string, field: ContractualValue<T>, critical: boolean) => {
+    if (!field || typeof field !== 'object') {
+      if (critical) missingCriticalFields.push(`${label}: valor crítico ausente`);
+      return;
+    }
     if (field.uncertainApplicability) {
       const { reason, earliestSourceDate } = field.uncertainApplicability;
       const fields = uncertainFields.get(reason) ?? [];
@@ -541,7 +545,40 @@ export function validateFirmContract(firm: PropFirmPreset): ContractualValidatio
     }
   };
 
+  const inspectNumeric = (
+    label: string,
+    field: ContractualValue<number> | undefined,
+    rule: { positive?: boolean; nonNegative?: boolean; integer?: boolean; max?: number } = {},
+    critical = true,
+  ) => {
+    if (!field || typeof field !== 'object') {
+      if (critical) missingCriticalFields.push(`${label}: valor crítico ausente`);
+      return;
+    }
+    // `inspect` already records a missing-status field; avoid duplicate
+    // diagnostics while still rejecting null/unverified active inputs.
+    if (field.status === 'missing') return;
+    const value = field.value;
+    if (value === null || value === undefined) {
+      // A critical numeric facet cannot be replaced by a fallback. Optional
+      // facets use critical=false and retain their explicit-null semantics.
+      if (critical) missingCriticalFields.push(`${label}: valor crítico ausente`);
+      return;
+    }
+    const invalid =
+      typeof value !== 'number' ||
+      !Number.isFinite(value) ||
+      (rule.positive && value <= 0) ||
+      (rule.nonNegative && value < 0) ||
+      (rule.integer && !Number.isInteger(value)) ||
+      (rule.max !== undefined && value > rule.max);
+    if (invalid && critical) {
+      missingCriticalFields.push(`${label}: valor numérico ausente ou inválido`);
+    }
+  };
+
   inspect('Taxa de Avaliação (T)', firm.pricing.evaluationFee, true);
+  inspectNumeric('Taxa de Avaliação (T)', firm.pricing.evaluationFee, { nonNegative: true });
   // R3.2: as PAs da Apex declaram ativação obrigatória, mas o valor não está
   // disponível. Não é zero nem uma taxa inferred: sem ela a jornada funded não
   // pode ser certificada. This is deliberately scoped to the reviewed Apex PA
@@ -553,8 +590,22 @@ export function validateFirmContract(firm: PropFirmPreset): ContractualValidatio
   );
   inspect('Meta Fase 1', firm.evaluationRules.phase1TargetUsd, true);
   inspect('Drawdown Máximo (Avaliação)', firm.evaluationRules.maxDrawdown.amountUsd, true);
+  inspectNumeric(
+    'Drawdown Máximo (Avaliação)',
+    firm.evaluationRules.maxDrawdown.amountUsd,
+    { positive: true },
+  );
   inspect('Drawdown Máximo (Funded)', firm.fundedRules.maxDrawdown.amountUsd, true);
+  inspectNumeric(
+    'Drawdown Máximo (Funded)',
+    firm.fundedRules.maxDrawdown.amountUsd,
+    { positive: true },
+  );
   inspect('Profit Split (%)', firm.fundedRules.profitSplitPct, true);
+  inspectNumeric('Profit Split (%)', firm.fundedRules.profitSplitPct, {
+    positive: true,
+    max: 100,
+  });
   inspect('Consistência (Avaliação)', firm.evaluationRules.consistency.pct, false);
   inspect('Consistência (Funded)', firm.fundedRules.consistency.pct, false);
   inspect('Buffer de Lucro (Funded)', firm.fundedRules.profitBufferUsd, false);
@@ -569,21 +620,29 @@ export function validateFirmContract(firm: PropFirmPreset): ContractualValidatio
     missingCriticalFields.push(
       'Metodologia de Daily Loss na Avaliação desconhecida (regra não pode ser aplicada)'
     );
-  } else if (
-    firm.evaluationRules.dailyLossLimit.methodology !== 'none' &&
-    firm.evaluationRules.dailyLossLimit.amountUsd.status === 'missing'
-  ) {
-    missingCriticalFields.push('Valor do Daily Loss na Avaliação ausente no contrato');
+  } else if (firm.evaluationRules.dailyLossLimit.methodology !== 'none') {
+    if (firm.evaluationRules.dailyLossLimit.amountUsd.status === 'missing') {
+      missingCriticalFields.push('Valor do Daily Loss na Avaliação ausente no contrato');
+    }
+    inspectNumeric(
+      'Valor do Daily Loss na Avaliação',
+      firm.evaluationRules.dailyLossLimit.amountUsd,
+      { nonNegative: true },
+    );
   }
   if (firm.fundedRules.dailyLossLimit.methodology === 'unknown') {
     missingCriticalFields.push(
       'Metodologia de Daily Loss na Funded desconhecida (regra não pode ser aplicada)'
     );
-  } else if (
-    firm.fundedRules.dailyLossLimit.methodology !== 'none' &&
-    firm.fundedRules.dailyLossLimit.amountUsd.status === 'missing'
-  ) {
-    missingCriticalFields.push('Valor do Daily Loss na Funded ausente no contrato');
+  } else if (firm.fundedRules.dailyLossLimit.methodology !== 'none') {
+    if (firm.fundedRules.dailyLossLimit.amountUsd.status === 'missing') {
+      missingCriticalFields.push('Valor do Daily Loss na Funded ausente no contrato');
+    }
+    inspectNumeric(
+      'Valor do Daily Loss na Funded',
+      firm.fundedRules.dailyLossLimit.amountUsd,
+      { nonNegative: true },
+    );
   }
 
   // Tiered DLL is a complete rule table, not an optional display detail. If a

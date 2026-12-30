@@ -27,9 +27,11 @@ const FTMO = 'ftmo-1step-50k-cfd';
 const FXIFY = 'fxify-futures-expert-50k';
 const APEX_25K = 'apex-25k-eod';
 const APEX_50K = 'apex-50k-eod-pa';
+const UPROFIT_25K = 'uprofit-25k-eod';
 const CLOSED_BY_PAYOUT = 'post_payout_drawdown_breached';
-// Não fabricamos zero para as taxas de ativação desconhecidas das PAs da Apex.
-const SIMULABLE_PRESETS = BASE_CATALOG.filter((firm) => ![APEX_25K, APEX_50K].includes(firm.id));
+// Não fabricamos taxas desconhecidas nem drawdown Funded ausente.
+const SIMULATION_EXCLUSIONS = [APEX_25K, APEX_50K, UPROFIT_25K];
+const SIMULABLE_PRESETS = BASE_CATALOG.filter((firm) => !SIMULATION_EXCLUSIONS.includes(firm.id));
 
 const cents = (value: number) => Math.round(value * 100) / 100;
 const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
@@ -321,16 +323,20 @@ test('o lifecycle contratual fecha as mesmas contas, no mesmo saque e pelo mesmo
 
 test('nos presets simuláveis, só mudam os runs que um saque encerrou', () => {
   assert.equal(
-    Object.keys(RUNS_BEFORE_CLOSURE).some((id) => [APEX_25K, APEX_50K].includes(id)),
+    Object.keys(RUNS_BEFORE_CLOSURE).some((id) => SIMULATION_EXCLUSIONS.includes(id) && id !== UPROFIT_25K),
     false,
-    'presets Apex incompletos não podem ter golden Monte Carlo',
+    'presets com taxas incompletas não podem ter golden Monte Carlo',
   );
   const expectedIds = SIMULABLE_PRESETS.map((f) => f.id);
-  assert.deepEqual(Object.keys(RUNS_BEFORE_CLOSURE).filter((id) => ![APEX_25K, APEX_50K].includes(id)), expectedIds);
+  assert.deepEqual(
+    Object.keys(RUNS_BEFORE_CLOSURE).filter((id) => !SIMULATION_EXCLUSIONS.includes(id)),
+    expectedIds,
+  );
   assert.throws(() => randomRuns(APEX_25K), /Taxa de Ativação Funded/, 'Apex 25K não inventa a taxa ausente');
   assert.throws(() => randomRuns(APEX_50K), /Taxa de Ativação Funded/, 'Apex 50K não inventa a taxa ausente');
+  assert.throws(() => randomRuns(UPROFIT_25K), /Drawdown Máximo \(Funded\)/, 'UProfit 25K não inventa o drawdown ausente');
   for (const [id, before] of Object.entries(RUNS_BEFORE_CLOSURE)) {
-    if (id === APEX_25K || id === APEX_50K) continue;
+    if (SIMULATION_EXCLUSIONS.includes(id)) continue;
     const { runLedgers, runNets } = randomRuns(id);
     const closed = runLedgers!.flatMap((l, i) => (l.terminalReason === CLOSED_BY_PAYOUT ? [i] : []));
     assert.deepEqual(closed, before.closedByPayout, id);

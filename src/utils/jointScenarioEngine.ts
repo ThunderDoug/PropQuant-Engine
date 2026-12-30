@@ -9,6 +9,8 @@
  * withdrawals, or external capital requirements. Those belong to later phases.
  */
 
+import { assertSeed } from './quant/validation.ts';
+
 export type JointOutcomeType =
   | 'win'
   | 'loss'
@@ -268,7 +270,7 @@ export function createJointScenarioPrng(seedInput: number): {
   next: () => number;
   seed: number;
 } {
-  const seed = (Math.trunc(seedInput) >>> 0) || 1;
+  const seed = assertSeed('seed', seedInput);
   let state = seed;
   const next = (): number => {
     state = (state + 0x6d2b79f5) | 0;

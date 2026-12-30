@@ -888,16 +888,25 @@ describe('preservação dos 49 presets legados (golden Stage 0)', () => {
     }
   });
 
-  it('presets legados prontos exceto as PAs Apex com taxa de ativação ausente', () => {
+  it('presets legados prontos exceto contratos com valores críticos ausentes', () => {
     const incomplete = DEFAULT_PROP_FIRMS_2026.filter(
       (p) => !validateFirmContract(p).isCompleteForSimulation,
     );
-    assert.deepEqual(incomplete.map((p) => p.id), ['apex-50k-eod-pa', 'apex-25k-eod']);
+    assert.deepEqual(incomplete.map((p) => p.id), [
+      'apex-50k-eod-pa',
+      'uprofit-25k-eod',
+      'apex-25k-eod',
+    ]);
     for (const preset of incomplete) {
-      assert.ok(
-        validateFirmContract(preset).missingCriticalFields.some((field) => field.includes('Taxa de Ativação Funded')),
-        `${preset.id}: a taxa ausente deve ser crítica e explícita`,
-      );
+      const fields = validateFirmContract(preset).missingCriticalFields;
+      if (preset.id === 'uprofit-25k-eod') {
+        assert.ok(fields.some((field) => field.includes('Drawdown Máximo (Funded)')), preset.id);
+      } else {
+        assert.ok(
+          fields.some((field) => field.includes('Taxa de Ativação Funded')),
+          `${preset.id}: a taxa ausente deve ser crítica e explícita`,
+        );
+      }
     }
   });
 });

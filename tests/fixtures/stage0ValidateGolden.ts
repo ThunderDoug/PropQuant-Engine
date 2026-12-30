@@ -842,8 +842,10 @@ export const STAGE0_VALIDATE_GOLDEN: readonly Stage0ValidateGoldenEntry[] = [
     "accountSize": 25000,
     "name": "UProfit",
     "model": "Day EOD 25K",
-    "isCompleteForSimulation": true,
-    "missingCriticalFields": [],
+    "isCompleteForSimulation": false,
+    "missingCriticalFields": [
+      "Drawdown Máximo (Funded): valor crítico ausente"
+    ],
     "unverifiedWarnings": [
       "Taxa de Ativação Funded pendente de verificação oficial",
       "Drawdown Máximo (Funded) pendente de verificação oficial",

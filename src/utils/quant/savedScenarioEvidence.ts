@@ -22,8 +22,9 @@ import {
 // valores em outros campos de alguns): post-payout-drawdown-contractual-verification.md.
 // R3.5 muda a evidência de first-payout success e a população estatística;
 // R3.6 separa o caixa externo do resultado econômico de stop e corrige a closure
-// pelo saque. Novos resultados não são comparáveis com snapshots anteriores.
-export const ENGINE_VERSION = 'r36-2026-12-23';
+// pelo saque. R3.7 fail-closed numeric validation também torna resultados de
+// entradas malformadas não comparáveis com snapshots anteriores.
+export const ENGINE_VERSION = 'r37-2026-12-23';
 
 /** Aviso quando os resultados vêm de versões diferentes do motor; `null` = mesma versão. */
 export function getEngineMismatchNotice(a?: string | null, b: string | null | undefined = ENGINE_VERSION): string | null {

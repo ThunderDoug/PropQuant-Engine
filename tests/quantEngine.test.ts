@@ -1226,16 +1226,18 @@ describe('B-06 · Characterization: stop-out trajectories, PRNG, method101 guard
     assert.match(sim.failureReason ?? '', /Trailing Intradiário violado/);
   });
 
-  it('createSeededPrng is deterministic and coerces edge seeds', () => {
+  it('createSeededPrng is deterministic and preserves explicit seed zero', () => {
     const a = createSeededPrng(42);
     const b = createSeededPrng(42);
     assert.deepEqual([a.next(), a.next(), a.next()], [b.next(), b.next(), b.next()]);
-    // Seed 0 é coercido para 1 (evita estado degenerado).
-    assert.equal(createSeededPrng(0).seed, createSeededPrng(1).seed);
-    // Seed automática é reproduzível ao ser re-passada.
+    assert.equal(createSeededPrng(0).seed, 0);
+    assert.equal(createSeededPrng(1).seed, 1);
+    assert.throws(() => createSeededPrng(-1), /seed/);
+    assert.throws(() => createSeededPrng(1.5), /integer/);
+    // Seed automática é reproduzível ao ser re-passada; zero também é válida.
     const auto = createSeededPrng();
     const replay = createSeededPrng(auto.seed);
-    assert.ok(auto.seed > 0);
+    assert.ok(Number.isInteger(auto.seed) && auto.seed >= 0);
     assert.equal(auto.next(), replay.next());
   });
 
@@ -1570,14 +1572,14 @@ describe('B-02 · MC intraday adverse parity + trailing floor false-positive fix
       }),
       47000
     );
-    // Adverse negativo é tratado como ausente (espelha o daily sim).
-    assert.equal(
-      computeIntradayWorstEquity({
+    // Negative excursions are malformed input, not an absent value.
+    assert.throws(
+      () => computeIntradayWorstEquity({
         openingEquityUsd: 50000,
         netMesaPnlUsd: -2000,
         intradayAdverseOffsetUsd: -500,
       }),
-      48000
+      /intradayAdverseOffsetUsd/
     );
   });
 

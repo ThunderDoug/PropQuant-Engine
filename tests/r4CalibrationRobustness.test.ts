@@ -60,7 +60,7 @@ const runAudit = (...args: string[]) =>
   );
 
 describe('R4 · Calibração baseada em evidência e robustez', () => {
-  it('T1 · funded win rate: default 92 preservado, clamp 50–99 e bounding documentado (§10.1)', () => {
+  it('T1 · funded win rate: default 92 preservado, probabilidades validadas sem clamp (§10.1)', () => {
     // registro: ilustrativo, NÃO calibrado, com evidência R4 nas limitações
     const entry = SCENARIO_INPUTS.find((i) => i.id === 'sim.fundedWinRatePct')!;
     assert.equal(entry.value, '92');
@@ -69,10 +69,13 @@ describe('R4 · Calibração baseada em evidência e robustez', () => {
     assert.ok(entry.limitations?.includes('FundedNext'), 'bounding com evidência deve constar');
     assert.ok(entry.limitations?.includes('92% preservado'), 'preservação explícita deve constar');
 
-    // clamp do motor: valores além dos limites colapsam nos extremos
+    // Probabilities are inclusive on [0,100]; values outside that domain are
+    // errors, never collapsed to the old 50–99 calibration bounds.
     const b = { numRuns: 300, journeyMode: 'lifecycle' as const, seed: 424242 };
-    assert.equal(run({ ...b, fundedWinRatePct: 200 }).expectedNetUsd, run({ ...b, fundedWinRatePct: 99 }).expectedNetUsd);
-    assert.equal(run({ ...b, fundedWinRatePct: 1 }).expectedNetUsd, run({ ...b, fundedWinRatePct: 50 }).expectedNetUsd);
+    assert.throws(() => run({ ...b, fundedWinRatePct: 200 }), /fundedWinRatePct/);
+    assert.throws(() => run({ ...b, fundedWinRatePct: -1 }), /fundedWinRatePct/);
+    assert.doesNotThrow(() => run({ ...b, fundedWinRatePct: 0 }));
+    assert.doesNotThrow(() => run({ ...b, fundedWinRatePct: 100 }));
   });
 
   it('T2 · parâmetros de trading preservados — nenhum recalibro silencioso (§10.2)', () => {
@@ -128,8 +131,8 @@ describe('R4 · Calibração baseada em evidência e robustez', () => {
     const h15 = run({ executionCostPerDayUsd: 15, hedgeDuringFunded: false }).expectedNetUsd;
     assert.ok(Math.abs(h15 - h0) < dBase / 4, 'sem espelho no funded o custo cai muito');
 
-    // custo negativo/inválido → tratado como 0 (fail-safe)
-    assert.equal(run({ executionCostPerDayUsd: -5 }).expectedNetUsd, e0);
+    // Negative execution costs are invalid, not silently idealized as zero.
+    assert.throws(() => run({ executionCostPerDayUsd: -5 }), /executionCostPerDayUsd/);
   });
 
   it('T4 · completude contratual: audit R4 roda limpo (§10.4)', () => {

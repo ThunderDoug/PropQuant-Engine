@@ -141,7 +141,9 @@ function validateConfig(config: UnifiedPortfolioSimulationConfig): void {
   const errors: string[] = [];
   if (!Number.isInteger(config.iterations) || config.iterations < 1) errors.push('iterations must be a positive integer.');
   if (!Number.isInteger(config.horizonPeriods) || config.horizonPeriods < 1) errors.push('horizonPeriods must be a positive integer.');
-  if (!Number.isFinite(config.seed)) errors.push('seed must be finite.');
+  if (!Number.isInteger(config.seed) || config.seed < 0 || config.seed > 0xffffffff) {
+    errors.push('seed must be an unsigned 32-bit integer.');
+  }
   if (!Number.isFinite(config.availableCashUsd) || config.availableCashUsd < 0) errors.push('availableCashUsd must be finite and non-negative.');
   if (!Array.isArray(config.accounts) || config.accounts.length === 0) errors.push('At least one account is required.');
   if (!Number.isInteger(config.samplePathCount ?? 0) || (config.samplePathCount ?? 0) < 0 || (config.samplePathCount ?? 0) > config.iterations) {
@@ -197,7 +199,7 @@ export function runUnifiedPortfolioSimulation(
   config: UnifiedPortfolioSimulationConfig
 ): UnifiedPortfolioSimulationResult {
   validateConfig(config);
-  const seed = (Math.trunc(config.seed) >>> 0) || 1;
+  const seed = config.seed;
   const random = createJointScenarioPrng(seed);
   const ids = config.accounts.map((account) => account.accountId);
   const firmIds = [...new Set(config.accounts.map((account) => account.firmId))];

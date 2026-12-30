@@ -4,6 +4,8 @@ import { ArbitrageModule } from './components/ArbitrageModule';
 import { CapitalBonusModule } from './components/CapitalBonusModule';
 import { ContextToolbar } from './components/ContextToolbar';
 import { DailySimulationModule } from './components/DailySimulationModule';
+import { validationErrorMessage } from './components/input';
+import { getCurrentMonteCarloEvidence } from './components/monteCarloHistory';
 import { Header } from './components/Header';
 import { MonteCarloModule } from './components/MonteCarloModule';
 import {
@@ -203,6 +205,43 @@ export default function App() {
     null
   );
 
+  const clearMonteCarloEvidence = () => {
+    setMonteCarloSummary(null);
+    setMonteCarloContext(null);
+  };
+  const handleArbitrageInputsChange = (next: ArbitrageInputs) => {
+    clearMonteCarloEvidence();
+    setArbitrageInputs(next);
+  };
+  const handleFunded101InputsChange = (next: FundedMethod101Inputs) => {
+    clearMonteCarloEvidence();
+    setFunded101Inputs(next);
+  };
+  const handleTradeSizingInputsChange = (next: TradeSizingInputs) => {
+    clearMonteCarloEvidence();
+    setTradeSizingInputs(next);
+  };
+  const toggleHedgeDuringFunded = () => {
+    clearMonteCarloEvidence();
+    setHedgeDuringFunded((value) => !value);
+  };
+  const toggleProtectDoubleLoss = () => {
+    clearMonteCarloEvidence();
+    setProtectDoubleLoss((value) => !value);
+  };
+  const toggleRequireHedgeCoverageForPayout = () => {
+    clearMonteCarloEvidence();
+    setRequireHedgeCoverageForPayout((value) => !value);
+  };
+  const toggleFunded101Enabled = () => {
+    clearMonteCarloEvidence();
+    setFunded101Enabled((value) => !value);
+  };
+  const handleExecutionCostChange = (value: number) => {
+    clearMonteCarloEvidence();
+    setExecutionCostPerDayUsd(value);
+  };
+
   const [isConsultantOpen, setIsConsultantOpen] = useState(false);
   const [pendingTrigger, setPendingTrigger] = useState<{
     intent: ConsultIntent;
@@ -263,36 +302,46 @@ export default function App() {
     [activeFirm]
   );
 
-  const dailySummary = useMemo(
-    () =>
-      activeFirm &&
-      contractValidation?.isCompleteForSimulation &&
-      arbitrageInputs.activationFeeUsd !== null
-        ? runDailySimulation(
-            dailyEntries,
-            activeFirm,
-            arbitrageInputs,
-            arbitrageOutputs.hedgeFactor,
-            hedgeDuringFunded,
-            funded101Config,
-            protectDoubleLoss,
-            requireHedgeCoverageForPayout,
-            executionCostPerDayUsd
-          )
-        : null,
-    [
-      dailyEntries,
-      activeFirm,
-      contractValidation,
-      arbitrageInputs,
-      arbitrageOutputs.hedgeFactor,
-      hedgeDuringFunded,
-      funded101Config,
-      protectDoubleLoss,
-      requireHedgeCoverageForPayout,
-      executionCostPerDayUsd,
-    ]
-  );
+  const dailySimulation = useMemo(() => {
+    if (
+      !activeFirm ||
+      !contractValidation?.isCompleteForSimulation ||
+      arbitrageInputs.activationFeeUsd === null
+    ) {
+      return { summary: null, error: null as string | null };
+    }
+    try {
+      return {
+        summary: runDailySimulation(
+          dailyEntries,
+          activeFirm,
+          arbitrageInputs,
+          arbitrageOutputs.hedgeFactor,
+          hedgeDuringFunded,
+          funded101Config,
+          protectDoubleLoss,
+          requireHedgeCoverageForPayout,
+          executionCostPerDayUsd,
+        ),
+        error: null as string | null,
+      };
+    } catch (error) {
+      return { summary: null, error: validationErrorMessage(error) };
+    }
+  }, [
+    dailyEntries,
+    activeFirm,
+    contractValidation,
+    arbitrageInputs,
+    arbitrageOutputs.hedgeFactor,
+    hedgeDuringFunded,
+    funded101Config,
+    protectDoubleLoss,
+    requireHedgeCoverageForPayout,
+    executionCostPerDayUsd,
+  ]);
+  const dailySummary = dailySimulation.summary;
+  const dailySimulationError = dailySimulation.error;
 
   const funded101Outputs = useMemo(
     () =>
@@ -315,6 +364,7 @@ export default function App() {
   );
 
   const applyFirmToSimulation = (firm: PropFirmPreset) => {
+    clearMonteCarloEvidence();
     setSelectedFirmId(firm.id);
     const totalTarget = firm.phase1TargetUsd + firm.phase2TargetUsd;
     const nextArb: ArbitrageInputs = {
@@ -414,6 +464,10 @@ export default function App() {
 
   const handleSaveSimulation = () => {
     if (!activeFirm || !arbitrageOutputs.isValid) return;
+    const currentMcEvidence = getCurrentMonteCarloEvidence(
+      monteCarloContext,
+      monteCarloSummary,
+    );
     const record: SavedSimulation = {
       id: `sim-${Date.now()}`,
       createdAt: new Date().toISOString(),
@@ -437,8 +491,8 @@ export default function App() {
       // calibração (do REGISTRO, nunca inferido) + dataset associado.
       ...(() => {
         const evidence = captureSavedEvidence({
-          mcContext: monteCarloContext ?? undefined,
-          summary: monteCarloSummary,
+          mcContext: currentMcEvidence.mcContext ?? undefined,
+          summary: currentMcEvidence.summary,
           datasetRef: activeDatasetRef ?? undefined,
         });
         return {
@@ -637,14 +691,28 @@ export default function App() {
     }
   };
 
-  // R6 · emissor estável das opções do MC (evita loop: igualdade por JSON).
-  const handleMonteCarloOptionsChange = useCallback((opts: Record<string, unknown>) => {
-    setMonteCarloContext((prev) =>
-      prev && JSON.stringify(prev) === JSON.stringify(opts) ? prev : opts,
-    );
-  }, []);
+  // R6/R3.7 · options and summary are emitted together from the same MC render.
+  // A failed preview or a mismatched pair invalidates both, never just one side.
+  const handleMonteCarloEvidenceChange = useCallback(
+    (opts: Record<string, unknown>, summary: MonteCarloSummary | null) => {
+      const evidence = getCurrentMonteCarloEvidence(opts, summary);
+      setMonteCarloSummary(evidence.summary);
+      setMonteCarloContext((prev) =>
+        evidence.mcContext &&
+        prev &&
+        JSON.stringify(prev) === JSON.stringify(evidence.mcContext)
+          ? prev
+          : evidence.mcContext,
+      );
+    },
+    [],
+  );
 
   const handleLoadSimulation = (sim: SavedSimulation) => {
+    clearMonteCarloEvidence();
+    setPortfolioSummary(null);
+    setDailyEntries([]);
+    setActiveDatasetRef(sim.datasetRef ?? null);
     setArbitrageInputs({
       ...sim.arbitrageInputs,
       activationFeeUsd: sim.arbitrageInputs.activationFeeUsd ?? null,
@@ -876,7 +944,7 @@ export default function App() {
               outputs={arbitrageOutputs}
               contractValidation={contractValidation}
               firmId={activeFirm?.firmId}
-              onChange={setArbitrageInputs}
+              onChange={handleArbitrageInputsChange}
               onConsultIntent={handleConsultIntent}
             />
           )}
@@ -887,7 +955,7 @@ export default function App() {
               outputs={tradeSizingOutputs}
               hedgeFactor={arbitrageOutputs.hedgeFactor}
               firmId={activeFirm?.firmId}
-              onChange={setTradeSizingInputs}
+              onChange={handleTradeSizingInputsChange}
               onConsultIntent={handleConsultIntent}
             />
           )}
@@ -904,38 +972,38 @@ export default function App() {
             />
           )}
 
-          {activeSection === 'daily' && activeFirm && dailySummary && (
+          {activeSection === 'daily' && activeFirm && (dailySummary || dailySimulationError) && (
             <DailySimulationModule
               firm={activeFirm}
               entries={dailyEntries}
               summary={dailySummary}
+              simulationError={dailySimulationError}
               arbitrageInputs={arbitrageInputs}
               hedgeFactor={arbitrageOutputs.hedgeFactor}
               drawdownUsd={arbitrageInputs.drawdownUsd}
               desiredRiskUsd={tradeSizingInputs.desiredRiskUsd}
               hedgeDuringFunded={hedgeDuringFunded}
-              onToggleHedgeDuringFunded={() => setHedgeDuringFunded((v) => !v)}
+              onToggleHedgeDuringFunded={toggleHedgeDuringFunded}
               protectDoubleLoss={protectDoubleLoss}
-              onToggleProtectDoubleLoss={() => setProtectDoubleLoss((v) => !v)}
+              onToggleProtectDoubleLoss={toggleProtectDoubleLoss}
               requireHedgeCoverageForPayout={requireHedgeCoverageForPayout}
-              onToggleRequireHedgeCoverageForPayout={() =>
-                setRequireHedgeCoverageForPayout((v) => !v)
-              }
+              onToggleRequireHedgeCoverageForPayout={toggleRequireHedgeCoverageForPayout}
               funded101Enabled={funded101Enabled}
-              onToggleFunded101={() => setFunded101Enabled((v) => !v)}
+              onToggleFunded101={toggleFunded101Enabled}
               funded101Inputs={funded101Inputs}
               funded101Outputs={funded101Outputs}
-              onChangeFunded101={setFunded101Inputs}
+              onChangeFunded101={handleFunded101InputsChange}
               instrumentId={tradeSizingInputs.instrumentId}
               customPointValueUsd={tradeSizingInputs.customPointValueUsd}
-              onChangeInstrument={(id, customVal) =>
+              onChangeInstrument={(id, customVal) => {
+                clearMonteCarloEvidence();
                 setTradeSizingInputs((prev) => ({
                   ...prev,
                   instrumentId: id,
                   customPointValueUsd:
                     customVal !== undefined ? customVal : prev.customPointValueUsd,
-                }))
-              }
+                }));
+              }}
               onAddEntry={(entry) => setDailyEntries((prev) => [...prev, entry])}
               onUpdateEntry={(id, mesaPnlUsd, intradayPeakOffsetUsd, intradayAdverseOffsetUsd) =>
                 setDailyEntries((prev) =>
@@ -990,22 +1058,19 @@ export default function App() {
               hedgeFactor={arbitrageOutputs.hedgeFactor}
               desiredRiskUsd={tradeSizingInputs.desiredRiskUsd}
               hedgeDuringFunded={hedgeDuringFunded}
-              onToggleHedgeDuringFunded={() => setHedgeDuringFunded((v) => !v)}
+              onToggleHedgeDuringFunded={toggleHedgeDuringFunded}
               protectDoubleLoss={protectDoubleLoss}
-              onToggleProtectDoubleLoss={() => setProtectDoubleLoss((v) => !v)}
+              onToggleProtectDoubleLoss={toggleProtectDoubleLoss}
               requireHedgeCoverageForPayout={requireHedgeCoverageForPayout}
-              onToggleRequireHedgeCoverageForPayout={() =>
-                setRequireHedgeCoverageForPayout((v) => !v)
-              }
+              onToggleRequireHedgeCoverageForPayout={toggleRequireHedgeCoverageForPayout}
               funded101Enabled={funded101Enabled}
-              onToggleFunded101={() => setFunded101Enabled((v) => !v)}
+              onToggleFunded101={toggleFunded101Enabled}
               funded101Inputs={funded101Inputs}
-              onChangeFunded101={setFunded101Inputs}
-              onSummaryChange={setMonteCarloSummary}
+              onChangeFunded101={handleFunded101InputsChange}
+              onEvidenceChange={handleMonteCarloEvidenceChange}
               onConsultIntent={handleConsultIntent}
               executionCostPerDayUsd={executionCostPerDayUsd}
-              onChangeExecutionCost={setExecutionCostPerDayUsd}
-              onOptionsChange={handleMonteCarloOptionsChange}
+              onChangeExecutionCost={handleExecutionCostChange}
             />
           )}
 

@@ -1,6 +1,19 @@
 // Extraído de utils/quantEngine.ts pela B-12 — movimento puro (sem mudança de lógica).
 import { validateFirmContract } from '../contractual.ts';
-import { ContractIncompleteError } from './errors';
+import { ContractIncompleteError, QuantInputValidationError } from './errors';
+import {
+  assertBoolean,
+  assertEnum,
+  assertFiniteNumber,
+  assertFiniteResult,
+  assertObject,
+  validateArbitrageInputs,
+  validateDailyTradeEntries,
+  validateFirmNumericInputs,
+  validateFunded101StageConfig,
+  validateFundedMethod101Inputs,
+  validatePayoutCycleHistory,
+} from './validation.ts';
 import { computePhaseDrawdownFloor, peakAfterPayout } from './drawdown';
 import {
   allowsUncoveredPayout,
@@ -10,7 +23,7 @@ import {
   hasReachedPayoutLimit,
   type Funded101StageConfig,
 } from './eligibility';
-import { formatUsd, isFiniteNonNegative, roundCurrency, roundTo } from './format';
+import { formatUsd, roundCurrency, roundTo } from './format';
 import { afterPayoutCycle, withStrikeWarnings } from './payoutCycle.ts';
 import type {
   AccountLifecycleState,
@@ -32,6 +45,24 @@ import type {
   StepPreviewOutputs,
 } from '../../types/quant.ts';
 
+/** Resolve the base amount without turning an active missing rule into zero. */
+export function resolveBaseDailyLossLimitUsd(rule: DailyLossRule, field: string): number {
+  assertObject(field, rule);
+  assertObject(`${field}.amountUsd`, rule.amountUsd);
+  assertEnum(`${field}.methodology`, rule.methodology, [
+    'none',
+    'balance_based',
+    'equity_based',
+    'max_balance_equity',
+    'unknown',
+  ]);
+  if (rule.methodology === 'none') return 0;
+  if (rule.methodology === 'unknown') {
+    throw new QuantInputValidationError(`${field}.methodology`, 'unknown daily-loss rule', rule.methodology);
+  }
+  return assertFiniteNumber(`${field}.amountUsd.value`, rule.amountUsd.value, { min: 0 });
+}
+
 /**
  * Limite diário vigente no dia. LucidScale: depois que o maior fechamento passa
  * do ponto de ativação, vale o maior entre o fixo e X% do lucro de pico.
@@ -41,31 +72,62 @@ export function resolveDailyLossLimitUsd(
   baseLimitUsd: number,
   profitUsd: number
 ): number {
+  assertObject('rule', rule);
+  assertEnum('rule.methodology', rule.methodology, [
+    'none',
+    'balance_based',
+    'equity_based',
+    'max_balance_equity',
+    'unknown',
+  ]);
+  if (rule.methodology === 'unknown') {
+    throw new QuantInputValidationError('rule.methodology', 'unknown daily-loss rules cannot be resolved', rule.methodology);
+  }
+  const baseLimit = assertFiniteNumber('baseLimitUsd', baseLimitUsd, { min: 0 });
+  assertFiniteNumber('profitUsd', profitUsd);
   const tiered = rule.tieredDailyLoss;
   if (tiered) {
-    if (
-      tiered.status === 'missing' ||
-      !Array.isArray(tiered.tiers) ||
-      tiered.tiers.length === 0 ||
-      !Number.isFinite(profitUsd)
-    ) {
-      throw new Error('Cannot resolve an missing or invalid tiered daily-loss rule.');
+    assertObject('rule.tieredDailyLoss', tiered);
+    if (tiered.status === 'missing' || !Array.isArray(tiered.tiers) || tiered.tiers.length === 0) {
+      throw new QuantInputValidationError('rule.tieredDailyLoss.tiers', 'must contain a complete tier table', tiered.tiers);
     }
+    tiered.tiers.forEach((tier, index) => {
+      assertObject(`rule.tieredDailyLoss.tiers[${index}]`, tier);
+      assertFiniteNumber(`rule.tieredDailyLoss.tiers[${index}].fromProfitUsd`, tier.fromProfitUsd, { min: 0 });
+      assertFiniteNumber(`rule.tieredDailyLoss.tiers[${index}].dailyLossLimitUsd`, tier.dailyLossLimitUsd, {
+        min: 0,
+        exclusiveMin: true,
+      });
+    });
     const tiers = [...tiered.tiers].sort((a, b) => a.fromProfitUsd - b.fromProfitUsd);
-    const selected = [...tiers]
-      .reverse()
-      .find((tier) => Number.isFinite(tier.fromProfitUsd) && profitUsd >= tier.fromProfitUsd);
-    if (!selected || !Number.isFinite(selected.dailyLossLimitUsd) || selected.dailyLossLimitUsd <= 0) {
-      throw new Error('Cannot resolve an invalid tiered daily-loss rule.');
+    tiers.forEach((tier, index) => {
+      if (index > 0 && tier.fromProfitUsd <= tiers[index - 1]!.fromProfitUsd) {
+        throw new QuantInputValidationError(
+          `rule.tieredDailyLoss.tiers[${index}].fromProfitUsd`,
+          'tier thresholds must be strictly increasing',
+          tier.fromProfitUsd,
+        );
+      }
+    });
+    const selected = [...tiers].reverse().find((tier) => profitUsd >= tier.fromProfitUsd);
+    if (!selected) {
+      throw new QuantInputValidationError('profitUsd', 'no daily-loss tier applies to this profit', profitUsd);
     }
-    return selected.dailyLossLimitUsd;
+    return assertFiniteResult('rule.tieredDailyLoss.selectedLimit', selected.dailyLossLimitUsd);
   }
 
   const { scaling } = rule;
-  if (!scaling || baseLimitUsd <= 0 || profitUsd <= scaling.activationProfitUsd) {
-    return baseLimitUsd;
+  if (scaling) {
+    assertObject('rule.scaling', scaling);
+    assertFiniteNumber('rule.scaling.pctOfPeakProfit', scaling.pctOfPeakProfit, { min: 0, max: 100 });
+    assertFiniteNumber('rule.scaling.activationProfitUsd', scaling.activationProfitUsd);
+    if (baseLimit <= 0 || profitUsd <= scaling.activationProfitUsd) return baseLimit;
+    return assertFiniteResult(
+      'rule.scaling.resolvedLimit',
+      Math.max(baseLimit, roundCurrency((profitUsd * scaling.pctOfPeakProfit) / 100)),
+    );
   }
-  return Math.max(baseLimitUsd, roundCurrency((profitUsd * scaling.pctOfPeakProfit) / 100));
+  return baseLimit;
 }
 
 /**
@@ -77,7 +139,12 @@ export function dailyLossProfitBasisUsd(
   balanceProfitUsd: number,
   highWaterMarkProfitUsd: number
 ): number {
-  return rule.tieredDailyLoss ? Math.max(0, balanceProfitUsd) : highWaterMarkProfitUsd;
+  assertObject('rule', rule);
+  assertFiniteNumber('balanceProfitUsd', balanceProfitUsd);
+  assertFiniteNumber('highWaterMarkProfitUsd', highWaterMarkProfitUsd);
+  return rule.tieredDailyLoss
+    ? assertFiniteResult('dailyLossProfitBasisUsd', Math.max(0, balanceProfitUsd))
+    : highWaterMarkProfitUsd;
 }
 
 /**
@@ -102,7 +169,12 @@ export function capDailyLossAtLimit(args: {
   remainingDrawdownUsd: number;
   worstDailyLossUsd: number;
 }): number {
+  assertObject('args', args);
   const { netPnlUsd, dailyLossLimitUsd, remainingDrawdownUsd, worstDailyLossUsd } = args;
+  assertFiniteNumber('args.netPnlUsd', netPnlUsd);
+  assertFiniteNumber('args.dailyLossLimitUsd', dailyLossLimitUsd, { min: 0 });
+  assertFiniteNumber('args.remainingDrawdownUsd', remainingDrawdownUsd, { min: 0 });
+  assertFiniteNumber('args.worstDailyLossUsd', worstDailyLossUsd);
   const stopUsd = Math.min(dailyLossLimitUsd, remainingDrawdownUsd);
   if (!(dailyLossLimitUsd > 0) || !(remainingDrawdownUsd > 0) || worstDailyLossUsd > -stopUsd) {
     return netPnlUsd;
@@ -122,7 +194,22 @@ export function evaluateDailyBreach(args: {
   phase: JourneyPhase;
   softBreachEvents: SoftBreachEvent[];
 }): { softBreachToday: boolean; isTerminalDailyBreach: boolean; violationReason: string | undefined } {
+  assertObject('args', args);
+  assertObject('args.rule', args.rule);
   const { dayIndex, worstDailyLossUsd, rule, phase, softBreachEvents } = args;
+  assertFiniteNumber('args.dayIndex', dayIndex, { integer: true, min: 1 });
+  assertFiniteNumber('args.worstDailyLossUsd', worstDailyLossUsd);
+  assertFiniteNumber('args.rule.dailyLossLimitUsd', rule.dailyLossLimitUsd, { min: 0 });
+  assertEnum('args.phase', phase, ['Fase 1', 'Fase 2', 'Funded']);
+  if (!Array.isArray(softBreachEvents)) {
+    throw new QuantInputValidationError('args.softBreachEvents', 'must be an array', softBreachEvents);
+  }
+  if (rule.breachMode !== undefined) assertEnum('args.rule.breachMode', rule.breachMode, ['hard', 'soft']);
+  for (const key of ['maxOccurrences', 'windowDays'] as const) {
+    if (rule[key] !== null && rule[key] !== undefined) {
+      assertFiniteNumber(`args.rule.${key}`, rule[key], { integer: true, min: 1 });
+    }
+  }
   if (!(rule.dailyLossLimitUsd > 0) || !(worstDailyLossUsd <= -rule.dailyLossLimitUsd)) {
     return { softBreachToday: false, isTerminalDailyBreach: false, violationReason: undefined };
   }
@@ -173,8 +260,26 @@ export function computeWorstDailyLossUsd(args: {
   intradayAdverseOffsetUsd?: number;
   openingFloatingPnlUsd?: number;
 }): number {
+  assertObject('args', args);
   const { methodology, netMesaPnlUsd, intradayAdverseOffsetUsd, openingFloatingPnlUsd } = args;
+  assertEnum('args.methodology', methodology, [
+    'none',
+    'balance_based',
+    'equity_based',
+    'max_balance_equity',
+    'unknown',
+  ]);
+  assertFiniteNumber('args.netMesaPnlUsd', netMesaPnlUsd);
+  if (intradayAdverseOffsetUsd !== undefined) {
+    assertFiniteNumber('args.intradayAdverseOffsetUsd', intradayAdverseOffsetUsd, { min: 0 });
+  }
+  if (openingFloatingPnlUsd !== undefined) {
+    assertFiniteNumber('args.openingFloatingPnlUsd', openingFloatingPnlUsd);
+  }
   if (methodology === 'balance_based') return netMesaPnlUsd;
+  if (methodology === 'unknown') {
+    throw new QuantInputValidationError('args.methodology', 'unknown daily-loss methodology cannot be evaluated', methodology);
+  }
   const equityBasedWorst = Math.min(netMesaPnlUsd, -(intradayAdverseOffsetUsd ?? 0));
   if (methodology === 'max_balance_equity') {
     // referência = max(saldo, equity) = equity + max(0, −floating)
@@ -196,10 +301,19 @@ export function computeIntradayWorstEquity(args: {
   netMesaPnlUsd: number;
   intradayAdverseOffsetUsd?: number;
 }): number {
+  assertObject('args', args);
   const { openingEquityUsd, netMesaPnlUsd, intradayAdverseOffsetUsd } = args;
-  return intradayAdverseOffsetUsd && intradayAdverseOffsetUsd > 0
-    ? roundCurrency(openingEquityUsd - intradayAdverseOffsetUsd)
-    : openingEquityUsd + Math.min(0, netMesaPnlUsd);
+  assertFiniteNumber('args.openingEquityUsd', openingEquityUsd);
+  assertFiniteNumber('args.netMesaPnlUsd', netMesaPnlUsd);
+  if (intradayAdverseOffsetUsd !== undefined) {
+    assertFiniteNumber('args.intradayAdverseOffsetUsd', intradayAdverseOffsetUsd, { min: 0 });
+  }
+  return assertFiniteResult(
+    'computeIntradayWorstEquity',
+    intradayAdverseOffsetUsd && intradayAdverseOffsetUsd > 0
+      ? roundCurrency(openingEquityUsd - intradayAdverseOffsetUsd)
+      : openingEquityUsd + Math.min(0, netMesaPnlUsd),
+  );
 }
 
 
@@ -233,6 +347,7 @@ export function evaluateFloorBreach(args: {
    *  Tocar exatamente o piso não viola. Ausente = tocar já viola. */
   strictBelowBreach?: boolean;
 }): boolean {
+  assertObject('args', args);
   const {
     isIntradayMethodology,
     nextEquityUsd,
@@ -243,6 +358,18 @@ export function evaluateFloorBreach(args: {
     realTimeBreach,
     strictBelowBreach,
   } = args;
+  assertBoolean('args.isIntradayMethodology', isIntradayMethodology);
+  for (const key of [
+    'nextEquityUsd',
+    'floorUsd',
+    'floorBeforeUsd',
+    'intradayWorstEquityUsd',
+    'intradayAdverseOffsetUsd',
+  ] as const) {
+    assertFiniteNumber(`args.${key}`, args[key], key === 'intradayAdverseOffsetUsd' ? { min: 0 } : {});
+  }
+  if (realTimeBreach !== undefined) assertBoolean('args.realTimeBreach', realTimeBreach);
+  if (strictBelowBreach !== undefined) assertBoolean('args.strictBelowBreach', strictBelowBreach);
   const breaches = (valueUsd: number, floorLevelUsd: number): boolean =>
     strictBelowBreach ? valueUsd < floorLevelUsd - 1e-8 : valueUsd <= floorLevelUsd;
   if (breaches(nextEquityUsd, floorUsd)) return true;
@@ -269,6 +396,16 @@ export function runDailySimulation(
   // On Demand: ausente = desconhecido = saque bloqueado. Nunca há valor padrão.
   payoutCycleHistory?: PayoutCycleHistory
 ): DailySimulationSummary {
+  validateFirmNumericInputs(firm);
+  validateDailyTradeEntries(entries);
+  validateArbitrageInputs(arbitrageInputs, { allowNullActivationFee: true });
+  validateFunded101StageConfig(funded101);
+  validatePayoutCycleHistory(payoutCycleHistory);
+  assertFiniteNumber('hedgeFactor', hedgeFactor, { min: 0 });
+  assertFiniteNumber('executionCostPerDayUsd', executionCostPerDayUsd, { min: 0 });
+  assertBoolean('hedgeDuringFunded', hedgeDuringFunded);
+  assertBoolean('protectDoubleLoss', protectDoubleLoss);
+  assertBoolean('requireHedgeCoverageForPayout', requireHedgeCoverageForPayout);
   const contractValidation = validateFirmContract(firm);
   if (!contractValidation.isCompleteForSimulation) {
     throw new ContractIncompleteError(contractValidation.missingCriticalFields);
@@ -279,43 +416,49 @@ export function runDailySimulation(
     ]);
   }
   const isFeeOnly = (arbitrageInputs.hedgeFactorMode ?? 'include_dd') === 'fee_only';
-  const evalFeeUsd = isFiniteNonNegative(arbitrageInputs.evaluationFeeUsd)
-    ? roundCurrency(arbitrageInputs.evaluationFeeUsd)
-    : firm.evaluationFeeUsd;
-  const activationFeeUsd = isFiniteNonNegative(arbitrageInputs.activationFeeUsd)
-    ? roundCurrency(arbitrageInputs.activationFeeUsd)
-    : firm.pricing.activationFee.value;
-  if (activationFeeUsd === null || !isFiniteNonNegative(activationFeeUsd)) {
+  const evalFeeUsd = assertFiniteResult(
+    'arbitrageInputs.evaluationFeeUsd',
+    roundCurrency(arbitrageInputs.evaluationFeeUsd),
+  );
+  const activationFeeInput = arbitrageInputs.activationFeeUsd;
+  if (activationFeeInput === null) {
     throw new ContractIncompleteError([
       'Taxa de Ativação Funded inválida ou desconhecida; nenhuma taxa zero foi assumida',
     ]);
   }
-
-  const evalDdLimit = Math.max(
-    1,
-    Number.isFinite(arbitrageInputs.drawdownUsd) && arbitrageInputs.drawdownUsd > 0
-      ? arbitrageInputs.drawdownUsd
-      : firm.evaluationRules.maxDrawdown.amountUsd.value ?? firm.maxDrawdownUsd
-  );
-  const fundedDdLimit = Math.max(
-    1,
-    firm.fundedRules.maxDrawdown.amountUsd.value ?? evalDdLimit
+  const activationFeeUsd = assertFiniteResult(
+    'arbitrageInputs.activationFeeUsd',
+    roundCurrency(activationFeeInput),
   );
 
-  const phase1Target =
-    (firm.evaluationRules.phase1TargetUsd.value ?? firm.phase1TargetUsd) > 0
-      ? (firm.evaluationRules.phase1TargetUsd.value ?? firm.phase1TargetUsd)
+  // R3.7: validated inputs are used exactly; no fallback to a firm fee or a
+  // minimum drawdown when the caller supplied an invalid value.
+  const evalDdLimit = assertFiniteNumber('arbitrageInputs.drawdownUsd', arbitrageInputs.drawdownUsd, {
+    min: 0,
+    exclusiveMin: true,
+  });
+  const fundedDdLimit = assertFiniteNumber(
+    'firm.fundedRules.maxDrawdown.amountUsd.value',
+    firm.fundedRules.maxDrawdown.amountUsd.value,
+    { min: 0, exclusiveMin: true },
+  );
+
+  const phase1ContractTarget = firm.evaluationRules.phase1TargetUsd.value;
+  const phase1Target = phase1ContractTarget !== null
+    ? phase1ContractTarget
+    : firm.phase1TargetUsd > 0
+      ? firm.phase1TargetUsd
       : arbitrageInputs.totalTargetUsd;
   const phase2Target = firm.evaluationRules.phase2TargetUsd.value ?? firm.phase2TargetUsd;
 
   const evalMinDays = firm.evaluationRules.minTradingDays.value ?? firm.minTradingDays;
   const fundedMinQualifyingDays = getFundedContractMinDays(firm);
   const fundedMinDaysTarget = funded101?.enabled
-    ? Math.max(fundedMinQualifyingDays, Math.max(1, Math.round(funded101.activeDaysTarget)))
+    ? Math.max(fundedMinQualifyingDays, funded101.activeDaysTarget)
     : fundedMinQualifyingDays;
   const fundedTargetUsd = funded101?.enabled
     ? 0 // Em 10:1, elegibilidade é avaliada pelo PayoutEligibilityEngine (buffer, dias qualificados, saque mínimo)
-    : Math.max(100, arbitrageInputs.payoutGrossProfitUsd);
+    : arbitrageInputs.payoutGrossProfitUsd;
 
   const isInstant = firm.evaluationType === 'Instant' || (phase1Target <= 0 && phase2Target <= 0);
   let currentPhase: JourneyPhase = isInstant ? 'Funded' : 'Fase 1';
@@ -331,14 +474,10 @@ export function runDailySimulation(
   let executionCostTotalUsd = 0; // R6 · acumulado cobrado no período
   const refundAtPayoutNumber =
     firm.fundedRules.refundOnPayoutNumber?.value ?? (arbitrageInputs.refundOnFirstPayout ? 1 : null);
-  const subscriptionCycles =
-    Number.isFinite(arbitrageInputs.evaluationCycles ?? 1) && (arbitrageInputs.evaluationCycles ?? 1) >= 1
-      ? Math.floor(arbitrageInputs.evaluationCycles ?? 1)
-      : 1;
-  const subscriptionFeeUsd = roundCurrency(
-    (isFiniteNonNegative(arbitrageInputs.monthlySubscriptionUsd ?? 0)
-      ? arbitrageInputs.monthlySubscriptionUsd ?? 0
-      : 0) * (subscriptionCycles - 1)
+  const subscriptionCycles = arbitrageInputs.evaluationCycles ?? 1;
+  const subscriptionFeeUsd = assertFiniteResult(
+    'arbitrageInputs.monthlySubscriptionUsd',
+    roundCurrency((arbitrageInputs.monthlySubscriptionUsd ?? 0) * (subscriptionCycles - 1)),
   );
   let feesPaidCumulativeUsd = roundCurrency(
     evalFeeUsd + subscriptionFeeUsd + (isInstant ? activationFeeUsd : 0)
@@ -346,7 +485,8 @@ export function runDailySimulation(
   let payoutsCount = 0;
   let payoutsReceivedTotalUsd = 0;
   let payoutsGrossDebitedTotalUsd = 0;
-  // A conta nasce nesta simulação: não existe ciclo anterior a declarar.
+  // A conta nasce nesta simulação: não existe ciclo anterior. Zero denotes
+  // that known empty history; supplied malformed values were rejected above.
   let cycleHistory: PayoutCycleHistory = {
     ...payoutCycleHistory,
     bestDayBeforeCycleUsd: payoutCycleHistory?.bestDayBeforeCycleUsd ?? 0,
@@ -364,7 +504,10 @@ export function runDailySimulation(
       return {
         ddLimit: fundedDdLimit,
         ddRule: firm.fundedRules.maxDrawdown,
-        dailyLossLimit: firm.fundedRules.dailyLossLimit.amountUsd.value ?? 0,
+        dailyLossLimit: resolveBaseDailyLossLimitUsd(
+          firm.fundedRules.dailyLossLimit,
+          'firm.fundedRules.dailyLossLimit',
+        ),
         dailyLossRule: firm.fundedRules.dailyLossLimit,
         consistencyRule: firm.fundedRules.consistency,
         minDays: fundedMinDaysTarget,
@@ -374,7 +517,10 @@ export function runDailySimulation(
     return {
       ddLimit: evalDdLimit,
       ddRule: firm.evaluationRules.maxDrawdown,
-      dailyLossLimit: firm.evaluationRules.dailyLossLimit.amountUsd.value ?? 0,
+      dailyLossLimit: resolveBaseDailyLossLimitUsd(
+        firm.evaluationRules.dailyLossLimit,
+        'firm.evaluationRules.dailyLossLimit',
+      ),
       dailyLossRule: firm.evaluationRules.dailyLossLimit,
       consistencyRule: firm.evaluationRules.consistency,
       minDays: evalMinDays,
@@ -415,7 +561,10 @@ export function runDailySimulation(
       hasPaidOut,
       phaseHighestCloseUsd
     );
-    const remainingToFloorBefore = Math.max(1, roundCurrency(phaseEquity - floorBefore));
+    const remainingToFloorBefore = Math.max(
+      1,
+      assertFiniteNumber('phaseEquity/floorBefore', roundCurrency(phaseEquity - floorBefore), { min: 0 }),
+    );
     const effectiveLiquidationLoss =
       activeRules.dailyLossLimit > 0
         ? Math.min(remainingToFloorBefore, activeRules.dailyLossLimit)
@@ -424,7 +573,7 @@ export function runDailySimulation(
     const isFunded101Step = activePhase === 'Funded' && Boolean(funded101?.enabled);
     const slRiskDenominator =
       isFunded101Step && funded101?.stopMaxUsd && funded101.stopMaxUsd > 0
-        ? Math.min(effectiveLiquidationLoss, Math.max(50, funded101.stopMaxUsd))
+        ? Math.min(effectiveLiquidationLoss, funded101.stopMaxUsd)
         : effectiveLiquidationLoss;
 
     let appliedHedgeFactor = 0;
@@ -454,9 +603,10 @@ export function runDailySimulation(
       lastFundedAppliedHedgeFactor = appliedHedgeFactor;
     }
 
-    const commissionAndFeesUsd = isFiniteNonNegative(entry.commissionAndFeesUsd ?? 0)
-      ? roundCurrency(entry.commissionAndFeesUsd ?? 0)
-      : 0;
+    const commissionAndFeesUsd = assertFiniteResult(
+      `entries[${i}].commissionAndFeesUsd`,
+      roundCurrency(entry.commissionAndFeesUsd ?? 0),
+    );
     let netMesaPnlUsd = roundCurrency(entry.mesaPnlUsd - commissionAndFeesUsd);
     const observedWorstDailyLoss = computeWorstDailyLossUsd({
       methodology: activeRules.dailyLossRule.methodology,
@@ -938,8 +1088,15 @@ export function calculateStepPreview(
   funded101Enabled: boolean,
   funded101Inputs: FundedMethod101Inputs
 ): StepPreviewOutputs {
-  const safeDivisor = Math.max(1, Math.round(daysDivisor));
-  const safeRr = Math.max(0.1, rewardToRisk);
+  validateFirmNumericInputs(firm);
+  validateArbitrageInputs(arbitrageInputs);
+  validateFundedMethod101Inputs(funded101Inputs);
+  assertFiniteNumber('rewardToRisk', rewardToRisk, { min: 0, exclusiveMin: true });
+  assertFiniteNumber('daysDivisor', daysDivisor, { integer: true, min: 1 });
+  assertFiniteNumber('desiredRiskUsd', desiredRiskUsd, { min: 0, exclusiveMin: true });
+  assertBoolean('funded101Enabled', funded101Enabled);
+  const safeDivisor = daysDivisor;
+  const safeRr = rewardToRisk;
   const drawdownUsd =
     summary.currentPhase === 'Funded'
       ? (firm.fundedRules.maxDrawdown.amountUsd.value ?? arbitrageInputs.drawdownUsd)
@@ -947,12 +1104,12 @@ export function calculateStepPreview(
 
   const targetPreview =
     summary.currentPhase === 'Funded'
-      ? Math.max(100, arbitrageInputs.payoutGrossProfitUsd)
+      ? arbitrageInputs.payoutGrossProfitUsd
       : summary.currentPhase === 'Fase 2' && firm.phase2TargetUsd > 0
       ? firm.phase2TargetUsd
       : firm.phase1TargetUsd > 0
       ? firm.phase1TargetUsd
-      : Math.max(100, arbitrageInputs.totalTargetUsd);
+      : arbitrageInputs.totalTargetUsd;
 
   const isFunded101Active = summary.currentPhase === 'Funded' && funded101Enabled;
 
@@ -971,8 +1128,10 @@ export function calculateStepPreview(
     : sizingMode === 'fixed_risk'
     ? Math.round(desiredRiskUsd)
     : Math.round(drawdownUsd);
+  assertFiniteNumber('tpUsd', tpUsd, { min: 0, exclusiveMin: true });
+  assertFiniteNumber('slUsd', slUsd, { min: 0, exclusiveMin: true });
 
-  const effectiveRr = slUsd > 0 ? roundTo(tpUsd / slUsd, 2) : 0;
+  const effectiveRr = roundTo(tpUsd / slUsd, 2);
 
   const phaseLabel = isFunded101Active
     ? 'Funded 1:10'

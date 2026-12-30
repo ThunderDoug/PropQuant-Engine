@@ -3,6 +3,8 @@ import { computePhaseDrawdownFloor, peakAfterPayout } from './drawdown';
 import { formatUsd, roundCurrency, roundTo } from './format';
 import { FUNDING_PIPS_PAYOUT_CYCLES } from '../../data/fundingPipsPayoutCycles.ts';
 import { evaluatePayoutCycle } from './payoutCycle.ts';
+import { assertFiniteNumber, assertObject, validateFirmNumericInputs } from './validation.ts';
+
 import type {
   ConsistencyRule,
   PayoutEligibilityResult,
@@ -159,6 +161,78 @@ export function evaluatePayoutEligibility(
   overrideFundedTargetUsd?: number,
   hedgeContext?: PayoutHedgeContext
 ): PayoutEligibilityResult {
+  validateFirmNumericInputs(firm);
+  if (overrideProfitSplitPct !== undefined) {
+    assertFiniteNumber('overrideProfitSplitPct', overrideProfitSplitPct, {
+      min: 0,
+      exclusiveMin: true,
+      max: 100,
+    });
+  }
+  if (overrideFundedTargetUsd !== undefined) {
+    assertFiniteNumber('overrideFundedTargetUsd', overrideFundedTargetUsd, { min: 0 });
+  }
+  const invalidStateResult = (field: string): PayoutEligibilityResult => ({
+    isEligible: false,
+    isContractuallyEligible: false,
+    coversHedgeAndFees: false,
+    blockedReasons: [`Estado de pagamento inválido: ${field} não é um número finito.`],
+    qualifyingDaysCount: 0,
+    requiredProfitableDays: 0,
+    minDailyProfitRequiredUsd: 0,
+    currentProfitUsd: 0,
+    requiredBufferUsd: 0,
+    withdrawableAboveBufferUsd: 0,
+    grossEligibleWithdrawalUsd: 0,
+    withdrawalPctBasis: 'contractual',
+    profitSplitPct: 0,
+    netTraderPayoutUsd: 0,
+    retainedBalanceUsd: firm.accountSize,
+    postPayoutDrawdownRemainingUsd: 0,
+    consistencyRatioPct: null,
+    consistencyLimitPct: null,
+    consistencyPassed: false,
+    requiredNetPayoutToBreakEvenUsd: 0,
+    requiredGrossProfitToBreakEvenUsd: 0,
+    additionalGrossProfitForBreakEvenUsd: 0,
+    projectedConsolidatedNetUsd: 0,
+    isSinglePayoutCappedBelowBreakEven: false,
+    hedgeBlocksBreakEven: false,
+  });
+
+  // This public helper historically returns a non-eligible result for bad
+  // account state. Preserve that contract instead of allowing NaN to reach
+  // roundCurrency or the checked drawdown-floor calculation.
+  if (!Number.isFinite(phaseEquity)) return invalidStateResult('phaseEquity');
+  if (!Array.isArray(fundedSteps)) return invalidStateResult('fundedSteps');
+  const invalidStep = fundedSteps.findIndex((step) =>
+    !step || typeof step !== 'object' || !Number.isFinite(step.netMesaPnlUsd)
+  );
+  if (invalidStep >= 0) return invalidStateResult(`fundedSteps[${invalidStep}].netMesaPnlUsd`);
+  if (hedgeContext !== undefined) {
+    try {
+      assertObject('hedgeContext', hedgeContext as unknown);
+    } catch {
+      return invalidStateResult('hedgeContext');
+    }
+    for (const key of [
+      'brokerCumulativePnlUsd',
+      'feesPaidCumulativeUsd',
+      'feeRefundUsd',
+      'payoutsReceivedCumulativeUsd',
+      'payoutsCompletedCount',
+      'payoutsGrossDebitedCumulativeUsd',
+      'effectiveFundedHedgeFactor',
+      'highWaterMarkUsd',
+      'highestCloseUsd',
+      'payoutCycleStrikeWarnings',
+      'payoutCycleBestDayBeforeCycleUsd',
+    ] as const) {
+      const value = hedgeContext[key];
+      if (value !== undefined && !Number.isFinite(value)) return invalidStateResult(key);
+    }
+  }
+
   const rules = firm.fundedRules;
   const currentProfitUsd = roundCurrency(phaseEquity - firm.accountSize);
   const blockedReasons: string[] = [];
@@ -197,17 +271,17 @@ export function evaluatePayoutEligibility(
   // 1. Profit Split — fail closed when the contract does not state one and no
   // explicit override was supplied (never silently assume the 80% default).
   const splitValue = rules.profitSplitPct.value;
-  const hasValidOverride =
-    overrideProfitSplitPct !== undefined &&
-    Number.isFinite(overrideProfitSplitPct) &&
-    overrideProfitSplitPct > 0;
+  const hasValidOverride = overrideProfitSplitPct !== undefined;
   const splitPct = payoutCycleSplitPct ?? (hasValidOverride
     ? overrideProfitSplitPct
     : (splitValue ?? firm.profitSplitPct));
   if (!hasValidOverride && (splitValue === null || rules.profitSplitPct.status === 'missing')) {
     blockedReasons.push('Profit Split (%) ausente no contrato; saque não pode ser certificado.');
   }
-  const splitRatio = Math.max(0, Math.min(100, splitPct)) / 100;
+  if (splitPct !== null && splitPct !== undefined) {
+    assertFiniteNumber('profitSplitPct', splitPct, { min: 0, max: 100 });
+  }
+  const splitRatio = (splitPct ?? 0) / 100;
 
   // 2. Profit Buffer
   let requiredBufferUsd = 0;
@@ -271,11 +345,17 @@ export function evaluatePayoutEligibility(
 
   // 4b. Operational active days target (Funded 10:1) — can only tighten, never relax the contractual floor
   const contractualCycleFloor = Math.max(cycleDays ?? 0, requiredProfitableDays);
+  const minActiveDaysOverride = hedgeContext?.minActiveDaysOverride;
+  // R7 T4 preserves the established NaN-override sentinel. Other supplied
+  // values are not rounded or clamped: fractional/negative/infinite values
+  // are malformed, while zero is a real (non-tightening) override.
   const minActiveDaysTarget =
-    hedgeContext?.minActiveDaysOverride !== undefined &&
-    Number.isFinite(hedgeContext.minActiveDaysOverride)
-      ? Math.max(1, Math.round(hedgeContext.minActiveDaysOverride))
-      : null;
+    minActiveDaysOverride === undefined || Number.isNaN(minActiveDaysOverride)
+      ? null
+      : assertFiniteNumber('hedgeContext.minActiveDaysOverride', minActiveDaysOverride, {
+          integer: true,
+          min: 0,
+        });
   if (
     minActiveDaysTarget !== null &&
     minActiveDaysTarget > contractualCycleFloor &&
@@ -410,7 +490,15 @@ export function evaluatePayoutEligibility(
   }
   const withdrawableAboveBufferUsd = roundCurrency(Math.max(0, currentProfitUsd - requiredBufferUsd));
   const publishedPct = getWithdrawalPct(firm, payoutsCompleted);
-  const maxPct = publishedPct !== null && publishedPct > 0 ? Math.min(100, publishedPct) : 100;
+  if (publishedPct !== null) {
+    assertFiniteNumber('firm.fundedRules.maxWithdrawalPct.value', publishedPct, { min: 0, max: 100 });
+  }
+  // Null means that no percentage was published. Zero is an explicit 0%
+  // limit, not a request to restore the legacy 100% fallback.
+  const maxPct = publishedPct ?? 100;
+  if (maxPct === 0) {
+    blockedReasons.push('Percentual máximo de saque é zero; saque não pode ser certificado.');
+  }
   // B-04/Q-09: base contratual do teto percentual. Default documentado
   // 'profit_above_buffer' quando ausente — validateFirmContract avisa quando a
   // base importa (buffer > 0) e não está verificada. Nunca premissa silenciosa.
@@ -498,9 +586,9 @@ export function evaluatePayoutEligibility(
     payoutCapUsd > 0 &&
     requiredGrossWithdrawalForBreakEven > payoutCapUsd;
 
-  const withdrawableRatio = maxPct > 0 ? maxPct / 100 : 1;
+  const withdrawableRatio = maxPct / 100;
   const requiredGrossProfitToBreakEvenUsd = roundCurrency(
-    requiredNetPayoutToBreakEvenUsd > 0
+    requiredNetPayoutToBreakEvenUsd > 0 && withdrawableRatio > 0
       ? requiredBufferUsd + requiredGrossWithdrawalForBreakEven / withdrawableRatio
       : 0
   );

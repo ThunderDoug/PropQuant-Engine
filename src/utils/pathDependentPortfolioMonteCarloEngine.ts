@@ -176,7 +176,9 @@ function validateConfig(config: PathDependentMonteCarloConfig): void {
   if (!Number.isInteger(config.horizonPeriods) || config.horizonPeriods < 1) {
     errors.push('horizonPeriods must be a positive integer.');
   }
-  if (!Number.isFinite(config.seed)) errors.push('seed must be finite.');
+  if (!Number.isInteger(config.seed) || config.seed < 0 || config.seed > 0xffffffff) {
+    errors.push('seed must be an unsigned 32-bit integer.');
+  }
   if (!Number.isFinite(config.availableCashUsd) || config.availableCashUsd < 0) {
     errors.push('availableCashUsd must be finite and non-negative.');
   }
@@ -348,7 +350,7 @@ export function runPathDependentPortfolioMonteCarlo(
 ): PathDependentMonteCarloResult {
   validateConfig(config);
 
-  const seedUsed = (Math.trunc(config.seed) >>> 0) || 1;
+  const seedUsed = config.seed;
   const random = createJointScenarioPrng(seedUsed);
   const accountIds = config.accounts.map((account) => account.accountId);
   const firmIds = [...new Set(config.accounts.map((account) => account.firm.firmId))];

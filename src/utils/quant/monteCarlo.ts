@@ -2,7 +2,7 @@
 import { validateFirmContract } from '../contractual.ts';
 import { createSeededPrng } from './prng';
 import { quantile as getQuantile, studentTCi95 } from './statistics';
-import { formatUsd, isFiniteNonNegative, roundCurrency, roundTo } from './format';
+import { formatUsd, roundCurrency, roundTo } from './format';
 import { computePhaseDrawdownFloor, isClosedByPayout, peakAfterPayout } from './drawdown';
 import {
   capDailyLossAtLimit,
@@ -11,9 +11,21 @@ import {
   dailyLossProfitBasisUsd,
   evaluateDailyBreach,
   evaluateFloorBreach,
+  resolveBaseDailyLossLimitUsd,
   resolveDailyLossLimitUsd,
 } from './daily';
-import { ContractIncompleteError } from './errors';
+import { ContractIncompleteError, QuantInputValidationError } from './errors';
+import {
+  assertEnum,
+  assertFiniteNumber,
+  assertFiniteResult,
+  assertMonteCarloWorkBudget,
+  validateArbitrageInputs,
+  validateFirmNumericInputs,
+  validateRandomSimulationOptions,
+  MAX_MONTE_CARLO_RUNS,
+  MAX_MONTE_CARLO_HORIZON_DAYS,
+} from './validation.ts';
 import {
   allowsUncoveredPayout,
   evaluateConsistency,
@@ -131,53 +143,78 @@ function hasPayoutReceipt(res: MonteCarloRunOutcome): boolean {
   return (res.payoutsReceivedUsd ?? 0) > 0 || (res.payoutsGrossDebitedUsd ?? 0) > 0;
 }
 
-/**
- * First-payout aggregation accepts only outcomes with usable numeric evidence.
- * The guard also handles sparse arrays/undefined at runtime; missing paths are
- * counted by the caller instead of being converted to a zero net result.
- */
-function isValidFirstPayoutOutcome(
-  res: MonteCarloRunOutcome | null | undefined
-): res is MonteCarloRunOutcome {
-  if (!res || typeof res !== 'object') return false;
-  if (!Number.isFinite(res.finalNetUsd) || !Number.isFinite(res.daysTaken)) return false;
-  if (!Number.isInteger(res.daysTaken) || res.daysTaken < 0) return false;
-  if (!Number.isFinite(res.maxBrokerOutlayUsd) || res.maxBrokerOutlayUsd < 0) return false;
-  if (!Array.isArray(res.series)) return false;
-  // for...of also visits holes in sparse arrays (as undefined), unlike .some().
-  for (const value of res.series) {
-    if (!Number.isFinite(value)) return false;
+/** Validate the numeric/structural evidence used by either aggregation mode. */
+function assertValidOutcome(
+  res: MonteCarloRunOutcome | null | undefined,
+  field: string,
+  firstPayout: boolean,
+): asserts res is MonteCarloRunOutcome {
+  if (!res || typeof res !== 'object' || Array.isArray(res)) {
+    throw new QuantInputValidationError(field, 'must be a Monte Carlo outcome object', res);
+  }
+  assertFiniteNumber(`${field}.id`, res.id, { integer: true, min: 0 });
+  const statuses = firstPayout
+    ? ['Em Andamento', 'Aprovado para Saque', 'Reprovado (Stop)']
+    : [
+        'Em Andamento',
+        'Aprovado para Saque',
+        'Reprovado (Stop)',
+        'Limite de Saques Atingido',
+        'Jornada Concluída',
+      ];
+  assertEnum(`${field}.status`, res.status, statuses);
+  for (const key of ['stoppedInEval', 'stoppedInFunded', 'passedEval'] as const) {
+    if (typeof res[key] !== 'boolean') {
+      throw new QuantInputValidationError(`${field}.${key}`, 'must be a boolean', res[key]);
+    }
+  }
+  assertFiniteNumber(`${field}.finalNetUsd`, res.finalNetUsd);
+  assertFiniteNumber(`${field}.daysTaken`, res.daysTaken, { integer: true, min: 0 });
+  assertFiniteNumber(`${field}.maxBrokerOutlayUsd`, res.maxBrokerOutlayUsd, { min: 0 });
+  if (!Array.isArray(res.series)) {
+    throw new QuantInputValidationError(`${field}.series`, 'must be an array of finite numbers', res.series);
+  }
+  for (let index = 0; index < res.series.length; index++) {
+    assertFiniteNumber(`${field}.series[${index}]`, res.series[index]);
+  }
+  if (res.payoutsCount !== undefined) {
+    assertFiniteNumber(`${field}.payoutsCount`, res.payoutsCount, { integer: true, min: 0 });
+  }
+  for (const key of ['payoutsReceivedUsd', 'payoutsGrossDebitedUsd', 'endingTradingEquityUsd'] as const) {
+    if (res[key] !== undefined) {
+      assertFiniteNumber(`${field}.${key}`, res[key], { min: 0 });
+    }
+  }
+  if (res.netAtFirstPayoutUsd != null) {
+    assertFiniteNumber(`${field}.netAtFirstPayoutUsd`, res.netAtFirstPayoutUsd);
+  }
+  if (res.externalCashNetUsd !== undefined) {
+    assertFiniteNumber(`${field}.externalCashNetUsd`, res.externalCashNetUsd);
   }
   if (
-    res.status !== 'Em Andamento' &&
-    res.status !== 'Aprovado para Saque' &&
-    res.status !== 'Reprovado (Stop)'
-  ) {
-    return false;
-  }
-  if (
-    res.payoutsCount !== undefined &&
-    (!Number.isInteger(res.payoutsCount) || res.payoutsCount < 0)
-  ) {
-    return false;
-  }
-  for (const value of [
-    res.payoutsReceivedUsd,
-    res.payoutsGrossDebitedUsd,
-    res.endingTradingEquityUsd,
-  ]) {
-    if (value !== undefined && (!Number.isFinite(value) || value < 0)) return false;
-  }
-  if (res.netAtFirstPayoutUsd != null && !Number.isFinite(res.netAtFirstPayoutUsd)) return false;
-  if (res.externalCashNetUsd !== undefined && !Number.isFinite(res.externalCashNetUsd)) return false;
-  if (
+    firstPayout &&
     res.payoutsCount === 0 &&
     ((res.payoutsReceivedUsd ?? 0) !== 0 || (res.payoutsGrossDebitedUsd ?? 0) !== 0)
   ) {
-    return false; // contradictory receipt evidence, not a zero-payout path
+    throw new QuantInputValidationError(field, 'has contradictory zero-payout and monetary receipt evidence', res);
   }
-  // A terminal approved status is not, by itself, proof of a booked receipt.
-  return res.status !== 'Aprovado para Saque' || hasPayoutReceipt(res);
+  // A terminal approved status is not, by itself, proof of a booked receipt in
+  // first-payout mode. Lifecycle retains its legacy terminal classification.
+  if (firstPayout && res.status === 'Aprovado para Saque' && !hasPayoutReceipt(res)) {
+    throw new QuantInputValidationError(field, 'approved status has no booked payout receipt', res);
+  }
+}
+
+function isValidFirstPayoutOutcome(
+  res: MonteCarloRunOutcome | null | undefined
+): res is MonteCarloRunOutcome {
+  try {
+    assertValidOutcome(res, 'result', true);
+    return true;
+  } catch (error) {
+    if (error instanceof QuantInputValidationError) return false;
+    throw error;
+  }
 }
 
 /** Select the requested first-payout paths without inventing missing results. */
@@ -185,7 +222,12 @@ function selectValidFirstPayoutResults(
   results: readonly MonteCarloRunOutcome[],
   requestedCount: number
 ): MonteCarloRunOutcome[] {
-  return results.slice(0, requestedCount).filter(isValidFirstPayoutOutcome);
+  const selected: MonteCarloRunOutcome[] = [];
+  for (let index = 0; index < requestedCount; index++) {
+    const result = results[index];
+    if (isValidFirstPayoutOutcome(result)) selected.push(result);
+  }
+  return selected;
 }
 
 /**
@@ -203,18 +245,44 @@ export function aggregateMonteCarloRuns(
   results: readonly MonteCarloRunOutcome[],
   opts: { numRuns: number; longestDay: number; journeyMode?: 'first_payout' | 'lifecycle' }
 ) {
+  if (typeof opts !== 'object' || opts === null || Array.isArray(opts)) {
+    throw new QuantInputValidationError('opts', 'must be an aggregation options object', opts);
+  }
+  if (!Array.isArray(results)) {
+    throw new QuantInputValidationError('results', 'must be an array of Monte Carlo outcomes', results);
+  }
+  const requestedCount = assertFiniteNumber('opts.numRuns', opts.numRuns, {
+    integer: true,
+    min: 0,
+    max: MAX_MONTE_CARLO_RUNS,
+  });
   const { longestDay } = opts;
+  assertFiniteNumber('opts.longestDay', longestDay, {
+    integer: true,
+    min: 0,
+    max: MAX_MONTE_CARLO_HORIZON_DAYS,
+  });
+  assertMonteCarloWorkBudget(Math.max(requestedCount, results.length), longestDay);
   // A agregação direta mantém o default legado; runMonteCarloSimulation passa
-  // explicitamente 'lifecycle' por padrão. R3.5 muda apenas first_payout.
+  // explicitamente 'lifecycle' por padrão.
   const journeyMode = opts.journeyMode ?? 'first_payout';
+  assertEnum('opts.journeyMode', journeyMode, ['first_payout', 'lifecycle']);
   const isLifecycle = journeyMode === 'lifecycle';
+  if (isLifecycle && requestedCount !== results.length) {
+    throw new QuantInputValidationError(
+      'opts.numRuns',
+      'must equal results.length for lifecycle aggregation',
+      requestedCount,
+    );
+  }
   // R3.5 · first_payout reconciles every requested path. Invalid or missing
   // outcomes are counted explicitly and never converted into zero cash flows.
-  // Lifecycle retains the legacy aggregation input and policy unchanged.
-  const requestedCount = Number.isFinite(opts.numRuns)
-    ? Math.max(0, Math.round(opts.numRuns))
-    : results.length;
   const candidates = isLifecycle ? results : results.slice(0, requestedCount);
+  if (isLifecycle) {
+    for (let index = 0; index < results.length; index++) {
+      assertValidOutcome(results[index], `results[${index}]`, false);
+    }
+  }
   const aggregatedResults = isLifecycle
     ? results
     : selectValidFirstPayoutResults(results, requestedCount);
@@ -224,17 +292,22 @@ export function aggregateMonteCarloRuns(
   const missingCount = isLifecycle ? 0 : Math.max(0, requestedCount - results.length);
   const excessCount = isLifecycle ? 0 : Math.max(0, results.length - requestedCount);
   const invalidCount = invalidCandidateCount + missingCount + excessCount;
-  if (!isLifecycle && (requestedCount > 0 || results.length > 0) && aggregatedResults.length === 0) {
-    // There is no meaningful mean, quantile, rate, or CI for an empty valid
-    // population. Fail closed instead of publishing numeric zero placeholders
-    // that UI, saved evidence, or downstream analysis could misread as results.
-    throw new Error(
-      `aggregateMonteCarloRuns: first_payout has 0 valid paths ` +
+  if (
+    aggregatedResults.length === 0 &&
+    (requestedCount > 0 || results.length > 0)
+  ) {
+    // A requested but empty/invalid population has no statistical result. The
+    // completely empty direct-aggregation sentinel remains a legacy API case;
+    // simulation entry points require at least one run.
+    throw new QuantInputValidationError(
+      'results',
+      `aggregateMonteCarloRuns: ${journeyMode} has 0 valid paths ` +
         `(invalid=${invalidCandidateCount}, missing=${missingCount}, excess=${excessCount}); ` +
         'no statistical result was produced',
+      results.length,
     );
   }
-  const payoutSuccessDenominator = isLifecycle ? opts.numRuns : aggregatedResults.length;
+  const payoutSuccessDenominator = isLifecycle ? results.length : aggregatedResults.length;
   let stopInEvalCount = 0;
   let stopInFundedCount = 0;
   let closedByPayoutCount = 0;
@@ -506,104 +579,113 @@ export function runMonteCarloSimulation(
   hedgeFactor: number,
   options: MonteCarloOptions = {}
 ): MonteCarloSummary {
+  validateFirmNumericInputs(firm);
   const contractValidation = validateFirmContract(firm);
   if (!contractValidation.isCompleteForSimulation) {
     throw new ContractIncompleteError(contractValidation.missingCriticalFields);
   }
+  validateArbitrageInputs(arbitrageInputs, { allowNullActivationFee: true });
   if (arbitrageInputs.activationFeeUsd === null) {
     throw new ContractIncompleteError([
       'Taxa de Ativação Funded não informada; confirme explicitamente zero ou informe o valor',
     ]);
   }
+  validateRandomSimulationOptions(options);
+  assertFiniteNumber('hedgeFactor', hedgeFactor, { min: 0 });
+
   // R1 · default 'lifecycle' (jornada de vida); goldens legados pinam 'first_payout'.
   const journeyMode: 'first_payout' | 'lifecycle' = options.journeyMode ?? 'lifecycle';
   const { next: sharedRand, seed: seedUsed } = createSeededPrng(options.seed);
   const runSeedStrategy = options.runSeedStrategy ?? 'shared_stream';
-  const numRuns = Math.max(100, Math.min(10000, Math.round(options.numRuns ?? 1000)));
+  // R3.7: no rounding or resource clamp. The supported range is enforced by
+  // validateRandomSimulationOptions and excess work is an explicit error.
+  const numRuns = options.numRuns ?? 1000;
   const requireHedgeCoverageForPayout = options.requireHedgeCoverageForPayout ?? false;
   const funded101Enabled = options.funded101Enabled ?? true;
   const fundedContractMinDays = getFundedContractMinDays(firm);
   const hasExplicitFundedActiveDays =
-    funded101Enabled &&
-    options.fundedActiveDaysTarget !== undefined &&
-    Number.isFinite(options.fundedActiveDaysTarget);
+    funded101Enabled && options.fundedActiveDaysTarget !== undefined;
   const fundedActiveDaysTarget = hasExplicitFundedActiveDays
-    ? Math.max(fundedContractMinDays, Math.max(1, Math.round(options.fundedActiveDaysTarget!)))
+    ? Math.max(fundedContractMinDays, options.fundedActiveDaysTarget!)
     : fundedContractMinDays;
   const defaultMaxDays = requireHedgeCoverageForPayout ? 90 : 50;
   const scaledDefaultMaxDays =
     fundedActiveDaysTarget > fundedContractMinDays
       ? Math.max(defaultMaxDays, fundedActiveDaysTarget * 3)
       : defaultMaxDays;
-  const maxDays = Math.max(
-    15,
-    Math.min(120, Math.round(options.maxDays ?? scaledDefaultMaxDays))
-  );
+  const maxDays = options.maxDays ?? scaledDefaultMaxDays;
+  assertFiniteNumber('options.maxDays', maxDays, {
+    integer: true,
+    min: 1,
+    max: 10_000,
+  });
+  assertMonteCarloWorkBudget(numRuns, maxDays);
 
   const sizingMode: RandomSizingMode = options.sizingMode ?? 'dd_max_meta_dias';
-  const evalWinRate = Math.max(5, Math.min(95, options.winRatePct ?? 58)) / 100;
-  const rr = Math.max(0.1, Math.min(6, options.rewardToRisk ?? 0.75));
+  // Percentages are probabilities on [0,100], including both boundaries.
+  const evalWinRate = (options.winRatePct ?? 58) / 100;
+  const rr = options.rewardToRisk ?? 0.75;
   const evalMinDays = firm.evaluationRules.minTradingDays.value ?? firm.minTradingDays;
-  const daysDivisor = Math.max(1, Math.round(options.minDaysDivisor ?? Math.max(1, evalMinDays)));
-  const evalDdLimit = Math.max(50, arbitrageInputs.drawdownUsd);
-  const fundedDdLimit = Math.max(
-    50,
-    firm.fundedRules.maxDrawdown.amountUsd.value ?? evalDdLimit
+  const daysDivisor = options.minDaysDivisor ?? Math.max(1, evalMinDays);
+  // Drawdown and risk are user/contract inputs, not values to be raised to an
+  // arbitrary dollar floor. The 20% fallback risk remains the existing default
+  // only when baseRiskUsd is absent.
+  const evalDdLimit = arbitrageInputs.drawdownUsd;
+  const fundedDdLimit = assertFiniteNumber(
+    'firm.fundedRules.maxDrawdown.amountUsd.value',
+    firm.fundedRules.maxDrawdown.amountUsd.value,
+    { min: 0, exclusiveMin: true },
   );
-  const fallbackRisk = Math.max(50, Math.round(evalDdLimit * 0.2));
-  const baseRisk = Math.max(25, options.baseRiskUsd ?? fallbackRisk);
+  const roundedFallbackRisk = Math.round(evalDdLimit * 0.2);
+  const fallbackRisk = roundedFallbackRisk > 0 ? roundedFallbackRisk : evalDdLimit * 0.2;
+  const baseRisk = options.baseRiskUsd ?? fallbackRisk;
+  assertFiniteNumber('options.baseRiskUsd', baseRisk, { min: 0, exclusiveMin: true });
   const hedgeDuringFunded = options.hedgeDuringFunded ?? true;
   const protectDoubleLoss = options.protectDoubleLoss ?? true;
-  // R4 · custo de execução (default 0 = idealizado; negativos/NaN → 0).
-  const executionCostPerDayUsd =
-    Number.isFinite(options.executionCostPerDayUsd) && (options.executionCostPerDayUsd ?? 0) > 0
-      ? roundCurrency(options.executionCostPerDayUsd as number)
-      : 0;
+  // R4 · zero is an explicit idealized-cost scenario. Valid positive costs
+  // retain the established currency rounding; invalid values were rejected above.
+  const executionCostPerDayUsd = options.executionCostPerDayUsd === undefined
+    ? 0
+    : assertFiniteResult(
+        'options.executionCostPerDayUsd',
+        roundCurrency(options.executionCostPerDayUsd),
+      );
   const isFeeOnly = (arbitrageInputs.hedgeFactorMode ?? 'include_dd') === 'fee_only';
-  const evalFee = isFiniteNonNegative(arbitrageInputs.evaluationFeeUsd)
-    ? arbitrageInputs.evaluationFeeUsd
-    : firm.evaluationFeeUsd;
-  const activationFee = isFiniteNonNegative(arbitrageInputs.activationFeeUsd)
-    ? arbitrageInputs.activationFeeUsd
-    : firm.pricing.activationFee.value;
-  if (activationFee === null || !isFiniteNonNegative(activationFee)) {
+  const evalFee = arbitrageInputs.evaluationFeeUsd;
+  const activationFee = arbitrageInputs.activationFeeUsd;
+  if (activationFee === null) {
     throw new ContractIncompleteError([
       'Taxa de Ativação Funded inválida ou desconhecida; nenhuma taxa zero foi assumida',
     ]);
   }
-  const addProfit = isFiniteNonNegative(arbitrageInputs.additionalProfitUsd)
-    ? arbitrageInputs.additionalProfitUsd
-    : 0;
+  const addProfit = arbitrageInputs.additionalProfitUsd;
   const refundAtPayoutNumber =
     firm.fundedRules.refundOnPayoutNumber?.value ?? (arbitrageInputs.refundOnFirstPayout ? 1 : null);
   const feeRefundAmount = evalFee;
-  const mcBillingCycles =
-    Number.isFinite(arbitrageInputs.evaluationCycles ?? 1) && (arbitrageInputs.evaluationCycles ?? 1) >= 1
-      ? Math.floor(arbitrageInputs.evaluationCycles ?? 1)
-      : 1;
-  const subscriptionFeeUsd = roundCurrency(
-    (isFiniteNonNegative(arbitrageInputs.monthlySubscriptionUsd ?? 0)
-      ? arbitrageInputs.monthlySubscriptionUsd ?? 0
-      : 0) * (mcBillingCycles - 1)
+  const mcBillingCycles = arbitrageInputs.evaluationCycles ?? 1;
+  const subscriptionFeeUsd = assertFiniteResult(
+    'arbitrageInputs.monthlySubscriptionUsd',
+    roundCurrency((arbitrageInputs.monthlySubscriptionUsd ?? 0) * (mcBillingCycles - 1)),
   );
 
-  const fundedShortTarget = Math.max(50, options.fundedShortTargetUsd ?? 150);
-  const fundedStopMax = Math.max(
-    50,
-    options.fundedStopMaxUsd ?? Math.min(fundedDdLimit, fundedShortTarget * 10)
-  );
-  const fundedWinRate = Math.max(50, Math.min(99, options.fundedWinRatePct ?? 92)) / 100;
+  const fundedShortTarget = options.fundedShortTargetUsd ?? 150;
+  const fundedStopMax = options.fundedStopMaxUsd ?? Math.min(fundedDdLimit, fundedShortTarget * 10);
+  assertFiniteNumber('options.fundedShortTargetUsd', fundedShortTarget, { min: 0, exclusiveMin: true });
+  assertFiniteNumber('options.fundedStopMaxUsd', fundedStopMax, { min: 0, exclusiveMin: true });
+  const fundedWinRate = (options.fundedWinRatePct ?? 92) / 100;
   // B-02: excursão adversa intradiária (default 0 = histórico bit-idêntico).
   const intradayAdverseOffsetUsd = options.intradayAdverseOffsetUsd ?? 0;
 
-  const phase1Target =
-    (firm.evaluationRules.phase1TargetUsd.value ?? firm.phase1TargetUsd) > 0
-      ? (firm.evaluationRules.phase1TargetUsd.value ?? firm.phase1TargetUsd)
+  // A contractual null means that the legacy/user target is absent; an
+  // explicit numeric zero remains zero rather than triggering a fallback.
+  const phase1ContractTarget = firm.evaluationRules.phase1TargetUsd.value;
+  const phase1Target = phase1ContractTarget !== null
+    ? phase1ContractTarget
+    : firm.phase1TargetUsd > 0
+      ? firm.phase1TargetUsd
       : arbitrageInputs.totalTargetUsd;
   const phase2Target = firm.evaluationRules.phase2TargetUsd.value ?? firm.phase2TargetUsd;
-  const fundedTarget = funded101Enabled
-    ? 0
-    : Math.max(100, arbitrageInputs.payoutGrossProfitUsd);
+  const fundedTarget = funded101Enabled ? 0 : arbitrageInputs.payoutGrossProfitUsd;
 
   const isInstant = firm.evaluationType === 'Instant' || (phase1Target <= 0 && phase2Target <= 0);
 
@@ -616,7 +698,7 @@ export function runMonteCarloSimulation(
     // qualquer cenário); default mantém o stream único legado bit-exato.
     const rand =
       runSeedStrategy === 'per_run'
-        ? createSeededPrng(((seedUsed + Math.imul(r + 1, 0x9e3779b9)) >>> 0) || 1).next
+        ? createSeededPrng((seedUsed + Math.imul(r + 1, 0x9e3779b9)) >>> 0).next
         : sharedRand;
     let currentPhase: JourneyPhase = isInstant ? 'Funded' : 'Fase 1';
     let status: JourneyStatus = 'Em Andamento';
@@ -635,7 +717,8 @@ export function runMonteCarloSimulation(
     let payoutsCount = 0;
     let payoutsReceivedTotalUsd = 0;
     let payoutsGrossDebitedTotalUsd = 0;
-    // Conta nova em cada run: não há ciclo anterior a declarar.
+    // Conta nova em cada run: zero denotes a known empty prior-cycle history.
+    // This is an absent optional value, not a fallback for supplied bad data.
     let cycleHistory: PayoutCycleHistory = {
       ...options.payoutCycleHistory,
       bestDayBeforeCycleUsd: options.payoutCycleHistory?.bestDayBeforeCycleUsd ?? 0,
@@ -671,7 +754,10 @@ export function runMonteCarloSimulation(
         : firm.evaluationRules.dailyLossLimit;
       const activeDailyLoss = resolveDailyLossLimitUsd(
         activeDailyLossRule,
-        activeDailyLossRule.amountUsd.value ?? 0,
+        resolveBaseDailyLossLimitUsd(
+          activeDailyLossRule,
+          `firm.${isFunded ? 'fundedRules' : 'evaluationRules'}.dailyLossLimit`,
+        ),
         dailyLossProfitBasisUsd(
           activeDailyLossRule,
           phaseEquity - firm.accountSize,
@@ -689,7 +775,10 @@ export function runMonteCarloSimulation(
         hasPaidOut,
         phaseHighestCloseUsd
       );
-      const remainingToFloorBefore = Math.max(10, phaseEquity - floorBefore);
+      const remainingToFloorBefore = Math.max(
+        10,
+        assertFiniteNumber('phaseEquity/floorBefore', phaseEquity - floorBefore, { min: 0 }),
+      );
       const effectiveLiquidationLoss =
         activeDailyLoss > 0
           ? Math.min(remainingToFloorBefore, activeDailyLoss)

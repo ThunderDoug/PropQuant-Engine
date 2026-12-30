@@ -23,6 +23,8 @@ import { ENGINE_VERSION, joinRuleCaveats } from '../utils/quant/savedScenarioEvi
 import { payoutCashFromMonteCarlo } from '../utils/payoutCash';
 import { HedgeStatusTag } from './HedgeStatusTag';
 import { PayoutCashPanel } from './PayoutCashPanel';
+import { numericInputValue, parseNumericInput, validationErrorMessage } from './input';
+import { getMonteCarloFailureSnapshot } from './monteCarloHistory';
 
 interface MonteCarloModuleProps {
   firm: PropFirmPreset;
@@ -46,6 +48,11 @@ interface MonteCarloModuleProps {
   onChangeExecutionCost?: (value: number) => void;
   /** R6 · emite o snapshot das opções do MC para preservação em SavedSimulation. */
   onOptionsChange?: (opts: Record<string, unknown>) => void;
+  /** Atomically preserves the options and result from the same render. */
+  onEvidenceChange?: (
+    opts: Record<string, unknown>,
+    summary: MonteCarloSummary | null,
+  ) => void;
 }
 
 const RUN_COUNTS = [500, 1000, 2500, 5000] as const;
@@ -70,6 +77,7 @@ export function MonteCarloModule({
   executionCostPerDayUsd = 0,
   onChangeExecutionCost,
   onOptionsChange,
+  onEvidenceChange,
 }: MonteCarloModuleProps) {
   const [numRuns, setNumRuns] = useState<number>(1000);
   const [sizingMode, setSizingMode] = useState<RandomSizingMode>('dd_max_meta_dias');
@@ -89,11 +97,12 @@ export function MonteCarloModule({
     const bestDayRaw = fpBestDayBeforeInput.trim();
     const strikes = strikesRaw === '' ? undefined : Number(strikesRaw);
     const bestDay = bestDayRaw === '' ? undefined : Number(bestDayRaw);
+    // Preserve malformed values for the engine's field-level validation. An
+    // empty optional field alone is absent; an invalid supplied value is not
+    // silently converted into an unknown/zero history.
     return {
-      strikeWarnings:
-        strikes !== undefined && Number.isInteger(strikes) && strikes >= 0 ? strikes : undefined,
-      bestDayBeforeCycleUsd:
-        bestDay !== undefined && Number.isFinite(bestDay) && bestDay >= 0 ? bestDay : undefined,
+      ...(strikes === undefined ? {} : { strikeWarnings: strikes }),
+      ...(bestDay === undefined ? {} : { bestDayBeforeCycleUsd: bestDay }),
     };
   }, [firm.firmId, fpHistoryDeclared, fpStrikeWarningsInput, fpBestDayBeforeInput]);
   const [runNonce, setRunNonce] = useState<number>(1);
@@ -108,41 +117,59 @@ export function MonteCarloModule({
   const contractValidation = useMemo(() => validateFirmContract(firm), [firm]);
   const scenarioEvidence = useMemo(() => buildScenarioEvidence(firm), [firm]);
 
-  const parsedSeed = useMemo(() => {
+  const seedParse = useMemo(() => {
     const trimmed = seedInput.trim();
-    if (!trimmed) return undefined;
-    const n = Number(trimmed);
-    return Number.isFinite(n) ? Math.trunc(n) : undefined;
+    if (!trimmed) return { value: undefined as number | undefined, error: null as string | null };
+    const value = Number(trimmed);
+    if (!Number.isInteger(value) || value < 0 || value > 0xffff_ffff) {
+      return {
+        value: undefined as number | undefined,
+        error: 'Seed deve ser um inteiro entre 0 e 4294967295; campo vazio usa uma seed automática.',
+      };
+    }
+    return { value, error: null as string | null };
   }, [seedInput]);
+  const parsedSeed = seedParse.value;
 
-  const summary = useMemo(() => {
+  const simulation = useMemo<{ summary: MonteCarloSummary | null; error: string | null }>(() => {
     // Fail-closed: o motor lança ContractIncompleteError para contrato
     // incompleto — nunca chega a rodar sem os campos críticos.
-    if (!contractValidation.isCompleteForSimulation || arbitrageInputs.activationFeeUsd === null) return null;
-    const effectiveSeed = parsedSeed !== undefined ? parsedSeed + (runNonce - 1) : undefined;
-    return runMonteCarloSimulation(firm, arbitrageInputs, hedgeFactor, {
-      numRuns,
-      seed: effectiveSeed,
-      sizingMode,
-      winRatePct,
-      rewardToRisk,
-      intradayAdverseOffsetUsd,
-      minDaysDivisor: Math.max(1, minDaysDivisor),
-      baseRiskUsd: desiredRiskUsd,
-      hedgeDuringFunded,
-      funded101Enabled,
-      fundedShortTargetUsd: funded101Inputs.shortTargetUsd,
-      fundedWinRatePct: funded101Inputs.statisticalWinRatePct,
-      fundedActiveDaysTarget: funded101Inputs.activeDaysTarget,
-      fundedStopMaxUsd: funded101Inputs.remainingDrawdownUsd,
-      protectDoubleLoss,
-      requireHedgeCoverageForPayout,
-      executionCostPerDayUsd,
-      payoutCycleHistory,
-    });
+    if (!contractValidation.isCompleteForSimulation || arbitrageInputs.activationFeeUsd === null) {
+      return { summary: null, error: null };
+    }
+    if (seedParse.error) return { summary: null, error: seedParse.error };
+    try {
+      const effectiveSeed = parsedSeed !== undefined ? parsedSeed + (runNonce - 1) : undefined;
+      return {
+        summary: runMonteCarloSimulation(firm, arbitrageInputs, hedgeFactor, {
+          numRuns,
+          seed: effectiveSeed,
+          sizingMode,
+          winRatePct,
+          rewardToRisk,
+          intradayAdverseOffsetUsd,
+          minDaysDivisor,
+          baseRiskUsd: desiredRiskUsd,
+          hedgeDuringFunded,
+          funded101Enabled,
+          fundedShortTargetUsd: funded101Inputs.shortTargetUsd,
+          fundedWinRatePct: funded101Inputs.statisticalWinRatePct,
+          fundedActiveDaysTarget: funded101Inputs.activeDaysTarget,
+          fundedStopMaxUsd: funded101Inputs.remainingDrawdownUsd,
+          protectDoubleLoss,
+          requireHedgeCoverageForPayout,
+          executionCostPerDayUsd,
+          payoutCycleHistory,
+        }),
+        error: null,
+      };
+    } catch (error) {
+      return { summary: null, error: validationErrorMessage(error) };
+    }
   }, [
     contractValidation,
     parsedSeed,
+    seedParse.error,
     runNonce,
     firm,
     arbitrageInputs,
@@ -165,6 +192,8 @@ export function MonteCarloModule({
     executionCostPerDayUsd,
     payoutCycleHistory,
   ]);
+  const summary = simulation.summary;
+  const simulationError = simulation.error;
 
   useEffect(() => {
     onSummaryChange?.(summary);
@@ -214,9 +243,8 @@ export function MonteCarloModule({
           firmName: firm.name,
           plan: firm.model,
           contractVersion: firm.contractVersion,
-          failureReason: 'contract_incomplete',
+          ...getMonteCarloFailureSnapshot(simulationError, contractValidation.missingCriticalFields),
           ruleCaveats: joinRuleCaveats(contractValidation.ruleCaveats),
-          missingCriticalFields: contractValidation.missingCriticalFields,
           versions: { app: APP_VERSION, engine: ENGINE_VERSION },
         },
       });
@@ -242,7 +270,7 @@ export function MonteCarloModule({
           winRatePct,
           rewardToRisk,
           intradayAdverseOffsetUsd,
-          minDaysDivisor: Math.max(1, minDaysDivisor),
+          minDaysDivisor,
           baseRiskUsd: desiredRiskUsd,
           hedgeDuringFunded,
           funded101Enabled,
@@ -282,12 +310,12 @@ export function MonteCarloModule({
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- runNonce é o
     // gatilho; summary e inputs vêm do mesmo render da execução.
-  }, [runNonce, summary]);
+  }, [runNonce, summary, simulationError]);
 
   // R6 · snapshot das opções para evidência do cenário salvo (estável:
   // igualdade por JSON evita loop de setState no App).
   useEffect(() => {
-    onOptionsChange?.({
+    const options = {
       numRuns,
       seedInput,
       seedUsed: summary?.seedUsed ?? null,
@@ -315,7 +343,9 @@ export function MonteCarloModule({
               strikeWarnings: payoutCycleHistory.strikeWarnings ?? null,
               bestDayBeforeCycleUsd: payoutCycleHistory.bestDayBeforeCycleUsd ?? null,
             },
-    });
+    };
+    onOptionsChange?.(options);
+    onEvidenceChange?.(options, summary);
   }, [
     numRuns,
     seedInput,
@@ -336,6 +366,7 @@ export function MonteCarloModule({
     funded101Enabled,
     payoutCycleHistory,
     onOptionsChange,
+    onEvidenceChange,
   ]);
 
   // Fail-closed: sem contrato completo não há resultado Monte Carlo.
@@ -349,14 +380,46 @@ export function MonteCarloModule({
         >
           <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" />
           <div>
-            <span className="font-semibold">Simulação Monte Carlo bloqueada — contrato incompleto (fail-closed):</span>{' '}
-            {contractValidation.missingCriticalFields.join(' · ')}
-            {arbitrageInputs.activationFeeUsd === null
-              ? ' Taxa de Ativação Funded não informada; confirme explicitamente zero ou informe o valor.'
-              : contractValidation.missingCriticalFields.length === 0
-                ? ' Campos críticos do contrato ausentes.'
-                : ''}{' '}
-            Complete os dados contratuais para habilitar a simulação.
+            {simulationError ? (
+              <>
+                <span className="font-semibold">Simulação Monte Carlo bloqueada — entrada inválida:</span>{' '}
+                {simulationError}{' '}
+                <button
+                  type="button"
+                  className="mt-2 underline"
+                  onClick={() => {
+                    setNumRuns(1000);
+                    setWinRatePct(58);
+                    setRewardToRisk(0.75);
+                    setMinDaysDivisor(Math.max(1, firm.minTradingDays));
+                    setIntradayAdverseOffsetUsd(0);
+                    setSeedInput('202611');
+                    onChangeExecutionCost?.(0);
+                    onChangeFunded101({
+                      ...funded101Inputs,
+                      shortTargetUsd: 150,
+                      remainingDrawdownUsd: Math.min(firm.maxDrawdownUsd, 1500),
+                      stopLossPoints: 100,
+                      activeDaysTarget: getFundedContractMinDays(firm),
+                      statisticalWinRatePct: 92,
+                    });
+                  }}
+                >
+                  Restaurar prémissas válidas
+                </button>
+              </>
+            ) : (
+              <>
+                <span className="font-semibold">Simulação Monte Carlo bloqueada — contrato incompleto (fail-closed):</span>{' '}
+                {contractValidation.missingCriticalFields.join(' · ')}
+                {arbitrageInputs.activationFeeUsd === null
+                  ? ' Taxa de Ativação Funded não informada; confirme explicitamente zero ou informe o valor.'
+                  : contractValidation.missingCriticalFields.length === 0
+                    ? ' Campos críticos do contrato ausentes.'
+                    : ''}{' '}
+                Complete os dados contratuais para habilitar a simulação.
+              </>
+            )}
           </div>
         </div>
         <div
@@ -553,7 +616,7 @@ export function MonteCarloModule({
                 winRatePct,
                 rewardToRisk,
                 intradayAdverseOffsetUsd,
-                minDaysDivisor: Math.max(1, minDaysDivisor),
+                minDaysDivisor,
                 baseRiskUsd: desiredRiskUsd,
                 hedgeDuringFunded,
                 funded101Enabled,
@@ -872,8 +935,8 @@ export function MonteCarloModule({
                     min={10}
                     max={95}
                     step={2}
-                    value={winRatePct}
-                    onChange={(e) => setWinRatePct(Number(e.target.value))}
+                    value={numericInputValue(winRatePct)}
+                    onChange={(e) => setWinRatePct(parseNumericInput(e.target.value))}
                     className="mt-1 h-9 w-full rounded-lg border border-slate-300 bg-slate-50 px-2 font-mono text-xs text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-[#0B0F17] dark:text-slate-100"
                   />
                 </div>
@@ -890,8 +953,8 @@ export function MonteCarloModule({
                     min={0.1}
                     max={5}
                     step={0.05}
-                    value={rewardToRisk}
-                    onChange={(e) => setRewardToRisk(Number(e.target.value))}
+                    value={numericInputValue(rewardToRisk)}
+                    onChange={(e) => setRewardToRisk(parseNumericInput(e.target.value))}
                     className="mt-1 h-9 w-full rounded-lg border border-slate-300 bg-slate-50 px-2 font-mono text-xs text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-[#0B0F17] dark:text-slate-100"
                   />
                 </div>
@@ -908,8 +971,8 @@ export function MonteCarloModule({
                     min={1}
                     max={30}
                     step={1}
-                    value={minDaysDivisor}
-                    onChange={(e) => setMinDaysDivisor(Number(e.target.value))}
+                    value={numericInputValue(minDaysDivisor)}
+                    onChange={(e) => setMinDaysDivisor(parseNumericInput(e.target.value))}
                     className="mt-1 h-9 w-full rounded-lg border border-slate-300 bg-slate-50 px-2 font-mono text-xs text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-[#0B0F17] dark:text-slate-100"
                   />
                 </div>
@@ -925,8 +988,8 @@ export function MonteCarloModule({
                     type="number"
                     min={0}
                     step={50}
-                    value={intradayAdverseOffsetUsd}
-                    onChange={(e) => setIntradayAdverseOffsetUsd(Math.max(0, Number(e.target.value)))}
+                    value={numericInputValue(intradayAdverseOffsetUsd)}
+                    onChange={(e) => setIntradayAdverseOffsetUsd(parseNumericInput(e.target.value))}
                     className="mt-1 h-9 w-full rounded-lg border border-slate-300 bg-slate-50 px-2 font-mono text-xs text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-[#0B0F17] dark:text-slate-100"
                   />
                 </div>
@@ -977,11 +1040,11 @@ export function MonteCarloModule({
                       min={50}
                       max={1000}
                       step={25}
-                      value={funded101Inputs.shortTargetUsd}
+                      value={numericInputValue(funded101Inputs.shortTargetUsd)}
                       onChange={(e) =>
                         onChangeFunded101({
                           ...funded101Inputs,
-                          shortTargetUsd: Number(e.target.value),
+                          shortTargetUsd: parseNumericInput(e.target.value),
                         })
                       }
                       className="mt-1 h-8 w-full rounded border border-slate-300 bg-white px-2 font-mono text-xs text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-[#111827] dark:text-slate-100"
@@ -999,11 +1062,11 @@ export function MonteCarloModule({
                       type="number"
                       min={100}
                       step={100}
-                      value={funded101Inputs.remainingDrawdownUsd}
+                      value={numericInputValue(funded101Inputs.remainingDrawdownUsd)}
                       onChange={(e) =>
                         onChangeFunded101({
                           ...funded101Inputs,
-                          remainingDrawdownUsd: Number(e.target.value),
+                          remainingDrawdownUsd: parseNumericInput(e.target.value),
                         })
                       }
                       className="mt-1 h-8 w-full rounded border border-slate-300 bg-white px-2 font-mono text-xs text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-[#111827] dark:text-slate-100"
@@ -1022,11 +1085,11 @@ export function MonteCarloModule({
                       min={50}
                       max={99}
                       step={1}
-                      value={funded101Inputs.statisticalWinRatePct}
+                      value={numericInputValue(funded101Inputs.statisticalWinRatePct)}
                       onChange={(e) =>
                         onChangeFunded101({
                           ...funded101Inputs,
-                          statisticalWinRatePct: Number(e.target.value),
+                          statisticalWinRatePct: parseNumericInput(e.target.value),
                         })
                       }
                       className="mt-1 h-8 w-full rounded border border-slate-300 bg-white px-2 font-mono text-xs text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-[#111827] dark:text-slate-100"
@@ -1045,18 +1108,18 @@ export function MonteCarloModule({
                       min={1}
                       max={30}
                       step={1}
-                      value={funded101Inputs.activeDaysTarget}
+                      value={numericInputValue(funded101Inputs.activeDaysTarget)}
                       onChange={(e) =>
                         onChangeFunded101({
                           ...funded101Inputs,
-                          activeDaysTarget: Math.max(1, Math.min(30, Math.round(Number(e.target.value) || 1))),
+                          activeDaysTarget: parseNumericInput(e.target.value),
                         })
                       }
                       className="mt-1 h-8 w-full rounded border border-slate-300 bg-white px-2 font-mono text-xs text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-[#111827] dark:text-slate-100"
                     />
                     <span className="mt-1 block text-[10px] text-slate-500 dark:text-slate-400">
                       Piso contratual: {getFundedContractMinDays(firm)}d · Efetivo:{' '}
-                      {Math.max(getFundedContractMinDays(firm), Math.max(1, Math.round(funded101Inputs.activeDaysTarget)))}d
+                      {Math.max(getFundedContractMinDays(firm), funded101Inputs.activeDaysTarget)}d
                     </span>
                   </div>
                 </div>
@@ -1120,8 +1183,8 @@ export function MonteCarloModule({
                 </label>
                 <select
                   id="mc-exec-cost"
-                  value={executionCostPerDayUsd}
-                  onChange={(e) => onChangeExecutionCost?.(Number(e.target.value))}
+                  value={numericInputValue(executionCostPerDayUsd)}
+                  onChange={(e) => onChangeExecutionCost?.(parseNumericInput(e.target.value))}
                   className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-700 dark:border-slate-700 dark:bg-[#0B0F17] dark:text-slate-200"
                 >
                   <option value={0}>0 — Idealizado (sem custos, padrão)</option>

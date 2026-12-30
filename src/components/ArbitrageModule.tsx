@@ -13,6 +13,7 @@ import {
 } from '../utils/quantEngine';
 import { buildArbitrageContractNotices, buildArbitrageScenarioDisplay } from './arbitrage/displayModel';
 import { HedgeStatusTag } from './HedgeStatusTag';
+import { numericInputValue, parseNumericInput } from './input';
 
 interface ArbitrageModuleProps {
   inputs: ArbitrageInputs;
@@ -36,20 +37,29 @@ export function ArbitrageModule({
     onChange({ ...inputs, [key]: value });
   };
 
-  const dd = Math.max(1, inputs.drawdownUsd);
-  const target = Math.max(1, inputs.totalTargetUsd);
+  const dd = inputs.drawdownUsd;
+  const target = inputs.totalTargetUsd;
   const f = outputs.isValid ? outputs.hedgeFactor : 1;
   const isFeeOnly = (inputs.hedgeFactorMode ?? 'include_dd') === 'fee_only';
   const scenario = buildArbitrageScenarioDisplay(outputs, isFeeOnly);
   const contractNotices = buildArbitrageContractNotices(contractValidation);
-  const xMin = -dd;
-  const xMax = target;
 
-  const points = calculateArbitragePayoffCurve(inputs, outputs, 16);
+  // Invalid inputs already have a field-level error above; do not render a
+  // plausible fallback curve from the invalid result's zeroed fields.
+  const points = outputs.isValid ? calculateArbitragePayoffCurve(inputs, outputs, 16) : [];
+  const chartReady =
+    outputs.isValid &&
+    points.length > 0 &&
+    Number.isFinite(dd) &&
+    dd > 0 &&
+    Number.isFinite(target) &&
+    target >= 0;
+  const xMin = chartReady ? -dd : 0;
+  const xMax = chartReady ? target : 1;
 
   const allValues = points.flatMap((p) => [p.mesaExcursion, p.hedgePnl, p.combinedFloating]);
-  const yMin = Math.min(...allValues, -dd * 1.1);
-  const yMax = Math.max(...allValues, dd * f * 1.1);
+  const yMin = chartReady ? Math.min(...allValues, -dd * 1.1) : -1;
+  const yMax = chartReady ? Math.max(...allValues, dd * f * 1.1) : 1;
   const yRange = Math.max(1, yMax - yMin);
 
   const svgWidth = 640;
@@ -220,8 +230,8 @@ export function ArbitrageModule({
                   type="number"
                   min={1}
                   step="50"
-                  value={inputs.drawdownUsd}
-                  onChange={(e) => updateField('drawdownUsd', Number(e.target.value))}
+                  value={numericInputValue(inputs.drawdownUsd)}
+                  onChange={(e) => updateField('drawdownUsd', parseNumericInput(e.target.value))}
                   className="h-10 w-full rounded-lg border border-slate-300 bg-slate-50 pl-7 pr-3 font-mono text-sm text-slate-900 focus:border-emerald-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-[#0B0F17] dark:text-slate-100 dark:focus:bg-[#0B0F17]"
                 />
               </div>
@@ -243,8 +253,8 @@ export function ArbitrageModule({
                   type="number"
                   min={0}
                   step="10"
-                  value={inputs.evaluationFeeUsd}
-                  onChange={(e) => updateField('evaluationFeeUsd', Number(e.target.value))}
+                  value={numericInputValue(inputs.evaluationFeeUsd)}
+                  onChange={(e) => updateField('evaluationFeeUsd', parseNumericInput(e.target.value))}
                   className="h-10 w-full rounded-lg border border-slate-300 bg-slate-50 pl-7 pr-3 font-mono text-sm text-slate-900 focus:border-emerald-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-[#0B0F17] dark:text-slate-100"
                 />
               </div>
@@ -264,11 +274,11 @@ export function ArbitrageModule({
                     type="number"
                     min={1}
                     step={1}
-                    value={inputs.evaluationCycles ?? 1}
+                    value={numericInputValue(inputs.evaluationCycles === undefined ? 1 : inputs.evaluationCycles)}
                     onChange={(e) =>
                       updateField(
                         'evaluationCycles',
-                        Math.max(1, Math.trunc(Number(e.target.value) || 1))
+                        parseNumericInput(e.target.value)
                       )
                     }
                     className="h-10 w-full rounded-lg border border-slate-300 bg-slate-50 px-3 font-mono text-sm text-slate-900 focus:border-emerald-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-[#0B0F17] dark:text-slate-100"
@@ -297,10 +307,10 @@ export function ArbitrageModule({
                   type="number"
                   min={0}
                   step="10"
-                  value={inputs.activationFeeUsd ?? ''}
+                  value={numericInputValue(inputs.activationFeeUsd)}
                   placeholder="não informada"
                   onChange={(e) =>
-                    updateField('activationFeeUsd', e.target.value === '' ? null : Number(e.target.value))
+                    updateField('activationFeeUsd', e.target.value === '' ? null : parseNumericInput(e.target.value))
                   }
                   className="h-10 w-full rounded-lg border border-slate-300 bg-slate-50 pl-7 pr-3 font-mono text-sm text-slate-900 focus:border-emerald-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-[#0B0F17] dark:text-slate-100"
                 />
@@ -323,8 +333,8 @@ export function ArbitrageModule({
                   type="number"
                   min={0}
                   step="25"
-                  value={inputs.additionalProfitUsd}
-                  onChange={(e) => updateField('additionalProfitUsd', Number(e.target.value))}
+                  value={numericInputValue(inputs.additionalProfitUsd)}
+                  onChange={(e) => updateField('additionalProfitUsd', parseNumericInput(e.target.value))}
                   className="h-10 w-full rounded-lg border border-slate-300 bg-slate-50 pl-7 pr-3 font-mono text-sm text-slate-900 focus:border-emerald-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-[#0B0F17] dark:text-slate-100"
                 />
               </div>
@@ -346,8 +356,8 @@ export function ArbitrageModule({
                   type="number"
                   min={0}
                   step="100"
-                  value={inputs.totalTargetUsd}
-                  onChange={(e) => updateField('totalTargetUsd', Number(e.target.value))}
+                  value={numericInputValue(inputs.totalTargetUsd)}
+                  onChange={(e) => updateField('totalTargetUsd', parseNumericInput(e.target.value))}
                   className="h-10 w-full rounded-lg border border-slate-300 bg-slate-50 pl-7 pr-3 font-mono text-sm text-slate-900 focus:border-emerald-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-[#0B0F17] dark:text-slate-100"
                 />
               </div>
@@ -369,8 +379,8 @@ export function ArbitrageModule({
                   type="number"
                   min={0}
                   step="250"
-                  value={inputs.payoutGrossProfitUsd}
-                  onChange={(e) => updateField('payoutGrossProfitUsd', Number(e.target.value))}
+                  value={numericInputValue(inputs.payoutGrossProfitUsd)}
+                  onChange={(e) => updateField('payoutGrossProfitUsd', parseNumericInput(e.target.value))}
                   className="h-10 w-full rounded-lg border border-slate-300 bg-slate-50 pl-7 pr-3 font-mono text-sm text-slate-900 focus:border-emerald-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-[#0B0F17] dark:text-slate-100"
                 />
               </div>
@@ -390,8 +400,8 @@ export function ArbitrageModule({
                   min={1}
                   max={100}
                   step="5"
-                  value={inputs.profitSplitPct}
-                  onChange={(e) => updateField('profitSplitPct', Number(e.target.value))}
+                  value={numericInputValue(inputs.profitSplitPct)}
+                  onChange={(e) => updateField('profitSplitPct', parseNumericInput(e.target.value))}
                   className="h-10 w-full rounded-lg border border-slate-300 bg-slate-50 pl-3 pr-8 font-mono text-sm text-slate-900 focus:border-emerald-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-[#0B0F17] dark:text-slate-100"
                 />
                 <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 font-mono text-xs text-slate-400">
@@ -610,8 +620,9 @@ export function ArbitrageModule({
               </div>
             </div>
 
-            <div className="mt-4 overflow-x-auto">
-              <svg
+            {chartReady ? (
+              <div className="mt-4 overflow-x-auto">
+                <svg
                 viewBox={`0 0 ${svgWidth} ${svgHeight}`}
                 className="w-full min-w-[480px] h-auto"
                 role="img"
@@ -690,8 +701,16 @@ export function ArbitrageModule({
                 >
                   $0
                 </text>
-              </svg>
-            </div>
+                </svg>
+              </div>
+            ) : (
+              <div
+                role="status"
+                className="mt-4 rounded-lg border border-slate-200 px-4 py-3 text-xs text-slate-500 dark:border-slate-700 dark:text-slate-400"
+              >
+                Gráfico indisponível até que os inputs numéricos sejam corrigidos.
+              </div>
+            )}
 
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-3 text-xs text-slate-600 dark:border-slate-800 dark:text-slate-400">
               <span>

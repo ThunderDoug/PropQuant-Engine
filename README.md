@@ -147,6 +147,12 @@ Endpoint em *Server-Sent Events* (`text/event-stream`) protegido por validação
 
 ---
 
+## Validação quantitativa R3.7
+
+A matriz de domínios, zeros explícitos, limites de recursos e clamps removidos está documentada em [`docs/audit/r37-validation-matrix.md`](docs/audit/r37-validation-matrix.md). Entradas inválidas são rejeitadas com erro por campo; elas não são convertidas silenciosamente em zero.
+
+---
+
 ## Aviso Legal
 
 Este projeto tem finalidade estritamente educacional e de pesquisa quantitativa de risco. Não possui qualquer integração de execução com dinheiro real. As regras de mesas proprietárias e corretoras podem mudar sem aviso prévio — valide sempre os termos vigentes da mesa antes de operar.
