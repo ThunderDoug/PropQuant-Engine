@@ -108,3 +108,53 @@ regressão que trava o estado fail-closed dos três campos.
   `arena/44f79cb6-propquant-engine` @ `58dc152150b8424f16821ef41b300cf654c07db1`.
 - Alterações: este relatório + `tests/contractualDataResolution.test.ts`.
   Push somente para a branch head do PR #23; **sem merge**, sem tocar `main`.
+---
+
+## Complemento de pesquisa — Gemini Deep Research (2026-12-30)
+
+**Origem:** relatório Gemini Deep Research fornecido pelo usuário em 2026-12-30. Este complemento registra o resultado da pesquisa secundária; não substitui a verificação direta das fontes nem altera a classificação de evidência dos campos.
+
+### Apex — confirmação adicional das condições, sem valor Standard
+
+O relatório Gemini converge com o veredito acima:
+
+- A ativação PA é uma cobrança única por conta, não uma assinatura recorrente, não reembolsável e não transferível; o prazo informado é de 7 dias corridos após o status Passed.
+- A opção No Activation Fee existe e pode resultar em ativação de $0. Isso é uma variante comercial distinta, não prova de que o preset Standard tenha taxa zero.
+- O preço de $59 observado no seletor oficial corresponde a **25K Intraday Trail / Standard**. Não pode ser transferido para 25K EOD nem para 50K EOD.
+- As tabelas de Legacy não determinam o preço dos New Products. O relatório também registra divergência entre duas páginas oficiais Legacy ($125/$140 versus $69/$89), reforçando que geração e SKU precisam ser identificados antes de aplicar qualquer taxa.
+- O valor Standard de 25K EOD e 50K EOD não foi observado em checkout oficial reproduzível. Os valores de terceiros permanecem apenas pistas, não evidência contratual.
+
+URLs oficiais apontadas pelo relatório Gemini:
+- [PA Activation Process & Deadline Explained](https://apextraderfunding.com/help-center/billing/pa-activation-process-deadline-explained/)
+- [EOD Evaluations](https://apextraderfunding.com/help-center/eod-trailing-drawdown-accounts/eod-evaluations/)
+- [EOD Performance Accounts (PA)](https://apextraderfunding.com/help-center/eod-trailing-drawdown-accounts/eod-performance-accounts-pa/)
+- [No Activation Fee Evaluations](https://apextraderfunding.com/help-center/uncategorized/no-activation-fee-evaluations/)
+- [Legacy PA activation](https://apextraderfunding.com/help-center/legacy-evaluation-accounts/how-to-activate-your-legacy-pa/)
+- [Apex Legacy Products](https://apextraderfunding.com/legacy-products/)
+
+### UProfit — incompatibilidade do preset reforçada
+
+O relatório Gemini informa que a página oficial atual lista 10K, 50K, 100K e 150K, sem 25K. Também distingue o antigo Drawdown Killer 25K, indisponível e com meta de $2,500, do preset local, cuja meta de avaliação é $1,500.
+
+Consequências:
+- Não copiar o DD estático de $2,000 do Drawdown Killer para o preset DAY 25K.
+- Não aceitar a alegação de terceiros de $1,250 trailing como valor contratual.
+- Manter funded max drawdown `null` / `unverified`.
+- Tratar o preset como **possível produto legado ou incompatível com a linha atual**, pendente de identificação de proveniência. Esta pesquisa não autoriza aposentá-lo nem reclassificá-lo automaticamente.
+
+Fonte oficial indicada:
+- [UProfit — current product lineup](https://uprofit.com/)
+
+### Disposição de implementação
+
+Nenhum valor contratual foi alterado. O estado fail-closed permanece:
+
+| Preset | Campo | Estado |
+|---|---|---|
+| `apex-50k-eod-pa` | `pricing.activationFee` | `null / missing` |
+| `apex-25k-eod` | `pricing.activationFee` | `null / missing` |
+| `uprofit-25k-eod` | `fundedRules.maxDrawdown.amountUsd` | `null / unverified` |
+
+A regressão UProfit também fixa a incompatibilidade conhecida entre a meta de avaliação de $1,500 do preset e a meta de $2,500 do antigo Drawdown Killer, para impedir que os termos desse produto legado sejam incorporados silenciosamente.
+
+**Limitação de proveniência:** o relatório Gemini foi fornecido como texto e suas conclusões foram registradas como pesquisa secundária. As URLs são referências para verificação; este complemento não afirma que cada página foi novamente aberta e capturada de forma independente nesta alteração.
