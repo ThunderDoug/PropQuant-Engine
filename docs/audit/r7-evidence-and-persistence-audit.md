@@ -1,5 +1,9 @@
 # R7 · Evidência, Persistência e Superfícies (§5D · §9 · §10)
 
+> **R3.5 note:** the engine version quoted below is historical. Current saved
+> evidence uses `r35-2026-12-23` and also preserves receipt/population metadata;
+> see `r35-first-payout-receipt-correction.md`.
+
 > **Ciclo:** R7 · **Data:** 2026-12-10 · **Branch:** `arena/e669dd13-propquant-engine`
 > **Testes:** `tests/r7IntegrationIntegrity.test.ts` (T4) · `tests/r6SavedSimulationEvidence.test.ts` (T1–T4) ·
 > `tests/r6DatasetIntake.test.ts` (T4–T6) · `tests/r3Provenance.test.ts`.

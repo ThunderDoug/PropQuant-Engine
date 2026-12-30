@@ -1,5 +1,9 @@
 # Relatório do Ciclo C — Validação quantitativa (estatística)
 
+> **Histórico / R3.5:** this report records the pre-R3.5 B-14 policy. Current
+> `first_payout` aggregation includes valid interim paths and counts invalid or
+> missing paths explicitly; see `r35-first-payout-receipt-correction.md`.
+
 > Programa Ciclos A–E · regras 1–5 · 10/Dez/2026.
 > Escopo aprovado pelo usuário: **B-13, B-14, B-15, B-17** (itens P3 aprovados
 > do backlog Phase 5). TDD (RED→GREEN), commits pequenos, regressão total em

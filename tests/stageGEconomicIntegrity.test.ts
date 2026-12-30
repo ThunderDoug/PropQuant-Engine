@@ -108,8 +108,11 @@ test('G2 · computePhaseDrawdownFloor: static/trailing/locked com math exato', (
   assert.equal(computePhaseDrawdownFloor(50_000, 2000, locked as never, 90_000), 50_100);
   const floorCap = computePhaseDrawdownFloor(50_000, 2000, locked as never, 1e9);
   assert.equal(floorCap, 50_100, 'locked nunca excede o lockCap');
-  // dd ≤ 0 tratado como 1 (safeDd) — nunca vira floor >= abertura por dd 0.
-  assert.equal(computePhaseDrawdownFloor(50_000, 0, staticRule as never, 50_000), 49_999);
+  // A zero drawdown limit is rejected rather than silently changed to $1.
+  assert.throws(
+    () => computePhaseDrawdownFloor(50_000, 0, staticRule as never, 50_000),
+    /ddLimit/
+  );
 });
 
 test('G2 · evaluateFloorBreach: threshold exato (<=) e base por metodologia', () => {
@@ -989,18 +992,20 @@ test('G11 · entradas inválidas não geram NaN nem aprovação indevida', () =>
   ]) {
     assert.ok(Number.isFinite(v), `campo finito (got ${v})`);
   }
-  // Sim com NaN no PnL não vira breach indevido nem NaN no summary.
-  const s = runDailySimulation(
-    [{ id: 'n', mesaPnlUsd: Number.NaN, intradayPeakOffsetUsd: 0 }],
-    firm,
-    arb,
-    1,
-    false,
-    undefined,
-    false
+  // A malformed daily entry is rejected explicitly instead of producing a
+  // NaN summary or being silently converted into a trading outcome.
+  assert.throws(
+    () => runDailySimulation(
+      [{ id: 'n', mesaPnlUsd: Number.NaN, intradayPeakOffsetUsd: 0 }],
+      firm,
+      arb,
+      1,
+      false,
+      undefined,
+      false
+    ),
+    /entries\[0\]\.mesaPnlUsd/
   );
-  assert.ok(Number.isFinite(s.finalNetOutcomeUsd), 'finalNet finito');
-  assert.ok(s.status === 'Reprovado (Stop)' || s.status === 'Em Andamento');
 });
 
 test('G11 · reprodutibilidade entre execuções (sem estado global)', () => {

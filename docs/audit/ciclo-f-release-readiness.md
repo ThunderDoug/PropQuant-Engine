@@ -1,5 +1,9 @@
 # Ciclo F — Release Hardening & Statistical Integrity · Readiness Report
 
+> **Histórico / R3.5:** the terminal-only censorship row below is a historical
+> policy, not the current `first_payout` rule. See
+> `r35-first-payout-receipt-correction.md`; lifecycle remains unchanged.
+
 > Data: 2026-12-15 · Branch: `arena/e669dd13-propquant-engine`
 > Base: `c487cc6` (pós-PR #18 / `v1.0.0-rc.2`) · CI `verify` verde no push
 > `fe766f2` (run 49523507913).

@@ -101,6 +101,21 @@ export interface EvidenceSummary {
   label: string;
   lastVerifiedDate: string | null;
   gapIds: string[];
+  /** `ContractualValidationResult.ruleCaveats` do contrato. Ausente em registros antigos. */
+  ruleCaveats?: string[];
+}
+
+/**
+ * Regra lida numa fonte oficial, sem prova de que vale para a versão da conta
+ * simulada. O `status` fala da regra; isto fala das contas que ela alcança.
+ */
+export interface UncertainApplicability {
+  /** Data da fonte oficial mais antiga em que o valor foi lido. */
+  earliestSourceDate: string;
+  /** Vigência publicada pela firma; `null` = nenhuma encontrada. */
+  effectiveFrom: string | null;
+  /** Motivo da dúvida, sem ponto final: vai para os avisos. */
+  reason: string;
 }
 
 export interface ContractualValue<T> {
@@ -117,6 +132,8 @@ export interface ContractualValue<T> {
    * REFERENCIADA, nunca copiada entre escopos.
    */
   evidenceRefs?: string[];
+  /** Com ela, `effectiveDate` é só a data de referência do catálogo. */
+  uncertainApplicability?: UncertainApplicability;
 }
 
 export interface ContractualPricing {
@@ -127,11 +144,29 @@ export interface ContractualPricing {
   monthlySubscription: ContractualValue<number>;
 }
 
+export interface DailyLossTier {
+  /** Profit at the previous end-of-day close; the tier starts at this value. */
+  fromProfitUsd: number;
+  dailyLossLimitUsd: number;
+}
+
 export interface DailyLossRule {
   amountUsd: ContractualValue<number>;
   methodology: DailyLossMethodology;
   resetTime: string;
   timezone: string;
+  /**
+   * Published end-of-day tiers for programs such as Apex PA. Unlike
+   * `scaling`, these tiers can move down after a losing close, but never below
+   * the first tier. The resolver uses the previous close, never the intraday
+   * high-water mark, for this table.
+   */
+  tieredDailyLoss?: {
+    tiers: DailyLossTier[];
+    status: VerificationStatus;
+    sourceUrl: string;
+    notes?: string;
+  };
   /**
    * Provenância do relógio de reset (Stage B · decisão obrigatória 1).
    * Ausente = registro pré-Stage-B (tratar como `technical_default` na
@@ -171,11 +206,43 @@ export interface DrawdownRule {
   /** Após o 1º saque o piso salta para o nível de trava (inicial + lockOffsetUsd)
    *  — ex.: XFA Topstep, MLL = $0. */
   lockAfterFirstPayout?: boolean;
+  /** Cada saque recomeça o piso: o pico volta ao saldo inicial (piso = inicial − DD)
+   *  e o trailing sobe de novo a partir dali — ex.: FTMO 1-Step. */
+  resetAfterPayout?: boolean;
+  /** O que aciona a trava de um método `_locked`. Ausente = o mesmo pico que move o
+   *  piso. 'realized_profit' = lucro realizado (saldo de fechamento) de DD +
+   *  lockOffsetUsd; até lá o piso segue o pico flutuante sem teto — ex.: Elite. */
+  lockTrigger?: 'realized_profit';
+  /** Violação só quando o valor fica estritamente ABAIXO do piso ("drops below" —
+   *  FTMO 1-Step, Trading Objectives oficiais). Tocar exatamente o piso não viola.
+   *  Ausente = tocar o piso já viola (convenção dos demais programas). Por regra,
+   *  nunca por firma inteira: não generalizar para outros programas FTMO. */
+  strictBelowBreach?: boolean;
 }
+
+export type ConsistencyLimitComparison =
+  | 'must_not_exceed'
+  | 'must_be_below';
+
+export type ConsistencyProfitBasis =
+  | 'current_profit'
+  | 'cycle_net_profit';
 
 export interface ConsistencyRule {
   pct: ContractualValue<number>;
   methodology: ConsistencyMethodology;
+  /**
+   * Default `must_not_exceed`: a ratio exactly at the limit passes (the
+   * historical UProfit wording). `must_be_below` rejects equality too (Apex's
+   * "50% or more" wording). Absence preserves the existing engine behavior.
+   */
+  limitComparison?: ConsistencyLimitComparison;
+  /**
+   * `current_profit` is the legacy total-phase denominator. `cycle_net_profit`
+   * uses P&L accumulated since the last funded payout, when the published rule
+   * explicitly resets its consistency window.
+   */
+  profitBasis?: ConsistencyProfitBasis;
 }
 
 export interface EvaluationRules {
@@ -221,11 +288,30 @@ export interface FundedAccountRules {
   /** O saque exige lucro líquido positivo no ciclo (desde o último saque) e a
    *  consistência funded é medida sobre esse lucro, não sobre o saldo acumulado. */
   requireCycleNetProfit?: boolean;
+  /** Dias qualificados (e a janela de consistência do ciclo, medida sobre os
+   *  mesmos dias) reiniciam após cada saque aprovado — exigência contratual do
+   *  programa (ex.: LucidFlex, Apex PA, Tradeify, Alpha Zero, FFF, FundedNext
+   *  Flex, FTMO 1-Step conta nova). Sem esta marca o lifecycle mantém os dias de
+   *  ciclos anteriores, divergindo do MC. Só com evidência do programa. */
+  resetQualifyingAfterPayout?: boolean;
   /** Lucro líquido mínimo do CICLO de saque (reinicia a cada saque) — ex.:
    *  LucidPro $500; LucidDirect 50K $3.000 no 1º ciclo e $2.500 nos seguintes. */
   cycleProfitGoalUsd?: CycleProfitGoal;
   /** Tetos por número do saque; sem faixa aplicável vale `maxPayoutUsd`. */
   payoutCapSchedule?: PayoutCapTier[];
+  /** Percentual máximo por número do saque; sem faixa aplicável vale `maxWithdrawalPct`. */
+  withdrawalPctSchedule?: WithdrawalPctTier[];
+  /**
+   * Saldo que precisa existir antes de solicitar o payout. Não é somado ao
+   * safety net: em Apex ele já é safety net + payout mínimo.
+   */
+  minimumBalanceToRequestUsd?: ContractualValue<number>;
+  /** Soma dos saques BRUTOS que a conta pode fazer na vida; atingida, a conta vai para
+   *  revisão. Ausente = nenhum total publicado. Não substitui o teto por saque. */
+  maxTotalPayoutsUsd?: ContractualValue<number>;
+  /** Evidência da base desse total, separada da evidência do valor. O motor só soma o
+   *  bruto; sem 'verified' aqui, isso é premissa operacional e gera aviso. */
+  maxTotalPayoutsBasis?: ContractualValue<'gross'>;
   /** Último saque da conta simulada (depois dele, revisão para conta Live).
    *  Ausente = nenhum limite publicado, o que NÃO garante saques ilimitados. */
   maxPayoutCount?: ContractualValue<number>;
@@ -245,10 +331,19 @@ export interface PayoutCapTier {
   capUsd: ContractualValue<number>;
 }
 
+export interface WithdrawalPctTier {
+  /** Primeiro saque (1 = o primeiro) a que o percentual se aplica. */
+  fromPayout: number;
+  pct: ContractualValue<number>;
+}
+
 export interface ScalingPlan {
   tiers: { fromProfitUsd: number; maxMiniLots: number; maxMicroLots: number }[];
   status: VerificationStatus;
   sourceUrl: string;
+  /** Base da faixa: fechamento anterior (Apex) ou saldo atual, incluindo
+   * posições abertas (UProfit). Ausente preserva os planos legados. */
+  basis?: 'previous_close' | 'current_balance';
   notes?: string;
 }
 
@@ -286,7 +381,8 @@ export interface PropFirmPreset {
   profitSplitPct: number;
   consistencyRulePct: number | null;
   evaluationFeeUsd: number;
-  activationFeeUsd: number;
+  /** Legado flat: null quando o valor contratual não está publicado. */
+  activationFeeUsd: number | null;
   refundOnFirstPayout: boolean;
   /** Limites operacionais de contrato do firmante (ex.: goat 4 mini / 40 micro;
    *  firmantes CFD/forex publicam maxLots em lotes padrão). notes = proveniência.
@@ -314,6 +410,9 @@ export interface ContractualValidationResult {
   missingCriticalFields: string[];
   unverifiedWarnings: string[];
   userAssumedFields: string[];
+  /** Regras conferidas com aplicação incerta e premissas do motor; também estão em
+   *  `unverifiedWarnings`, para chegar a todos os avisos. */
+  ruleCaveats: string[];
 }
 
 export type InstrumentId = 'US30' | 'US100' | 'US500' | 'FX_MAJOR' | 'XAUUSD' | 'CUSTOM';
@@ -334,7 +433,8 @@ export interface ArbitrageInputs {
   hedgeFactorMode: HedgeFactorMode;
   drawdownUsd: number;
   evaluationFeeUsd: number;
-  activationFeeUsd: number;
+  /** Null = taxa desconhecida; zero só é válido quando publicado/assumido como zero. */
+  activationFeeUsd: number | null;
   additionalProfitUsd: number;
   totalTargetUsd: number;
   payoutGrossProfitUsd: number;
@@ -478,8 +578,12 @@ export interface SavedSimulation {
   };
   /** Opções efetivas do Monte Carlo no momento do salvamento. */
   mcContext?: Record<string, unknown>;
-  /** Saídas-chave do MC (E, IC95, payout, neg, breach, horizonte, outlay). */
-  keyOutputs?: Record<string, number>;
+  /**
+   * Saídas-chave do MC (E, IC95, payout, neg, breach, horizonte, outlay).
+   * R3.10 · também carrega rótulos textuais de premissa (`intradayPeakSource`,
+   * `intradayPeakModelDisclosure`) — resultados antigos seguem só numéricos.
+   */
+  keyOutputs?: Record<string, number | string>;
   /** Referência do dataset associado (quando houver) — fingerprint incluído. */
   datasetRef?: {
     id: string;
@@ -534,6 +638,17 @@ export interface PhaseTransitionEvent {
   preconditionsMet: boolean;
 }
 
+/**
+ * Histórico do ciclo de saque da conta Master, declarado por quem configura a
+ * simulação. Campo ausente = desconhecido: o On Demand continua bloqueado.
+ */
+export interface PayoutCycleHistory {
+  /** Avisos do Striking System já registrados pela mesa quando a Funded começa. */
+  strikeWarnings?: number;
+  /** Melhor dia dos ciclos anteriores; exigido quando a conta já fez saques. */
+  bestDayBeforeCycleUsd?: number;
+}
+
 export interface PayoutHedgeContext {
   brokerCumulativePnlUsd: number;
   feesPaidCumulativeUsd: number;
@@ -541,17 +656,21 @@ export interface PayoutHedgeContext {
   payoutsReceivedCumulativeUsd?: number;
   /** Saques já concluídos: define teto por número e limite de saques. */
   payoutsCompletedCount?: number;
+  /** Soma BRUTA já sacada da conta: consome `maxTotalPayoutsUsd`. */
+  payoutsGrossDebitedCumulativeUsd?: number;
   requireHedgeCoverage?: boolean;
   hedgeDuringFunded?: boolean;
   effectiveFundedHedgeFactor?: number;
   minActiveDaysOverride?: number;
   /**
    * Stage G · HWM real da fase ao calcular o piso pós-saque. Um saque reduz o
-   * equity corrente mas NUNCA reancora o piso trailing (drawdown G2): sem este
-   * campo o cálculo cai no legado `phaseEquity` (subestima o piso quando
+   * equity corrente e só reancora o piso trailing quando o contrato diz isso
+   * (`resetAfterPayout`): sem este campo o cálculo cai no legado `phaseEquity` (subestima o piso quando
    * equity < hwm). Caller ausente mantém o fallback legado.
    */
   highWaterMarkUsd?: number;
+  /** Maior saldo de fechamento da fase: só decide a trava 'realized_profit'. */
+  highestCloseUsd?: number;
   payoutCycleBestDayBeforeCycleUsd?: number;
   payoutCycleStrikeWarnings?: number;
 }
@@ -611,6 +730,8 @@ export interface DailyTradeEntry {
    */
   openingFloatingPnlUsd?: number;
   commissionAndFeesUsd?: number;
+  /** Total de avisos do Striking System no fim do dia (não o incremento). */
+  strikeWarningsToDate?: number;
   note?: string;
 }
 
@@ -635,7 +756,10 @@ export interface DailySimulationStep {
   feesPaidCumulativeUsd: number;
   combinedNetCashflowUsd: number;
   phaseAdvancedTo?: JourneyPhase;
+  /** Recebimento líquido do trader. */
   payoutExecutedUsd?: number;
+  /** Débito bruto que o saque tirou da conta da mesa. */
+  payoutGrossDebitUsd?: number;
   payoutNumber?: number;
   violationReason?: string;
   /** Daily loss soft breach (conta sobreviveu ao estouro do limite no dia). */
@@ -666,7 +790,18 @@ export interface DailySimulationSummary {
   feesPaidTotalUsd: number;
   brokerCumulativePnlUsd: number;
   payoutsCount: number;
+  /** Recebimentos líquidos do trader (caixa externo). */
   payoutsReceivedTotalUsd: number;
+  /** Débitos brutos na conta da mesa correspondentes a esses recebimentos. */
+  payoutsGrossDebitedTotalUsd: number;
+  /**
+   * Resultado líquido no caixa externo: saques/recebimentos, reembolsos e P&L
+   * do hedge, menos taxas. Não inclui o ajuste econômico de um stop de trading.
+   * Ausente apenas em snapshots legados que ainda não grava esse campo.
+   */
+  externalCashNetUsd?: number;
+  /** Equity de trading da conta da mesa no fim, já sem os débitos brutos. */
+  endingTradingEquityUsd: number;
   payoutReceiptAssumption: 'assumed_paid_on_eligibility';
   cashAccountingDisclosure: string;
   finalNetOutcomeUsd: number;
@@ -749,6 +884,27 @@ export interface MonteCarloPercentilePoint {
   p90: number;
 }
 
+/** Por que o run terminou. Os códigos de violação são os do lifecycle contratual. */
+export type MonteCarloTerminalReason =
+  | 'daily_loss_limit_breached'
+  | 'max_drawdown_breached'
+  | 'daily_loss_limit_breached;max_drawdown_breached'
+  /** O débito do saque deixou a conta no piso de drawdown ou abaixo dele. */
+  | 'post_payout_drawdown_breached'
+  | 'payout_limit_reached'
+  | 'first_payout_approved'
+  | 'horizon_reached';
+
+/** O que um run fez, dia a dia: permite reproduzi-lo em outro motor. */
+export interface MonteCarloRunLedger {
+  status: JourneyStatus;
+  /** `null` só em 'first_payout', quando o horizonte acaba com a conta em andamento. */
+  terminalReason: MonteCarloTerminalReason | null;
+  dailyPnlUsd: number[];
+  payouts: { day: number; grossAccountDebitUsd: number; netReceiptUsd: number }[];
+  endingTradingEquityUsd: number;
+}
+
 export interface MonteCarloSummary {
   numRuns: number;
   seedUsed: number;
@@ -766,8 +922,8 @@ export interface MonteCarloSummary {
   runSeedStrategy: 'shared_stream' | 'per_run';
   /**
    * R1 · semântica da jornada:
-   * - 'first_payout' (legado): termina no 1º payout aprovado; censurados =
-   *   'Em Andamento' no horizonte (população B-14).
+   * - 'first_payout' (R3.5): termina no 1º receipt reservado; censurados =
+   *   'Em Andamento' no horizonte entram como valores interim na população válida.
    * - 'lifecycle' (default): segue após cada payout (novo ciclo contratual)
    *   até STOP ou horizonte fixo — todo run é terminal
    *   ('Jornada Concluída' no horizonte), estimando o líquido acumulado da
@@ -777,49 +933,112 @@ export interface MonteCarloSummary {
   /** Horizonte fixo da jornada (maxDays) — fronteira da estimativa em lifecycle. */
   horizonDays: number;
   /**
-   * R1 · líquido CONSOLIDADO no momento do 1º payout, condicional a ≥1 payout
-   * (null quando nenhum run alcançou payout). NÃO é o resultado de vida.
+   * R1/R3.5 · líquido CONSOLIDADO no momento do 1º receipt reservado,
+   * condicional a ≥1 receipt (null quando nenhum path alcançou receipt).
+   * NÃO é o resultado de vida.
    */
   avgNetAtFirstPayoutUsd: number | null;
-  /** Média de payouts por run (eventos — em lifecycle podem ser ≥1/run). */
+  /** Média de eventos de payout por path válido (lifecycle pode ter ≥1/run). */
   avgPayoutsPerRun: number;
   /** Mean accumulated net trader payouts assumed paid per run. */
   avgAssumedPaidNetPayoutUsd: number;
   /** @deprecated Compatibility alias; payload is net, not gross. */
   avgGrossPayoutsReceivedUsd: number;
-  payoutReceiptAssumption: 'assumed_paid_on_eligibility';
+  /** Mean gross amount debited from the prop account per run for those receipts. */
+  avgGrossAccountDebitUsd: number;
+  /** Mean trading equity of the prop account at the end of each run (open or closed). */
+  avgEndingTradingEquityUsd: number;
+  /** R3.5 · MC counts a booked receipt, never eligibility alone. The old value remains readable in saved records. */
+  payoutReceiptAssumption: 'assumed_paid_on_eligibility' | 'assumed_paid_on_receipt';
   cashAccountingDisclosure: string;
   /** Runs que completaram o horizonte sem breach (lifecycle; 0 em first_payout). */
   completedAtHorizonCount: number;
+  /**
+   * R3.9 · Runs cuja conta CONTINUOU ABERTA no horizonte (`Jornada Concluída`
+   * em lifecycle, `Em Andamento` em first_payout). O caixa publicado para eles
+   * é apenas o realizado até o horizonte: **nenhum valor terminal é atribuído**.
+   */
+  openAtHorizonCount?: number;
+  /** R3.9 · Subconjunto acima que já estava na conta funded no horizonte. */
+  openFundedAtHorizonCount?: number;
+  /** R3.9 · % de runs abertos no horizonte sobre `numRuns`. */
+  openAtHorizonRatePct?: number;
+  /**
+   * R3.9 · Equity de TRADING médio das contas abertas no horizonte. Informativo:
+   * não é caixa, não é valor terminal e nunca é somado ao resultado.
+   */
+  avgOpenAccountTradingEquityUsd?: number;
+  /**
+   * R3.9 · Valor terminal atribuído a cada conta aberta no horizonte. É `0` por
+   * construção (não há modelo de liquidação/venda/continuação — de propósito).
+   */
+  terminalAccountValueUsd?: number;
+  /** R3.9 · Como o valor terminal é tratado ('none_zero_by_construction'). */
+  terminalValueAssumption?: 'none_zero_by_construction';
+  /** R3.9 · O caixa publicado é limitado ao horizonte (realizado, não avaliado). */
+  realizedCashIsHorizonBounded?: boolean;
+  /** R3.9 · Texto de divulgação da avaliação limitada ao horizonte. */
+  horizonValuationDisclosure?: string;
+  /**
+   * R3.10 · Dias (somados em todos os runs) em que o pico intradiário
+   * **SINTÉTICO** — `round(TP × U(0,25; 0,85))` — foi usado para subir o
+   * high-water mark de uma conta `trailing_intraday(_locked)`.
+   */
+  syntheticIntradayPeakDays?: number;
+  /** R3.10 · Pico sintético médio por dia (USD, informativo — nunca é caixa). */
+  avgSyntheticIntradayPeakOffsetUsd?: number;
+  /**
+   * R3.10 · De onde veio o pico intradiário: `'synthetic_uniform_of_tp'` quando
+   * o motor sorteou (premissa), `'not_applicable'` quando nenhum dia foi
+   * simulado sob drawdown trailing intradiário.
+   */
+  intradayPeakSource?: 'synthetic_uniform_of_tp' | 'not_applicable';
+  /** R3.10 · Texto que nomeia a premissa (ou a ausência dela) para o usuário. */
+  intradayPeakModelDisclosure?: string;
   evalPassRatePct: number;
   payoutSuccessRatePct: number;
   stopOutRatePct: number;
   stopInEvalCount: number;
   stopInFundedCount: number;
+  /** Parte de `stopInFundedCount`: contas que o próprio saque deixou no piso ou abaixo. */
+  closedByPayoutCount: number;
   payoutCount: number;
   incompleteCount: number;
+  /** Invalid, missing, or excess paths in a first-payout aggregation; zero in lifecycle. */
+  invalidCount?: number;
+  /** Valid requested paths used by first-payout rates and per-run exports. */
+  payoutSuccessDenominator?: number;
   /**
    * Denominador das métricas de distribuição (média, percentis, min/max,
-   * histograma, curva diária, outlay) — política B-14.
+   * histograma, curva diária, outlay) — B-14 em lifecycle e paths válidos em
+   * first_payout (R3.5).
    */
   statSampleSize: number;
   /**
    * População estatística dessas métricas:
    * - 'terminal_only': apenas runs terminais (payout/stop);
-   * - 'all_runs_fallback': nenhum run terminal — fallback para todos.
+   * - 'all_runs': todos os runs válidos, inclusive interim de runs incompletos;
+   * - 'all_runs_fallback': nenhuma população terminal válida — fallback para todos.
    */
-  statPopulation: 'terminal_only' | 'all_runs_fallback';
+  statPopulation: 'terminal_only' | 'all_runs' | 'all_runs_fallback';
   /**
-   * Média do líquido final sobre a população estatística acima — NÃO é uma
-   * expectativa incondicional quando há runs censurados (Ciclo F · B).
+   * Média do líquido final sobre a população estatística acima.
    *
-   * R1 · por modo:
+   * R1/R3.5 · por modo:
    * - 'lifecycle' (default): INCONDICIONAL — média sobre todos os runs do
    *   líquido acumulado da jornada até stop/horizonte (sem censurados);
-   * - 'first_payout': média dos runs terminais (payout/stop) — censurados
-   *   excluídos (disclosure statSampleSize/statPopulation).
+   * - 'first_payout': média sobre todos os runs válidos, inclusive o líquido
+   *   interim de runs ainda em andamento. Runs inválidos são contados em
+   *   invalidCount e não viram zero; statSampleSize e o denominador de payout
+   *   ficam explícitos.
    */
   expectedNetUsd: number;
+  /**
+   * Média do resultado líquido no caixa externo sobre a MESMA população de
+   * `expectedNetUsd`. Exclui o ajuste econômico de stop de trading. Ausente em
+   * fixtures/agregações legadas sem a decomposição por run.
+   */
+  expectedExternalCashNetUsd?: number;
   medianNetUsd: number;
   p10NetUsd: number;
   /** R2 · quartis intermediários (mesma população da média — type-7). */
@@ -829,8 +1048,8 @@ export interface MonteCarloSummary {
   minNetUsd: number;
   maxNetUsd: number;
   /**
-   * Taxa de runs com líquido < $0 sobre TODOS os runs; censurados entram
-   * pelo valor interim de seus runs (contagem inclusiva B-14).
+   * Taxa de paths válidos com líquido < $0. Em first_payout, incompletos entram
+   * pelo valor interim; inválidos/ausentes ficam em invalidCount, não viram zero.
    */
   negativeOutcomeRatePct: number;
   /** R2 · probabilidade de resultado POSITIVO (>$0), mesma população. */
@@ -853,7 +1072,8 @@ export interface MonteCarloSummary {
   p95MaxBrokerOutlayUsd: number;
   /**
    * Líquido no 1º payout (condicional):
-   * - first_payout: média do líquido final dos runs terminais em payout;
+   * - first_payout: média do líquido final dos paths válidos com receipt
+   *   (inclusive receipt seguido de stop ou interim);
    * - lifecycle: média do líquido no momento do 1º payout (≥1 payout).
    * Nunca é o resultado de vida — ver journeyMode/expectedNetUsd.
    */
@@ -863,8 +1083,15 @@ export interface MonteCarloSummary {
   percentilesByDay: MonteCarloPercentilePoint[];
   histogram: MonteCarloHistogramBin[];
   /**
-   * R2 · líquido final de cada run (ordem do índice) — presente apenas com
-   * `collectRunNets: true` (análises/estatística); nunca em goldens.
+   * R2/R3.5 · líquido final dos paths válidos coletados (mesma ordem de
+   * `runIds`) — presente apenas com `collectRunNets: true`. Em first_payout,
+   * inválidos/ausentes não são preenchidos com zero.
    */
   runNets?: number[];
+  /** Caixa líquido por run, na mesma ordem de `runNets`; ausente em exports legados. */
+  runExternalCashNets?: number[];
+  /** Original run indices parallel to `runNets` and `runLedgers`, when collected. */
+  runIds?: number[];
+  /** Caminho e livro de saques dos mesmos paths válidos; só com `collectRunLedgers: true`. */
+  runLedgers?: MonteCarloRunLedger[];
 }

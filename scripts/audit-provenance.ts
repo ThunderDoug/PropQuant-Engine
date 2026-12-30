@@ -21,6 +21,7 @@ import {
 } from '../src/utils/quant/provenance';
 import { DEFAULT_PROP_FIRMS_2026 } from '../src/data/propFirms2026';
 import type { ParameterProvenance } from '../src/utils/quant/provenance';
+import { validateFirmContract } from '../src/utils/contractual';
 
 const emitMatrix = process.argv.includes('--matrix');
 
@@ -120,6 +121,10 @@ if (emitMatrix) {
   console.log(`  campos com sourceUrl POR CAMPO (evidência nível-campo): ${fieldLevelUrlTotal}`);
   const historical = perFirm.reduce((a, f) => a + f.historical, 0);
   console.log(`  campos históricos em presets vigentes: ${historical} (devem ser listados à parte, nunca misturados)`);
+  console.log('  versão da conta não confirmada ou premissa operacional:');
+  for (const firm of DEFAULT_PROP_FIRMS_2026) {
+    for (const caveat of validateFirmContract(firm).ruleCaveats) console.log(`    - ${firm.id}: ${caveat}`);
+  }
   if (withoutSource.length > 0) {
     console.log('  → re-verificação manual pendente para: ' + withoutSource.map((f) => f.firmId).join(', '));
   }

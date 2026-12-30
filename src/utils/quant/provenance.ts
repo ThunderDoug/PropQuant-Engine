@@ -28,8 +28,10 @@ import type {
   EvidenceSummary,
   EvidenceVerdict,
   PropFirmPreset,
+  UncertainApplicability,
   VerificationStatus,
 } from '../../types/quant';
+import { validateFirmContract } from '../contractual';
 
 export type { EvidenceCounts, EvidenceSummary, EvidenceVerdict };
 
@@ -195,7 +197,9 @@ export function summarizeEvidence(items: readonly ParameterProvenance[]): Eviden
   } else if (verdict === 'illustrative') {
     label = `Cenário ilustrativo: ${total} insumos sem evidência verificável — não é previsão validada`;
   } else {
-    label = `${counts.verified} verificados · ${unsupported} sem evidência completa (${
+    label = `${counts.verified} verificados${
+      counts.historical ? ` · ${counts.historical} de documento histórico` : ''
+    } · ${unsupported} sem evidência completa (${
       [
         counts.unverified ? `${counts.unverified} não verificados` : '',
         counts.calibrated ? `${counts.calibrated} calibrados` : '',
@@ -236,7 +240,7 @@ export const SCENARIO_INPUTS: readonly ParameterProvenance[] = [
     source: 'src/components/MonteCarloModule.tsx (useState 58) — default do Ciclo B, sem dataset',
     observedDate: '2026-12-10',
     limitations:
-      'Ilustrativo: não é amostra de traders reais; motor aplica clamp 5–95%; sensibilidade em docs/audit/r3-scenario-provenance-and-calibration.md. ' +
+      'Ilustrativo: não é amostra de traders reais; R3.7 aceita 0–100% e rejeita valores fora desse domínio; sensibilidade em docs/audit/r3-scenario-provenance-and-calibration.md. ' +
       'R4: nenhuma fonte publica win rate DIÁRIO de avaliação — manter ilustrativo (dataset necessário: trades diários de avaliação por firmante)',
     notes: 'Selecionado pelo usuário na UI (user input quando alterado).',
   },
@@ -319,7 +323,7 @@ export const SCENARIO_INPUTS: readonly ParameterProvenance[] = [
     unit: '%',
     status: 'unverified',
     origin: 'illustrative_default',
-    source: 'src/utils/quant/monteCarlo.ts (fundedWinRatePct ?? 92, clamp 50–99)',
+    source: 'src/utils/quant/monteCarlo.ts (fundedWinRatePct ?? 92; R3.7 valida 0–100, sem clamp)',
     observedDate: '2026-12-10',
     limitations:
       'Global e ilustrativo (não é por firmante); separado do win rate do usuário (só avaliação). ' +
@@ -417,7 +421,7 @@ export function collectContractEvidence(firm: PropFirmPreset): ParameterProvenan
   const out: ParameterProvenance[] = [];
   const source = firm.sourceUrls?.[0];
 
-  const isContractualValue = (n: unknown): n is { value: unknown; status: VerificationStatus; effectiveDate: string; lastVerifiedDate?: string; missingReason?: string; sourceUrl?: string } =>
+  const isContractualValue = (n: unknown): n is { value: unknown; status: VerificationStatus; effectiveDate: string; lastVerifiedDate?: string; missingReason?: string; sourceUrl?: string; uncertainApplicability?: UncertainApplicability } =>
     typeof n === 'object' &&
     n !== null &&
     'value' in n &&
@@ -442,9 +446,13 @@ export function collectContractEvidence(firm: PropFirmPreset): ParameterProvenan
         source: node.sourceUrl ?? source,
         sourceUrl: node.sourceUrl,
         observedDate: node.lastVerifiedDate,
-        effectiveDate: node.effectiveDate,
+        // Vigência não publicada não vira a data de referência do catálogo.
+        effectiveDate: node.uncertainApplicability
+          ? node.uncertainApplicability.effectiveFrom ?? undefined
+          : node.effectiveDate,
         firmId: firm.id,
-        limitations: node.missingReason,
+        limitations:
+          [node.missingReason, node.uncertainApplicability?.reason].filter(Boolean).join(' · ') || undefined,
         notes:
           node.status === 'unverified'
             ? 'Campo contratual pendente de verificação oficial — ver matriz de evidências'
@@ -491,7 +499,10 @@ export function buildScenarioEvidence(
   firm: PropFirmPreset,
   extra: readonly ParameterProvenance[] = []
 ): EvidenceSummary {
-  return summarizeEvidence([...SCENARIO_INPUTS, ...collectContractEvidence(firm), ...extra]);
+  return {
+    ...summarizeEvidence([...SCENARIO_INPUTS, ...collectContractEvidence(firm), ...extra]),
+    ruleCaveats: validateFirmContract(firm).ruleCaveats,
+  };
 }
 
 /**

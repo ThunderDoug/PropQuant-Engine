@@ -17,6 +17,7 @@ import { getModelCoverage } from '../../data/firmPolicies';
 import type { PropFirmPreset } from '../../types/quant';
 import { validateFirmContract } from '../contractual';
 import { UNCERTAINTY_REGISTER } from '../contractualTransparencyData';
+import { describeFundedFloorRule } from '../quant/drawdown';
 
 export type CompatibilityLevel =
   | 'supported'
@@ -129,9 +130,7 @@ function cap(preset: PropFirmPreset): DomainCapability[] {
     domain: 'drawdown',
     capability: 'hwm_post_payout_floor',
     level: 'supported',
-    reason: preset.fundedRules.maxDrawdown.lockAfterFirstPayout
-      ? 'após o 1º saque o piso vai para o nível de trava (lockAfterFirstPayout)'
-      : 'piso pós-saque ancorado no HWM real da fase (correção Stage G)',
+    reason: describeFundedFloorRule(preset) ?? 'piso pós-saque ancorado no HWM real da fase (correção Stage G)',
     material: false,
   });
   out.push({
@@ -266,7 +265,7 @@ function cap(preset: PropFirmPreset): DomainCapability[] {
       domain: 'payout',
       capability: 'withdrawal_cap_basis',
       level: pct.status === 'verified' ? 'supported' : 'supported_with_limitations',
-      reason: `percentual máximo ${pct.value ?? '—'}% (${pct.status})`,
+      reason: `percentual máximo ${[pct.value ?? '—', ...(preset.fundedRules.withdrawalPctSchedule ?? []).map((t) => t.pct.value)].join('/')}% (${pct.status})`,
       material: pct.status !== 'verified',
     });
   }

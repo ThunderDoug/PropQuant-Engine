@@ -28,8 +28,11 @@ export interface UnifiedPortfolioAccount extends JointAccountDefinition {
   hedgeRatio: number;
   /** Positive cumulative account loss threshold. */
   maxLossUsd: number;
-  /** Explicit upfront cash commitment (fees, activation, or other user-defined costs). */
-  upfrontCashCommitmentUsd?: number;
+  /**
+   * Explicit upfront cash commitment (fees, activation, or other user-defined
+   * costs). `null` is unknown, never zero.
+   */
+  upfrontCashCommitmentUsd?: number | null;
   /** P&L accumulated before the simulation horizon. */
   initialCumulativePnlUsd?: number;
 }
@@ -138,7 +141,9 @@ function validateConfig(config: UnifiedPortfolioSimulationConfig): void {
   const errors: string[] = [];
   if (!Number.isInteger(config.iterations) || config.iterations < 1) errors.push('iterations must be a positive integer.');
   if (!Number.isInteger(config.horizonPeriods) || config.horizonPeriods < 1) errors.push('horizonPeriods must be a positive integer.');
-  if (!Number.isFinite(config.seed)) errors.push('seed must be finite.');
+  if (!Number.isInteger(config.seed) || config.seed < 0 || config.seed > 0xffffffff) {
+    errors.push('seed must be an unsigned 32-bit integer.');
+  }
   if (!Number.isFinite(config.availableCashUsd) || config.availableCashUsd < 0) errors.push('availableCashUsd must be finite and non-negative.');
   if (!Array.isArray(config.accounts) || config.accounts.length === 0) errors.push('At least one account is required.');
   if (!Number.isInteger(config.samplePathCount ?? 0) || (config.samplePathCount ?? 0) < 0 || (config.samplePathCount ?? 0) > config.iterations) {
@@ -153,7 +158,17 @@ function validateConfig(config: UnifiedPortfolioSimulationConfig): void {
     if (!Number.isFinite(account.hedgeRatio) || account.hedgeRatio < 0) errors.push(`Account "${account.accountId}" hedgeRatio must be finite and non-negative.`);
     if (!Number.isFinite(account.maxLossUsd) || account.maxLossUsd <= 0) errors.push(`Account "${account.accountId}" maxLossUsd must be positive and finite.`);
     if (!Number.isFinite(account.accountState?.cumulativeProfitUsd)) errors.push(`Account "${account.accountId}" requires finite cumulative contractual P&L.`);
-    if (account.upfrontCashCommitmentUsd !== undefined && (!Number.isFinite(account.upfrontCashCommitmentUsd) || account.upfrontCashCommitmentUsd < 0)) errors.push(`Account "${account.accountId}" upfrontCashCommitmentUsd must be non-negative.`);
+    if (account.upfrontCashCommitmentUsd === null) {
+      errors.push(`Account "${account.accountId}" upfrontCashCommitmentUsd is unknown.`);
+    } else if (account.upfrontCashCommitmentUsd !== undefined && (!Number.isFinite(account.upfrontCashCommitmentUsd) || account.upfrontCashCommitmentUsd < 0)) {
+      errors.push(`Account "${account.accountId}" upfrontCashCommitmentUsd must be non-negative.`);
+    } else if (
+      account.upfrontCashCommitmentUsd === undefined &&
+      (account.firm.pricing.activationFee.value === null ||
+        account.firm.pricing.evaluationFee.value === null)
+    ) {
+      errors.push(`Account "${account.accountId}" omits upfrontCashCommitmentUsd while a contractual fee is unknown.`);
+    }
     if (account.initialCumulativePnlUsd !== undefined && !Number.isFinite(account.initialCumulativePnlUsd)) errors.push(`Account "${account.accountId}" initialCumulativePnlUsd must be finite.`);
   }
 
@@ -184,7 +199,7 @@ export function runUnifiedPortfolioSimulation(
   config: UnifiedPortfolioSimulationConfig
 ): UnifiedPortfolioSimulationResult {
   validateConfig(config);
-  const seed = (Math.trunc(config.seed) >>> 0) || 1;
+  const seed = config.seed;
   const random = createJointScenarioPrng(seed);
   const ids = config.accounts.map((account) => account.accountId);
   const firmIds = [...new Set(config.accounts.map((account) => account.firmId))];

@@ -1,8 +1,10 @@
 // Extraído de utils/quantEngine.ts pela B-12 — movimento puro (sem mudança de lógica).
-import { computePhaseDrawdownFloor } from './drawdown';
+import { computePhaseDrawdownFloor, peakAfterPayout } from './drawdown';
 import { formatUsd, roundCurrency, roundTo } from './format';
 import { FUNDING_PIPS_PAYOUT_CYCLES } from '../../data/fundingPipsPayoutCycles.ts';
 import { evaluatePayoutCycle } from './payoutCycle.ts';
+import { assertFiniteNumber, assertObject, validateFirmNumericInputs } from './validation.ts';
+
 import type {
   ConsistencyRule,
   PayoutEligibilityResult,
@@ -66,7 +68,14 @@ export function evaluateConsistency(
     ratioPct = positives.length > 0 ? roundTo((maxDay / denom) * 100, 2) : null;
   }
 
-  const violated = ratioPct !== null && ratioPct > limitPct + 1e-6;
+  // Apex says "50% or more" is a violation; UProfit's historical wording is
+  // "must not exceed 30%". Keep the existing inclusive default and make the
+  // strict boundary explicit on the rule rather than changing every firm.
+  const violated =
+    ratioPct !== null &&
+    (rule.limitComparison === 'must_be_below'
+      ? ratioPct >= limitPct - 1e-6
+      : ratioPct > limitPct + 1e-6);
   const passed = ratioPct !== null && !violated;
 
   return {
@@ -103,10 +112,29 @@ export function getPayoutCapUsd(firm: PropFirmPreset, payoutsCompleted: number):
   return (tier?.capUsd ?? firm.fundedRules.maxPayoutUsd).value;
 }
 
-/** Verdadeiro quando a conta simulada já fez o último saque publicado. */
-export const hasReachedPayoutLimit = (firm: PropFirmPreset, payoutsCompleted: number): boolean => {
-  const limit = firm.fundedRules.maxPayoutCount?.value;
-  return limit != null && payoutsCompleted >= limit;
+/** Percentual máximo do próximo saque; `null` = sem limite percentual publicado. */
+export function getWithdrawalPct(firm: PropFirmPreset, payoutsCompleted: number): number | null {
+  const next = payoutsCompleted + 1;
+  const tier = (firm.fundedRules.withdrawalPctSchedule ?? [])
+    .filter((t) => t.fromPayout <= next)
+    .sort((a, b) => b.fromPayout - a.fromPayout)[0];
+  return (tier?.pct ?? firm.fundedRules.maxWithdrawalPct).value;
+}
+
+/**
+ * Verdadeiro quando a conta simulada já fez o último saque publicado: pelo número
+ * de saques ou pela soma bruta deles (`maxTotalPayoutsUsd`).
+ */
+export const hasReachedPayoutLimit = (
+  firm: PropFirmPreset,
+  payoutsCompleted: number,
+  grossPaidUsd = 0
+): boolean => {
+  const { maxPayoutCount, maxTotalPayoutsUsd } = firm.fundedRules;
+  return (
+    (maxPayoutCount?.value != null && payoutsCompleted >= maxPayoutCount.value) ||
+    (maxTotalPayoutsUsd?.value != null && grossPaidUsd >= maxTotalPayoutsUsd.value - 1e-8)
+  );
 };
 
 /** Contratos permitidos para o lucro atual da conta funded. */
@@ -133,9 +161,85 @@ export function evaluatePayoutEligibility(
   overrideFundedTargetUsd?: number,
   hedgeContext?: PayoutHedgeContext
 ): PayoutEligibilityResult {
+  validateFirmNumericInputs(firm);
+  if (overrideProfitSplitPct !== undefined) {
+    assertFiniteNumber('overrideProfitSplitPct', overrideProfitSplitPct, {
+      min: 0,
+      exclusiveMin: true,
+      max: 100,
+    });
+  }
+  if (overrideFundedTargetUsd !== undefined) {
+    assertFiniteNumber('overrideFundedTargetUsd', overrideFundedTargetUsd, { min: 0 });
+  }
+  const invalidStateResult = (field: string): PayoutEligibilityResult => ({
+    isEligible: false,
+    isContractuallyEligible: false,
+    coversHedgeAndFees: false,
+    blockedReasons: [`Estado de pagamento inválido: ${field} não é um número finito.`],
+    qualifyingDaysCount: 0,
+    requiredProfitableDays: 0,
+    minDailyProfitRequiredUsd: 0,
+    currentProfitUsd: 0,
+    requiredBufferUsd: 0,
+    withdrawableAboveBufferUsd: 0,
+    grossEligibleWithdrawalUsd: 0,
+    withdrawalPctBasis: 'contractual',
+    profitSplitPct: 0,
+    netTraderPayoutUsd: 0,
+    retainedBalanceUsd: firm.accountSize,
+    postPayoutDrawdownRemainingUsd: 0,
+    consistencyRatioPct: null,
+    consistencyLimitPct: null,
+    consistencyPassed: false,
+    requiredNetPayoutToBreakEvenUsd: 0,
+    requiredGrossProfitToBreakEvenUsd: 0,
+    additionalGrossProfitForBreakEvenUsd: 0,
+    projectedConsolidatedNetUsd: 0,
+    isSinglePayoutCappedBelowBreakEven: false,
+    hedgeBlocksBreakEven: false,
+  });
+
+  // This public helper historically returns a non-eligible result for bad
+  // account state. Preserve that contract instead of allowing NaN to reach
+  // roundCurrency or the checked drawdown-floor calculation.
+  if (!Number.isFinite(phaseEquity)) return invalidStateResult('phaseEquity');
+  if (!Array.isArray(fundedSteps)) return invalidStateResult('fundedSteps');
+  const invalidStep = fundedSteps.findIndex((step) =>
+    !step || typeof step !== 'object' || !Number.isFinite(step.netMesaPnlUsd)
+  );
+  if (invalidStep >= 0) return invalidStateResult(`fundedSteps[${invalidStep}].netMesaPnlUsd`);
+  if (hedgeContext !== undefined) {
+    try {
+      assertObject('hedgeContext', hedgeContext as unknown);
+    } catch {
+      return invalidStateResult('hedgeContext');
+    }
+    for (const key of [
+      'brokerCumulativePnlUsd',
+      'feesPaidCumulativeUsd',
+      'feeRefundUsd',
+      'payoutsReceivedCumulativeUsd',
+      'payoutsCompletedCount',
+      'payoutsGrossDebitedCumulativeUsd',
+      'effectiveFundedHedgeFactor',
+      'highWaterMarkUsd',
+      'highestCloseUsd',
+      'payoutCycleStrikeWarnings',
+      'payoutCycleBestDayBeforeCycleUsd',
+    ] as const) {
+      const value = hedgeContext[key];
+      if (value !== undefined && !Number.isFinite(value)) return invalidStateResult(key);
+    }
+  }
+
   const rules = firm.fundedRules;
   const currentProfitUsd = roundCurrency(phaseEquity - firm.accountSize);
   const blockedReasons: string[] = [];
+  // Sem contagem informada, saque anterior conhecido = pelo menos 1.
+  const payoutsCompleted =
+    hedgeContext?.payoutsCompletedCount ??
+    ((hedgeContext?.payoutsReceivedCumulativeUsd ?? 0) > 0 ? 1 : 0);
   let payoutCycleStatus: 'eligible' | 'not_eligible' | 'blocked_contractual_input' | 'not_applicable' = 'not_applicable';
   let payoutCycleReason: string | undefined;
   let payoutCycleWarnings: string[] = [];
@@ -153,13 +257,13 @@ export function evaluatePayoutEligibility(
       const cycle = evaluatePayoutCycle(selectedCycleProfile, {
         netProfitUsd: currentProfitUsd, balanceUsd: firm.accountSize,
         fundedStepsNetUsd: fundedSteps.map((step) => step.netMesaPnlUsd),
-        payoutsCount: hedgeContext?.payoutsCompletedCount ?? 0,
+        payoutsCount: payoutsCompleted,
         bestDayBeforeCycleUsd: hedgeContext?.payoutCycleBestDayBeforeCycleUsd,
         strikeWarnings: hedgeContext?.payoutCycleStrikeWarnings,
       });
       payoutCycleStatus = cycle.status; payoutCycleReason = cycle.reason;
       payoutCycleWarnings = cycle.verificationWarnings; payoutCycleMaxRequestUsd = cycle.maxRequestUsd;
-      payoutCycleSplitPct = selectedCycleProfile.withdrawal.splitPct;
+      payoutCycleSplitPct = cycle.effectiveSplitPct ?? selectedCycleProfile.withdrawal.splitPct;
       if (cycle.status !== 'eligible') blockedReasons.push(`FundingPips payout cycle: ${cycle.reason}`);
     }
   }
@@ -167,17 +271,17 @@ export function evaluatePayoutEligibility(
   // 1. Profit Split — fail closed when the contract does not state one and no
   // explicit override was supplied (never silently assume the 80% default).
   const splitValue = rules.profitSplitPct.value;
-  const hasValidOverride =
-    overrideProfitSplitPct !== undefined &&
-    Number.isFinite(overrideProfitSplitPct) &&
-    overrideProfitSplitPct > 0;
+  const hasValidOverride = overrideProfitSplitPct !== undefined;
   const splitPct = payoutCycleSplitPct ?? (hasValidOverride
     ? overrideProfitSplitPct
     : (splitValue ?? firm.profitSplitPct));
   if (!hasValidOverride && (splitValue === null || rules.profitSplitPct.status === 'missing')) {
     blockedReasons.push('Profit Split (%) ausente no contrato; saque não pode ser certificado.');
   }
-  const splitRatio = Math.max(0, Math.min(100, splitPct)) / 100;
+  if (splitPct !== null && splitPct !== undefined) {
+    assertFiniteNumber('profitSplitPct', splitPct, { min: 0, max: 100 });
+  }
+  const splitRatio = (splitPct ?? 0) / 100;
 
   // 2. Profit Buffer
   let requiredBufferUsd = 0;
@@ -185,6 +289,19 @@ export function evaluatePayoutEligibility(
     blockedReasons.push('Buffer mínimo obrigatório na conta Funded ausente no contrato.');
   } else {
     requiredBufferUsd = Math.max(0, rules.profitBufferUsd.value);
+  }
+
+  // Apex publishes the request balance separately. It already includes the
+  // safety net and the minimum payout; never add those amounts a second time.
+  const requestBalance = rules.minimumBalanceToRequestUsd;
+  if (requestBalance) {
+    if (requestBalance.status === 'missing' || requestBalance.value === null) {
+      blockedReasons.push('Saldo mínimo para solicitar payout ausente no contrato.');
+    } else if (phaseEquity + 1e-8 < requestBalance.value) {
+      blockedReasons.push(
+        `Saldo atual (${formatUsd(phaseEquity)}) abaixo do mínimo para solicitar payout de ${formatUsd(requestBalance.value)}.`
+      );
+    }
   }
 
   // 3. Minimum daily profit & qualifying profitable days
@@ -228,11 +345,17 @@ export function evaluatePayoutEligibility(
 
   // 4b. Operational active days target (Funded 10:1) — can only tighten, never relax the contractual floor
   const contractualCycleFloor = Math.max(cycleDays ?? 0, requiredProfitableDays);
+  const minActiveDaysOverride = hedgeContext?.minActiveDaysOverride;
+  // R7 T4 preserves the established NaN-override sentinel. Other supplied
+  // values are not rounded or clamped: fractional/negative/infinite values
+  // are malformed, while zero is a real (non-tightening) override.
   const minActiveDaysTarget =
-    hedgeContext?.minActiveDaysOverride !== undefined &&
-    Number.isFinite(hedgeContext.minActiveDaysOverride)
-      ? Math.max(1, Math.round(hedgeContext.minActiveDaysOverride))
-      : null;
+    minActiveDaysOverride === undefined || Number.isNaN(minActiveDaysOverride)
+      ? null
+      : assertFiniteNumber('hedgeContext.minActiveDaysOverride', minActiveDaysOverride, {
+          integer: true,
+          min: 0,
+        });
   if (
     minActiveDaysTarget !== null &&
     minActiveDaysTarget > contractualCycleFloor &&
@@ -296,7 +419,9 @@ export function evaluatePayoutEligibility(
 
   const consistencyEval = evaluateConsistency(
     positiveDays,
-    rules.requireCycleNetProfit ? cycleNetProfitUsd : currentProfitUsd,
+    rules.consistency.profitBasis === 'cycle_net_profit' || rules.requireCycleNetProfit
+      ? cycleNetProfitUsd
+      : currentProfitUsd,
     overrideFundedTargetUsd ?? Math.max(currentProfitUsd, 1),
     rules.consistency
   );
@@ -305,9 +430,9 @@ export function evaluatePayoutEligibility(
     blockedReasons.push('Metodologia ou limite de consistência Funded ausente no contrato.');
   } else if (!consistencyEval.passed && rules.consistency.methodology !== 'none') {
     blockedReasons.push(
-      `Consistência Funded violada (${consistencyEval.ratioPct?.toFixed(1) ?? '—'}% > máx ${
+      `Consistência Funded violada (${consistencyEval.ratioPct?.toFixed(1) ?? '—'}%; limite ${
         consistencyEval.limitPct ?? '—'
-      }%).`
+      }%${rules.consistency.limitComparison === 'must_be_below' ? ' — o valor deve ser menor que o limite' : ''}).`
     );
   }
 
@@ -338,21 +463,42 @@ export function evaluatePayoutEligibility(
       (rules.maxPayoutUsd.value === null || rules.maxPayoutUsd.status !== 'verified')) {
     blockedReasons.push('FundingPips reward cap is unpublished/unknown; payout amount cannot be certified as uncapped.');
   }
-  // Sem contagem informada, saque anterior conhecido = pelo menos 1.
-  const payoutsCompleted =
-    hedgeContext?.payoutsCompletedCount ??
-    ((hedgeContext?.payoutsReceivedCumulativeUsd ?? 0) > 0 ? 1 : 0);
-  if (hasReachedPayoutLimit(firm, payoutsCompleted)) {
+  if (
+    rules.maxPayoutCount?.value != null &&
+    payoutsCompleted >= rules.maxPayoutCount.value
+  ) {
     blockedReasons.push(
-      `Limite de ${rules.maxPayoutCount!.value} saques da conta simulada atingido: a mesa passa a avaliar a conta Live.`
+      `Limite de ${rules.maxPayoutCount.value} saques da conta simulada atingido: a mesa passa a avaliar a conta Live.`
     );
   }
-  const payoutCapUsd = getPayoutCapUsd(firm, payoutsCompleted);
+  const totalPayoutsCapUsd = rules.maxTotalPayoutsUsd?.value ?? null;
+  // Sem saque anterior a soma é zero; com saque, só a informada pelo motor.
+  const grossPaidUsd =
+    hedgeContext?.payoutsGrossDebitedCumulativeUsd ?? (payoutsCompleted === 0 ? 0 : null);
+  let payoutCapUsd = getPayoutCapUsd(firm, payoutsCompleted);
+  if (totalPayoutsCapUsd !== null) {
+    const remainingUsd =
+      grossPaidUsd === null ? 0 : roundCurrency(Math.max(0, totalPayoutsCapUsd - grossPaidUsd));
+    if (grossPaidUsd === null) {
+      blockedReasons.push('Soma bruta dos saques anteriores não informada: o teto total da conta não pode ser verificado.');
+    } else if (remainingUsd === 0) {
+      blockedReasons.push(
+        `Teto total de ${formatUsd(totalPayoutsCapUsd)} em saques da conta atingido: a mesa passa a avaliar a conta Live.`
+      );
+    }
+    payoutCapUsd = Math.min(payoutCapUsd ?? remainingUsd, remainingUsd);
+  }
   const withdrawableAboveBufferUsd = roundCurrency(Math.max(0, currentProfitUsd - requiredBufferUsd));
-  const maxPct =
-    rules.maxWithdrawalPct.value !== null && rules.maxWithdrawalPct.value > 0
-      ? Math.min(100, rules.maxWithdrawalPct.value)
-      : 100;
+  const publishedPct = getWithdrawalPct(firm, payoutsCompleted);
+  if (publishedPct !== null) {
+    assertFiniteNumber('firm.fundedRules.maxWithdrawalPct.value', publishedPct, { min: 0, max: 100 });
+  }
+  // Null means that no percentage was published. Zero is an explicit 0%
+  // limit, not a request to restore the legacy 100% fallback.
+  const maxPct = publishedPct ?? 100;
+  if (maxPct === 0) {
+    blockedReasons.push('Percentual máximo de saque é zero; saque não pode ser certificado.');
+  }
   // B-04/Q-09: base contratual do teto percentual. Default documentado
   // 'profit_above_buffer' quando ausente — validateFirmContract avisa quando a
   // base importa (buffer > 0) e não está verificada. Nunca premissa silenciosa.
@@ -364,7 +510,7 @@ export function evaluatePayoutEligibility(
       : withdrawableAboveBufferUsd;
   let grossEligibleWithdrawalUsd = roundCurrency(withdrawalBaseAmountUsd * (maxPct / 100));
 
-  if (payoutCapUsd !== null && payoutCapUsd > 0) {
+  if (payoutCapUsd !== null && (payoutCapUsd > 0 || totalPayoutsCapUsd !== null)) {
     grossEligibleWithdrawalUsd = roundCurrency(
       Math.min(grossEligibleWithdrawalUsd, payoutCapUsd)
     );
@@ -386,24 +532,33 @@ export function evaluatePayoutEligibility(
     const maxGrossBySelectedCycle = splitRatio > 0 ? (payoutCycleMaxRequestUsd + transferFeeUsd) / splitRatio : 0;
     grossEligibleWithdrawalUsd = roundCurrency(Math.min(grossEligibleWithdrawalUsd, maxGrossBySelectedCycle));
   }
-  const isContractuallyEligible = blockedReasons.length === 0;
-
   const netTraderPayoutUsd = roundCurrency(
     Math.max(0, grossEligibleWithdrawalUsd * splitRatio - transferFeeUsd)
   );
   const retainedBalanceUsd = roundCurrency(
     firm.accountSize + Math.max(0, currentProfitUsd - grossEligibleWithdrawalUsd)
   );
-  // Stage G (G2) · piso pós-saque usa o HWM REAL da fase quando informado:
-  // o saque reduz o equity corrente mas NUNCA reancora o piso trailing.
+  const safetyNetBalanceUsd = roundCurrency(firm.accountSize + requiredBufferUsd);
+  if (retainedBalanceUsd + 1e-8 < safetyNetBalanceUsd) {
+    blockedReasons.push(
+      `Saque deixaria o saldo (${formatUsd(retainedBalanceUsd)}) abaixo do safety net de ${formatUsd(safetyNetBalanceUsd)}.`
+    );
+  }
+  // O safety net é regra contratual, não apenas cobertura econômica de hedge.
+  // Calcule o flag depois dele, mas antes das razões de break-even abaixo.
+  const isContractuallyEligible = blockedReasons.length === 0;
+  // Stage G (G2) · piso pós-saque usa o HWM REAL da fase quando informado: o
+  // saque reduz o equity corrente e só reancora o piso com `resetAfterPayout`.
   // Sem o campo, fallback legado phaseEquity (chamadores antigos bit-idênticos).
   const phaseHighWaterMark = hedgeContext?.highWaterMarkUsd ?? phaseEquity;
   const postPayoutFloor = computePhaseDrawdownFloor(
     firm.accountSize,
     rules.maxDrawdown.amountUsd.value ?? firm.maxDrawdownUsd,
     rules.maxDrawdown,
-    phaseHighWaterMark,
-    true
+    peakAfterPayout(firm.accountSize, rules.maxDrawdown, phaseHighWaterMark),
+    true,
+    // O saldo desta chamada também é um fechamento.
+    Math.max(phaseEquity, hedgeContext?.highestCloseUsd ?? phaseEquity)
   );
   const postPayoutDrawdownRemainingUsd = roundCurrency(Math.max(0, retainedBalanceUsd - postPayoutFloor));
 
@@ -431,9 +586,9 @@ export function evaluatePayoutEligibility(
     payoutCapUsd > 0 &&
     requiredGrossWithdrawalForBreakEven > payoutCapUsd;
 
-  const withdrawableRatio = maxPct > 0 ? maxPct / 100 : 1;
+  const withdrawableRatio = maxPct / 100;
   const requiredGrossProfitToBreakEvenUsd = roundCurrency(
-    requiredNetPayoutToBreakEvenUsd > 0
+    requiredNetPayoutToBreakEvenUsd > 0 && withdrawableRatio > 0
       ? requiredBufferUsd + requiredGrossWithdrawalForBreakEven / withdrawableRatio
       : 0
   );
@@ -495,6 +650,27 @@ export function evaluatePayoutEligibility(
   };
 }
 
+/** Espaço mínimo até o piso para sacar sem cobertura e a conta seguir operando. */
+const MIN_ROOM_AFTER_UNCOVERED_PAYOUT_USD = 50;
+
+/**
+ * Regra operacional (não contratual) da diária, do Monte Carlo e do lifecycle:
+ * com cobertura exigida e ainda não atingida, um saque permitido pelo contrato
+ * só sai para abater o custo do hedge e se a conta continuar com espaço até o piso.
+ */
+export function allowsUncoveredPayout(
+  eligibility: PayoutEligibilityResult,
+  requireHedgeCoverage: boolean,
+  hedgeDuringFunded: boolean
+): boolean {
+  return (
+    requireHedgeCoverage &&
+    eligibility.isContractuallyEligible &&
+    !eligibility.coversHedgeAndFees &&
+    (hedgeDuringFunded || eligibility.isSinglePayoutCappedBelowBreakEven) &&
+    eligibility.postPayoutDrawdownRemainingUsd >= MIN_ROOM_AFTER_UNCOVERED_PAYOUT_USD
+  );
+}
 
 export interface Funded101StageConfig {
   enabled: boolean;

@@ -24,13 +24,14 @@ import {
   makeConsistencyRule,
   makeDailyLossRule,
   makeDrawdownRule,
+  makeMissing,
   makeUserAssumed,
   validateFirmContract,
 } from '../utils/contractual';
 import { firmIdFromName, getPolicyBadges } from '../data/firmPolicies';
 import { mergeFormEdit } from '../utils/presetEdit';
-import { exportSimulationsToCsv, formatFactor, formatLot, formatUsd } from '../utils/quantEngine';
-import { deriveEvidenceBadge } from '../utils/quant/savedScenarioEvidence';
+import { describeFundedFloorRule, exportSimulationsToCsv, formatFactor, formatLot, formatUsd } from '../utils/quantEngine';
+import { deriveEvidenceBadge, getEngineMismatchNotice } from '../utils/quant/savedScenarioEvidence';
 import { safeAppendHistoryRecord } from '../utils/history';
 // Stage F · transparência contratual (camada de apresentação + painéis + exports)
 import { presentPresetContractStatus, presentationBadge, type PresentationStatus } from '../utils/contractualPresentation';
@@ -47,6 +48,7 @@ import {
   UncertaintyRegisterPanel,
 } from './contractual';
 import { FirmRatingsList } from './FirmRatingsList';
+import { PAYOUT_CASH_DISCLOSURE, payoutCashFromKeyOutputs } from '../utils/payoutCash';
 import { HedgeStatusTag } from './HedgeStatusTag';
 
 interface PropFirmsModuleProps {
@@ -82,6 +84,8 @@ interface FirmFormState {
   fundedConsistencyPct: string;
   evaluationFeeUsd: number;
   activationFeeUsd: number;
+  /** True means the official amount is unpublished; zero is not a substitute. */
+  activationFeeMissing?: boolean;
   profitSplitPct: number;
   refundOnFirstPayout: boolean;
   profitBufferUsd: number;
@@ -113,7 +117,9 @@ function createEmptyForm(): FirmFormState {
     evalConsistencyPct: '',
     fundedConsistencyPct: '',
     evaluationFeeUsd: 400,
+    // Zero é apenas placeholder enquanto missing=true; não é taxa conhecida.
     activationFeeUsd: 0,
+    activationFeeMissing: true,
     profitSplitPct: 80,
     refundOnFirstPayout: true,
     profitBufferUsd: 0,
@@ -152,7 +158,10 @@ export function presetToForm(firm: PropFirmPreset): FirmFormState {
         ? String(firm.fundedRules.consistency.pct.value)
         : '',
     evaluationFeeUsd: firm.pricing.evaluationFee.value ?? firm.evaluationFeeUsd,
-    activationFeeUsd: firm.pricing.activationFee.value ?? firm.activationFeeUsd,
+    // Placeholder do formulário; missing=true impede que ele vire taxa zero.
+    activationFeeUsd: firm.pricing.activationFee.value ?? 0,
+    activationFeeMissing:
+      firm.pricing.activationFee.status === 'missing' || firm.pricing.activationFee.value === null,
     profitSplitPct: firm.fundedRules.profitSplitPct.value ?? firm.profitSplitPct,
     refundOnFirstPayout: firm.fundedRules.refundOnFirstPayout.value ?? firm.refundOnFirstPayout,
     profitBufferUsd: firm.fundedRules.profitBufferUsd.value ?? 0,
@@ -242,7 +251,17 @@ function buildFromForm(form: FirmFormState, today: string, previous?: PropFirmPr
     pricing: {
       currency: 'USD',
       evaluationFee: makeUserAssumed(Math.max(0, form.evaluationFeeUsd), 'Definido pelo usuário', today),
-      activationFee: makeUserAssumed(Math.max(0, form.activationFeeUsd), 'Definido pelo usuário', today),
+      activationFee:
+        form.activationFeeMissing
+          ? previous &&
+            (previous.pricing.activationFee.status === 'missing' ||
+              previous.pricing.activationFee.value == null)
+            ? previous.pricing.activationFee
+            : makeMissing(
+                'Valor removido ou não publicado; a taxa de ativação não é zero nem herda o valor anterior',
+                today
+              )
+          : makeUserAssumed(Math.max(0, form.activationFeeUsd), 'Definido pelo usuário', today),
       resetFee:
         ownResetFee ??
         makeUserAssumed(Math.max(0, form.evaluationFeeUsd), 'Estimado igual à taxa', today),
@@ -582,6 +601,8 @@ export function PropFirmsModule({
                   const ddSwitchesInFunded =
                     firm.evaluationRules.maxDrawdown.methodology !==
                     firm.fundedRules.maxDrawdown.methodology;
+                  const fundedFloorRule = describeFundedFloorRule(firm);
+                  const activationFee = firm.pricing.activationFee.value;
                   return (
                     <tr
                       key={firm.id}
@@ -630,6 +651,11 @@ export function PropFirmsModule({
                             {firm.operationalAlert}
                           </div>
                         )}
+                        {validation.ruleCaveats.map((text) => (
+                          <div key={text} className="mt-1 max-w-md text-[11px] text-amber-700 dark:text-amber-300/90">
+                            {text}
+                          </div>
+                        ))}
                       </td>
                       <td className="px-4 py-3.5 text-right font-mono text-slate-800 dark:text-slate-200">
                         {formatUsd(firm.accountSize)}
@@ -647,14 +673,23 @@ export function PropFirmsModule({
                             Muda na Funded
                           </div>
                         )}
+                        {fundedFloorRule && (
+                          <div className="mt-0.5 max-w-44 whitespace-normal text-[10px] text-slate-500 dark:text-slate-400">
+                            Funded: {fundedFloorRule}
+                          </div>
+                        )}
                       </td>
                       <td className="px-4 py-3.5 text-right font-mono text-slate-800 dark:text-slate-200 whitespace-nowrap">
                         <div>{formatUsd(firm.evaluationFeeUsd)}</div>
-                        {firm.activationFeeUsd > 0 && (
-                          <div className="text-[10px] text-slate-500 dark:text-slate-400">
-                            +{formatUsd(firm.activationFeeUsd)} ativ.
+                        {activationFee === null ? (
+                          <div className="text-[10px] text-amber-600 dark:text-amber-400">
+                            ativ. não publicada
                           </div>
-                        )}
+                        ) : activationFee > 0 ? (
+                          <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                            +{formatUsd(activationFee)} ativ.
+                          </div>
+                        ) : null}
                       </td>
                       <td className="px-4 py-3.5 text-right font-mono text-slate-800 dark:text-slate-200">
                         {firm.profitSplitPct}%
@@ -777,6 +812,9 @@ export function PropFirmsModule({
             <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
               Persistido localmente no navegador para comparação rápida entre setups e corretoras.
             </p>
+            <p className="mt-1 max-w-3xl text-xs text-slate-500 dark:text-slate-400">
+              Cenários A e B são resultados no caixa externo. {PAYOUT_CASH_DISCLOSURE}
+            </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -826,6 +864,7 @@ export function PropFirmsModule({
                   <th className="px-4 py-3 text-right">Fator F</th>
                   <th className="px-4 py-3 text-right">Cenário A</th>
                   <th className="px-4 py-3 text-right">Cenário B (1º)</th>
+                  <th className="px-4 py-3 text-right">Saques por jornada (Monte Carlo)</th>
                   <th className="px-4 py-3 text-right">L_M / L_C ({simulations[0]?.instrumentId})</th>
                   <th className="px-4 py-3 text-right">Depósito Real</th>
                   <th className="px-6 py-3 text-right">Ações</th>
@@ -868,6 +907,16 @@ export function PropFirmsModule({
                           </span>
                         );
                       })()}
+                      {sim.keyOutputs && getEngineMismatchNotice(sim.engineVersion) && (
+                        <div className="mt-1 text-[10px] text-amber-700 dark:text-amber-300">
+                          {getEngineMismatchNotice(sim.engineVersion)}
+                        </div>
+                      )}
+                      {sim.evidenceSnapshot?.ruleCaveats?.map((text) => (
+                        <div key={text} className="mt-1 max-w-xs text-[10px] text-amber-700 dark:text-amber-300">
+                          {text}
+                        </div>
+                      ))}
                     </td>
                     <td className="px-4 py-3 text-right font-mono text-slate-800 dark:text-slate-200">
                       {formatFactor(sim.hedgeFactor)}x
@@ -883,6 +932,53 @@ export function PropFirmsModule({
                       }`}
                     >
                       {formatUsd(sim.scenarioBFirstNet, true)}
+                    </td>
+                    <td className="px-4 py-3 text-right font-mono text-xs text-slate-800 dark:text-slate-200">
+                      {(() => {
+                        const cash = payoutCashFromKeyOutputs(sim.keyOutputs);
+                        const show = (value: number | null | undefined) =>
+                          value == null ? 'não registrado' : formatUsd(value);
+                        // R3.10 · keyOutputs passou a carregar também rótulos
+                        // textuais: números são lidos só quando são números.
+                        const num = (key: string): number | null => {
+                          const value = sim.keyOutputs?.[key];
+                          return typeof value === 'number' ? value : null;
+                        };
+                        const openCount = num('openAtHorizonCount');
+                        const openRate = num('openAtHorizonRatePct');
+                        const terminalValue = num('terminalAccountValueUsd');
+                        const peakSource = sim.keyOutputs?.intradayPeakSource;
+                        const peakDays = num('syntheticIntradayPeakDays');
+                        const peakAvg = num('avgSyntheticIntradayPeakOffsetUsd');
+                        return (
+                          <>
+                            <div>bruto debitado: {show(cash?.grossAccountDebitUsd)}</div>
+                            <div>líquido recebido: {show(cash?.netPayoutReceiptUsd)}</div>
+                            <div>equity de trading final: {show(cash?.endingTradingEquityUsd)}</div>
+                            <div>
+                              abertas no horizonte:{' '}
+                              {openCount == null
+                                ? 'não registrado'
+                                : `${openCount} (${
+                                    openRate?.toFixed(1) ?? '0.0'
+                                  }%) · valor terminal ${formatUsd(terminalValue ?? 0)}`}
+                            </div>
+                            {/* R3.10 · premissa sintética do pico intradiário, sem eufemismo */}
+                            <div data-testid="saved-intraday-peak">
+                              pico intradiário:{' '}
+                              {peakSource == null
+                                ? 'não registrado'
+                                : peakSource === 'synthetic_uniform_of_tp'
+                                  ? `SINTÉTICO · ${(peakDays ?? 0).toLocaleString(
+                                      'pt-BR'
+                                    )} dias-runs · média ${formatUsd(
+                                      peakAvg ?? 0
+                                    )} (premissa, não observação)`
+                                  : 'não se aplica (sem drawdown trailing intradiário)'}
+                            </div>
+                          </>
+                        );
+                      })()}
                     </td>
                     <td className="px-4 py-3 text-right font-mono text-slate-800 dark:text-slate-200">
                       {formatLot(sim.propFirmLot)} / {formatLot(sim.brokerHedgeLot)} ({sim.instrumentId})
@@ -1029,12 +1125,22 @@ export function PropFirmsModule({
                 <input
                   type="number"
                   min={0}
-                  value={editingFirm.activationFeeUsd}
+                  value={editingFirm.activationFeeMissing ? '' : editingFirm.activationFeeUsd}
+                  placeholder={editingFirm.activationFeeMissing ? 'não publicada' : undefined}
                   onChange={(e) =>
-                    setEditingFirm({ ...editingFirm, activationFeeUsd: Number(e.target.value) })
+                    setEditingFirm({
+                      ...editingFirm,
+                      activationFeeUsd: e.target.value === '' ? 0 : Number(e.target.value),
+                      activationFeeMissing: e.target.value === '',
+                    })
                   }
                   className="mt-1.5 h-10 w-full rounded-lg border border-slate-300 bg-slate-50 px-3 font-mono text-sm text-slate-900 dark:border-slate-700 dark:bg-[#0B0F17] dark:text-slate-100"
                 />
+                {editingFirm.activationFeeMissing && (
+                  <div className="mt-1 text-[10px] text-amber-600 dark:text-amber-400">
+                    Valor oficial não publicado; deixe em branco para preservar “ausente”.
+                  </div>
+                )}
               </div>
 
               <div>
@@ -1098,9 +1204,9 @@ export function PropFirmsModule({
                 >
                   <option value="static">Estático</option>
                   <option value="trailing_eod">Trailing EOD</option>
-                  <option value="trailing_eod_locked">Trailing EOD (Lock +$100)</option>
+                  <option value="trailing_eod_locked">Trailing EOD com trava (padrão +$100)</option>
                   <option value="trailing_intraday">Trailing Intradiário</option>
-                  <option value="trailing_intraday_locked">Trailing Intradiário (Lock +$100)</option>
+                  <option value="trailing_intraday_locked">Trailing Intradiário com trava (padrão +$100)</option>
                 </select>
               </div>
 
@@ -1135,9 +1241,9 @@ export function PropFirmsModule({
                 >
                   <option value="static">Estático</option>
                   <option value="trailing_eod">Trailing EOD</option>
-                  <option value="trailing_eod_locked">Trailing EOD (Lock +$100)</option>
+                  <option value="trailing_eod_locked">Trailing EOD com trava (padrão +$100)</option>
                   <option value="trailing_intraday">Trailing Intradiário</option>
-                  <option value="trailing_intraday_locked">Trailing Intradiário (Lock +$100)</option>
+                  <option value="trailing_intraday_locked">Trailing Intradiário com trava (padrão +$100)</option>
                 </select>
               </div>
 
@@ -1252,7 +1358,7 @@ export function PropFirmsModule({
 
               <div>
                 <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-                  Teto de Payout ($ · vazio = sem teto)
+                  Teto de Payout ($ · vazio = não informado)
                 </label>
                 <input
                   type="number"
@@ -1261,7 +1367,7 @@ export function PropFirmsModule({
                   onChange={(e) =>
                     setEditingFirm({ ...editingFirm, maxPayoutUsd: e.target.value })
                   }
-                  placeholder="Sem teto"
+                  placeholder="Não informado"
                   className="mt-1.5 h-10 w-full rounded-lg border border-slate-300 bg-slate-50 px-3 font-mono text-sm text-slate-900 dark:border-slate-700 dark:bg-[#0B0F17] dark:text-slate-100"
                 />
               </div>

@@ -46,6 +46,7 @@ import type {
 import type { DailySimulationStep } from '../types/quant';
 import { STORAGE_KEYS } from './catalogStorage';
 import { sha256Hex } from './dataset/sha256';
+import { PAYOUT_CASH_DISCLOSURE, payoutCashFromRecord } from './payoutCash';
 import { sanitizeCsvCell } from './security';
 import { firmIdFromName, hedgingStatusByFirmName } from '../data/firmPolicies';
 import { rateEconomicViability, rateHedging } from '../data/firmRatings';
@@ -560,6 +561,18 @@ function asFiniteNumber(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 
+/** Custo de entrada histórico sem transformar taxa ausente em custo zero. */
+function historicalEntryCostUsd(snapshot: Record<string, unknown>): number | null {
+  const parse = (value: unknown): number | null => {
+    if (value === null || value === undefined || value === '') return null;
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : null;
+  };
+  const evaluationFee = parse(snapshotField(snapshot, ['evaluationFeeUsd']));
+  const activationFee = parse(snapshotField(snapshot, ['activationFeeUsd']));
+  return evaluationFee === null || activationFee === null ? null : evaluationFee + activationFee;
+}
+
 /** Resultado monetário do registro para ordenação/exibição (null quando não há). */
 export function recordResultUsd(record: HistoryRecord): number | null {
   const s = record.snapshot;
@@ -760,6 +773,8 @@ export function buildHistoryCsv(records: HistoryRecord[]): string {
     'id', 'type', 'categories', 'timestampUtc', 'status', 'metadataQuality',
     'firm', 'plan', 'sessionId', 'dataset', 'fingerprint', 'resultUsd', 'rerunOf', 'appVersion',
     'hedgeStatus', 'economicViability', 'contractualCompatibility', 'executionEligibility',
+    'payoutCashScope', 'grossAccountDebitUsd', 'netPayoutReceiptUsd', 'externalCashNetUsd',
+    'endingTradingEquityUsd', 'payoutCashDisclosure', 'ruleCaveats',
   ];
   const lines = [csvRow(header)];
   for (const record of records) {
@@ -769,6 +784,7 @@ export function buildHistoryCsv(records: HistoryRecord[]): string {
       return typeof v === 'string' ? v : typeof v === 'number' ? v : null;
     };
     const firm = str(['firmName']) ?? str(['firm']);
+    const cash = payoutCashFromRecord(record);
     lines.push(
       csvRow([
         record.id,
@@ -791,14 +807,20 @@ export function buildHistoryCsv(records: HistoryRecord[]): string {
               typeof snapshotField(s, ['ratings', 'economic']) === 'string'
                 ? snapshotField(s, ['ratings', 'economic']) as string
                 : rateEconomicViability(
-                    Number(snapshotField(s, ['evaluationFeeUsd']) ?? 0) +
-                      Number(snapshotField(s, ['activationFeeUsd']) ?? 0),
+                    historicalEntryCostUsd(s),
                     Number(snapshotField(s, ['drawdownUsd']) ?? 0),
                   ).economic,
               rateHedging(firmIdFromName(String(firm))).contractual,
               rateHedging(firmIdFromName(String(firm))).execution,
             ]
           : ['', '', '', '']),
+        ...(cash
+          ? [
+              cash.scope, cash.grossAccountDebitUsd, cash.netPayoutReceiptUsd,
+              cash.externalCashNetUsd, cash.endingTradingEquityUsd, PAYOUT_CASH_DISCLOSURE,
+            ]
+          : ['', '', '', '', '', '']),
+        str(['ruleCaveats']) ?? '',
       ]),
     );
   }
@@ -812,12 +834,13 @@ export function buildHistoryJson(records: HistoryRecord[], exportedAt = new Date
     version: HISTORY_SCHEMA_VERSION,
     exportedAt,
     appVersion: APP_VERSION,
+    payoutCashDisclosure: PAYOUT_CASH_DISCLOSURE,
     records: records.map((record) =>
       typeof record.snapshot.firmName === 'string'
         ? {
             ...record,
             ...rateEconomicViability(
-              Number(record.snapshot.evaluationFeeUsd ?? 0) + Number(record.snapshot.activationFeeUsd ?? 0),
+              historicalEntryCostUsd(record.snapshot),
               Number(record.snapshot.drawdownUsd ?? 0),
             ),
             ...rateHedging(firmIdFromName(record.snapshot.firmName)),

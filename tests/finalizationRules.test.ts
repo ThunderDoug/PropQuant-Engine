@@ -234,10 +234,11 @@ test('teto editado pelo usuário vale para todos os saques', () => {
   assert.equal(getPayoutCapUsd(fee, 1), 2500);
 });
 
-test('5 saques e a conta simulada acaba: Flex, Pro e Direct', () => {
-  const limited = BASE_CATALOG.filter((f) => f.fundedRules.maxPayoutCount);
+test('5 saques na Lucid e 6 na Apex: a conta simulada acaba no último', () => {
+  const limited = BASE_CATALOG.filter(
+    (f) => f.firmId === 'lucid-trading' && f.fundedRules.maxPayoutCount && f.id !== 'lucid-50k-flex',
+  );
   assert.equal(limited.length, 13); // toda a Lucid, menos o registro legado
-  assert.ok(limited.every((f) => f.firmId === 'lucid-trading' && f.id !== 'lucid-50k-flex'));
   for (const f of [flex, pro, direct]) {
     assert.equal(hasReachedPayoutLimit(f, 4), false, f.id);
     assert.equal(payout(f, 20_000, 4).isContractuallyEligible, true, f.id);
@@ -249,6 +250,13 @@ test('5 saques e a conta simulada acaba: Flex, Pro e Direct', () => {
   const fpUnknownCap = payout(fpStd, 20_000, 50);
   assert.equal(fpUnknownCap.isContractuallyEligible, false, 'unknown FundingPips reward cap is not an uncapped authorization');
   assert.match(fpUnknownCap.blockedReasons.join(' '), /reward cap is unpublished\/unknown/);
+
+  const apex25 = preset('apex-25k-eod');
+  assert.equal(apex25.fundedRules.maxPayoutCount?.value, 6);
+  assert.equal(payout(apex25, 20_000, 5).isContractuallyEligible, true);
+  const sixthApex = payout(apex25, 20_000, 6);
+  assert.equal(sixthApex.isContractuallyEligible, false);
+  assert.match(sixthApex.blockedReasons.join(' '), /Limite de 6 saques/);
 
   // Monte Carlo: sem perdas, toda jornada para no 5º saque.
   const arb = inputs(flex);
@@ -330,9 +338,16 @@ test('Scaling Plan: limites por lucro, verificados só onde há texto oficial', 
   assert.deepEqual(minis(topstep.id, 0, 1499, 1500, 2000), [2, 2, 3, 5]);
   assert.equal(flex.fundedRules.scalingPlan!.status, 'verified');
   assert.equal(topstep.fundedRules.scalingPlan!.status, 'unverified');
-  // O topo da tabela é o limite publicado da conta; Pro e Direct não têm plano.
+  // O topo da tabela é o limite funded publicado da conta; a avaliação Apex
+  // tem um teto fixo separado. Pro e Direct não têm plano.
   for (const f of BASE_CATALOG.filter((p) => p.fundedRules.scalingPlan)) {
-    assert.equal(f.fundedRules.scalingPlan!.tiers.at(-1)!.maxMiniLots, f.positionLimits!.maxMiniLots, f.id);
+    const fundedTop = f.fundedRules.scalingPlan!.tiers.at(-1)!.maxMiniLots;
+    if (f.id === 'apex-50k-eod-pa') {
+      assert.equal(fundedTop, 4, f.id);
+      assert.equal(f.positionLimits!.maxMiniLots, 6, 'a avaliação 50K continua em 6 standard');
+    } else {
+      assert.equal(fundedTop, f.positionLimits!.maxMiniLots, f.id);
+    }
   }
   assert.equal(pro.fundedRules.scalingPlan, undefined);
   assert.equal(direct.fundedRules.scalingPlan, undefined);
@@ -424,7 +439,9 @@ test('perda diária para no menor limite entre DLL e drawdown, nos três motores
   assert.equal(daily.status, 'Reprovado (Stop)');
 
   const mc = runMonteCarloSimulation(f, arb, 0, {
-    numRuns: 20, maxDays: 1, seed: 4, funded101Enabled: false,
+    // Keep the original multi-day stop-out scenario explicit. The engine no
+    // longer silently raises a caller-supplied maxDays of 1 to its old floor.
+    numRuns: 20, maxDays: 15, seed: 4, funded101Enabled: false,
     sizingMode: 'fixed_risk', baseRiskUsd: 500, hedgeDuringFunded: false, protectDoubleLoss: false,
   });
   assert.equal(mc.stopOutRatePct, 100);
@@ -450,4 +467,3 @@ test('perda diária para no menor limite entre DLL e drawdown, nos três motores
   });
   assert.equal(lifecycle.terminalAccounts.A!.balanceUsd, cycleFirm.accountSize - 100);
 });
-

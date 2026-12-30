@@ -868,7 +868,7 @@
         "fp-ev-pro-help-2026-12"
       ],
       "financialImpact": "Se aplicável, pedidos On Demand com trade-idea >1% do lucro seriam rejeitados/reduzidos — efeito de caixa por ciclo não quantificável sem estatística de trade-ideas.",
-      "operationalImpact": "NÃO modelado como gate (unmodeledConditions do perfil FP_ON_DEMAND); registrado para nunca ser esquecido. Nunca inferido.",
+      "operationalImpact": "O número de avisos é uma entrada explícita (payoutCycleHistory) do Daily, Monte Carlo e ciclo contratual. Ausente = desconhecido = On Demand bloqueado; nunca é presumido zero nem gerado por sorteio. Nenhum preset usa On Demand e a tela não oferece essa entrada.",
       "resolutionOptions": [
         {
           "option": "A — modelar como gate 1%",
@@ -883,7 +883,7 @@
       ],
       "resolutionDecision": "Regra modelada por número de avisos informado: 50% do split no 1º, 20% no 2º, conta encerrada no 3º (ciclo escolhido depois de 7/12/2026).",
       "decisionRationale": "Tabela oficial em Reward Cycles, com data de corte. O motor não observa trades, então o número de avisos é uma entrada.",
-      "nextAction": "Nenhuma; contas anteriores a 7/12/2026 usam a tabela de 4 avisos."
+      "nextAction": "Contas com ciclo escolhido antes de 7/12/2026 usam a tabela de 4 avisos, que não é modelada (H-09): confirmar a tabela aplicável no painel da conta."
     },
     {
       "firm": "funding-pips",
@@ -945,14 +945,14 @@
       "facet": "maxPayoutUsd",
       "field": "fundedRules.maxPayoutUsd / maxWithdrawalPct / minWithdrawalUsd",
       "currentStatus": "unresolved",
-      "question": "Quais são o teto de payout, o percentual máximo de saque e o mínimo de saque (1% do balanço modelado como unverified)? (FP-06/E5)",
+      "question": "Quais são o teto de payout, o percentual máximo de saque e o mínimo de saque (1% do balanço modelado como unverified)? (FP-06/E5) O teto, se existir, é por saque, por ciclo, total, por programa ou por tamanho?",
       "evidenceRefs": [
         "fp-ev-std-terms-2026-12",
         "fp-ev-std-page-2026-12",
         "fp-ev-std-help-2026-12"
       ],
       "financialImpact": "Caps determinam o valor capturável por ciclo; mínimo de saque filtra pedidos pequenos. Modelados como unverified-null (ausência preservada: NUNCA teto implícito) — o motor trata campo missing como payout não certificável (E5 provado).",
-      "operationalImpact": "maxPayoutUsd/maxWithdrawalPct = makeUnverified(null) com nota \"silêncio contratual ≠ garantia\"; minWithdrawalUsd 1% modelado unverified (O-11). A presença de status unverified (≠ missing) flui como sem-teto COM aviso — semântica pré-existente do motor, não alterada.",
+      "operationalImpact": "maxPayoutUsd/maxWithdrawalPct = makeUnverified(null) com nota \"silêncio contratual ≠ garantia\"; minWithdrawalUsd 1% modelado unverified (O-11). Desde o R2, teto desconhecido bloqueia o saque da Funding Pips em todos os motores; só um teto verificado explícito libera.",
       "resolutionOptions": [
         {
           "option": "A — inferir caps de terceiros",
@@ -966,7 +966,7 @@
         }
       ],
       "resolutionDecision": "Mínimo resolvido (1% da conta, bruto; $500 em Rise e transferência). Teto em dólar continua não publicado.",
-      "decisionRationale": "A central de ajuda publica o mínimo e permite pedir parte do lucro, mas não diz se há teto. Silêncio não é ausência de limite.",
+      "decisionRationale": "A central de ajuda publica o mínimo e permite pedir parte do lucro, mas não diz se há teto. Silêncio não é ausência de limite. Também não informa o alcance de um eventual teto, então ele é desconhecido para os cinco presets (Standard 10K/25K/100K, Pro 10K/100K).",
       "nextAction": "Perguntar ao suporte se existe teto por saque, por ciclo ou total, por modelo e tamanho."
     },
     {
@@ -1099,7 +1099,7 @@
       "accountSize": null,
       "facet": "evidence",
       "field": "docs/audit/funding-pips-economic-compatibility.md §8.4 (média consolidada / p95 outlay pro)",
-      "currentStatus": "unresolved",
+      "currentStatus": "resolved",
       "question": "A média consolidada e o p95 de outlay do CRN pro-100k (seed 99, 1.000 runs, 60d, per_run) do relatório econômico FP (−13.526 e 43.441) não se reproduzem no motor atual (−21.390,04 e 59.871), embora evalPass/payout/stopOut (35,7/30,7/67,9%) e TODAS as estatísticas do std (5/5) reproduzam exatamente. Discrepância de reprodutibilidade preservada.",
       "evidenceRefs": [
         "fp-ev-pro-terms-2026-12",
@@ -1110,8 +1110,8 @@
         "funding-pips-pro-100k",
         "funding-pips-pro-10k"
       ],
-      "financialImpact": "A diferença (−21.390 vs −13.526 no consolidado) muda a leitura de severidade do pro em ~37%; qualquer decisão de caixa baseada no número do relatório original deve usar o intervalo {−13.526 (registrado), −21.390 (reproduzido)} até a resolução.",
-      "operationalImpact": "Reprodutibilidade do relatório econômico parcialmente confirmada (convergência 8.2 = exata; std CRN 5/5 exato; pro 3/5 exato) com 2 estatísticas divergentes NÃO resolvidas; teste de regressão ancora os valores reproduzidos (fundingPipsStageHReconciliation.test.tsx) para detectar qualquer deriva futura.",
+      "financialImpact": "A diferença (−21.390 vs −13.526) é das entradas de arbitragem, não do preset nem do motor. Com as entradas do próprio Pro valem −13.526,29 e 43.441,40, sob teto sintético; com o teto desconhecido publicado, −14.364,59 e 49.741,40 (nenhum saque presumido).",
+      "operationalImpact": "Teste de regressão com as duas configurações em fundingPipsEconomic.test.tsx.",
       "resolutionOptions": [
         {
           "option": "A — assumir erro de transcrição no relatório original",
@@ -1121,14 +1121,19 @@
         {
           "option": "B — preservar ambos e escalar",
           "description": "Intervalo honesto; re-execução com script versionado como próximo passo.",
-          "status": "ADOPTED"
+          "status": "superseded por C"
+        },
+        {
+          "option": "C — reconstruir a partir dos presets versionados",
+          "description": "Isolar cada entrada (drawdown, taxa, meta, reembolso) mantendo seed e premissas.",
+          "status": "ADOPTED — R3 (2026-12-23)"
         }
       ],
-      "resolutionDecision": "Discrepância PRESERVADA e escalada (opção B); nenhum dos números é descartado ou ajustado.",
-      "decisionRationale": "Regra: nunca afirmar que um check passou sem output; divergências entre artefatos auditados são registradas, não reconciliadas por inferência. O motor é determinístico (seed idêntica ⇒ JSON idêntico, testado) — logo os números atuais são os reproduzíveis; a origem do número do relatório não pôde ser reconstruída (diagnóstico /tmp não versionado).",
-      "nextAction": "Re-executar o diagnóstico §8.4 com script versionado e reconciliar; manter o relatório original intacto como registro histórico.",
+      "resolutionDecision": "A repetição de 2026-12-22 usou as entradas do Standard 100K (drawdown 10.000, taxa 399, meta 13.000) no preset Pro. O relatório original corresponde às do Pro (6.000 / 349 / 12.000).",
+      "decisionRationale": "R3 (2026-12-23): As entradas do preset Pro reproduzem as cinco estatísticas do relatório; as do Standard reproduzem as da repetição. O drawdown explica quase toda a diferença. Seed e premissas não foram alteradas. O script original não está no GitHub, então a configuração dele foi inferida, não lida.",
+      "nextAction": "Nenhuma; o teste de regressão detecta qualquer deriva das duas configurações.",
       "lastVerifiedAt": "2026-12-21",
-      "ownerStatus": "preserved_pending_source"
+      "ownerStatus": "preserved"
     }
   ],
   "sensitivityScenarios": [

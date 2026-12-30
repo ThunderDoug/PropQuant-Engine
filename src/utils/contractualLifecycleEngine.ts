@@ -6,15 +6,27 @@
  * and explicit realized withdrawals across a chronological scenario path.
  */
 
-import type { PropFirmPreset, DrawdownMethodology, JourneyPhase, SoftBreachEvent } from '../types/quant.ts';
-import { capDailyLossAtLimit, evaluateDailyBreach, resolveDailyLossLimitUsd } from './quant/daily.ts';
+import type {
+  PropFirmPreset,
+  DrawdownMethodology,
+  JourneyPhase,
+  PayoutCycleHistory,
+  SoftBreachEvent,
+} from '../types/quant.ts';
+import {
+  capDailyLossAtLimit,
+  dailyLossProfitBasisUsd,
+  evaluateDailyBreach,
+  resolveDailyLossLimitUsd,
+} from './quant/daily.ts';
 import { getPayoutCycleTradingDays } from './quant/eligibility.ts';
+import { afterPayoutCycle, withStrikeWarnings } from './quant/payoutCycle.ts';
 import {
   calculateContractualPayoff,
   type ContractualAccountState,
   type ContractualPayoffPhase,
 } from './contractualPayoffEngine.ts';
-import { computePhaseDrawdownFloor } from './quantEngine.ts';
+import { computePhaseDrawdownFloor, isClosedByPayout, peakAfterPayout } from './quantEngine.ts';
 import type { JointAccountOutcome } from './jointScenarioEngine.ts';
 
 export type LifecycleStatus = 'active' | 'breached' | 'restricted' | 'terminated';
@@ -35,6 +47,22 @@ export interface LifecycleAccountConfig {
   initialPriorTradingDays?: number;
   /** Número de saques já realizados antes do início desta janela. */
   initialPayoutsCompletedCount?: number;
+  /** Histórico do ciclo de saque (On Demand). Ausente = desconhecido = bloqueado. */
+  payoutCycleHistory?: PayoutCycleHistory;
+  /**
+   * Meta operacional de lucro para pedir o saque; ausente = sem meta. A diária e o
+   * Monte Carlo sempre têm meta (`payoutGrossProfitUsd`, no mínimo US$ 100): para
+   * comparar os motores, informe aqui o mesmo valor.
+   */
+  payoutTargetUsd?: number;
+  /**
+   * Regra operacional "só sacar após cobrir hedge + taxas", como na diária e no
+   * Monte Carlo. Ausente = desligada. Ligada, exige `hedgeDuringFunded` e os dados
+   * de hedge do dia; sem eles o saque fica bloqueado.
+   */
+  requireHedgeCoverageForPayout?: boolean;
+  /** Hedge continua ativo na Funded; só é lido com a regra acima ligada. */
+  hedgeDuringFunded?: boolean;
 }
 
 export interface LifecycleScenarioAccount {
@@ -49,8 +77,18 @@ export interface LifecycleScenarioAccount {
    * Generate it using the contract's resetTime and timezone.
    */
   sessionId: string;
-  /** Explicit cash already received by the trader and withdrawn from account equity. */
+  /** Net cash already received by the trader; the account is debited by the matching gross amount. */
   realizedPayoutUsd?: number;
+  /** Striking System warnings on record at the end of this day (running total, not the increment). */
+  strikeWarningsToDate?: number;
+  /**
+   * Broker hedge P&L, fees paid and fee refund at the end of this day (running
+   * totals, not the increment). Read only when `requireHedgeCoverageForPayout` is on.
+   */
+  brokerPnlToDateUsd?: number;
+  feesPaidToDateUsd?: number;
+  /** Refund already received plus the one a payout today would release. */
+  feeRefundIfPaidUsd?: number;
 }
 
 export interface LifecycleScenario {
@@ -88,7 +126,10 @@ export interface LifecycleScenarioSnapshot {
   cumulativePortfolioPnlUsd: number;
   activeAccountCount: number;
   accountStatuses: Record<string, LifecycleStatus>;
+  /** Net trader receipts. */
   realizedPayoutUsd: number;
+  /** Gross amounts debited from the prop accounts for those receipts. */
+  grossAccountDebitUsd: number;
   /** Soma diária do payout disponível no cenário (cumulativa). */
   contractualPayoutOpportunityUsd: number;
   /** Maior payout disponível em um único dia do cenário (pico). B-08. */
@@ -120,6 +161,7 @@ export interface LifecycleStepResult {
   phasePassed: boolean;
   contractualPayoutOpportunityUsd: number;
   realizedPayoutUsd: number;
+  grossAccountDebitUsd: number;
   violationReason: string | null;
 }
 
@@ -139,8 +181,10 @@ export interface ContractualLifecycleResult {
     cumulativeProfitUsd: number;
     payoutCycleElapsedDays: number;
     realizedPayoutTotalUsd: number;
+    grossAccountDebitTotalUsd: number;
   }>;
   totalRealizedPayoutUsd: number;
+  totalGrossAccountDebitUsd: number;
   /** Soma (legado) — alias de `cumulativeContractualPayoutOpportunityUsd`. */
   totalContractualPayoutOpportunityUsd: number;
   /** Soma diária ao longo do replay (cenário "pago todo dia"). B-08. */
@@ -157,6 +201,8 @@ interface RuntimeAccount {
   balanceUsd: number;
   equityUsd: number;
   highWaterMarkUsd: number;
+  /** Maior saldo de fechamento da fase: aciona a trava 'realized_profit'. */
+  highestCloseUsd: number;
   cumulativeProfitUsd: number;
   sessionId: string;
   sessionStartBalanceUsd: number;
@@ -165,7 +211,9 @@ interface RuntimeAccount {
   priorDailyPnlUsd: number[];
   priorTradingDays: number;
   realizedPayoutTotalUsd: number;
+  grossAccountDebitTotalUsd: number;
   payoutsCompletedCount: number;
+  payoutCycleHistory: PayoutCycleHistory;
   /** Dias processados (indice p/ janela de soft breach de daily loss). */
   processedDays: number;
   /** Dias em que houve soft breach de daily loss (conta sobreviveu). */
@@ -260,6 +308,7 @@ function startNextPhase(
   state.balanceUsd = accountSize;
   state.equityUsd = accountSize;
   state.highWaterMarkUsd = accountSize;
+  state.highestCloseUsd = accountSize;
   state.cumulativeProfitUsd = 0;
   state.sessionStartBalanceUsd = accountSize;
   state.sessionStartEquityUsd = accountSize;
@@ -282,11 +331,13 @@ function drawdownFloor(
   // engine and the day-by-day simulator (Modules 4/5) always breach at the
   // same equity level:
   //   static → initial − dd | trailing → peak − dd | _locked → min(initial + lockOffsetUsd, peak − dd)
+  // Os dois gatilhos que não dependem do pico estão no próprio helper: o 1º saque
+  // (`lockAfterFirstPayout`) e o lucro realizado (`lockTrigger`).
   const peak = intraday
     ? Math.max(runtime.highWaterMarkUsd, drawdownBasis + intradayPeakPnlUsd)
     : runtime.highWaterMarkUsd;
   const hasPaidOut = runtime.phase === 'funded' && runtime.realizedPayoutTotalUsd > 0;
-  return computePhaseDrawdownFloor(initial, drawdownUsd, drawdown, peak, hasPaidOut);
+  return computePhaseDrawdownFloor(initial, drawdownUsd, drawdown, peak, hasPaidOut, runtime.highestCloseUsd);
 }
 
 function validate(config: ContractualLifecycleConfig): void {
@@ -301,6 +352,7 @@ function validate(config: ContractualLifecycleConfig): void {
     if (!Number.isInteger(account.initialPayoutCycleElapsedDays ?? 0) || (account.initialPayoutCycleElapsedDays ?? 0) < 0) errors.push('Invalid initial payout-cycle day count for ' + account.accountId + '.');
     if (!Number.isInteger(account.initialPriorTradingDays ?? 0) || (account.initialPriorTradingDays ?? 0) < 0) errors.push('Invalid initial trading-day count for ' + account.accountId + '.');
     if (!Number.isInteger(account.initialPayoutsCompletedCount ?? 0) || (account.initialPayoutsCompletedCount ?? 0) < 0) errors.push('Invalid initial payout count for ' + account.accountId + '.');
+    if (account.payoutTargetUsd !== undefined && !(finite(account.payoutTargetUsd) && account.payoutTargetUsd >= 0)) errors.push('Invalid payout target for ' + account.accountId + '.');
     if (!account.firm) errors.push(`Missing firm contract for "${account.accountId}".`);
     if (!finite(account.firm?.accountSize) || (account.firm?.accountSize ?? 0) <= 0) errors.push(`Invalid account size for "${account.accountId}".`);
     for (const value of [account.initialBalanceUsd, account.initialEquityUsd, account.initialCumulativeProfitUsd, account.initialHighWaterMarkUsd, account.initialSessionStartBalanceUsd, account.initialSessionStartEquityUsd]) {
@@ -357,6 +409,7 @@ export function runContractualLifecycleSimulation(
       highWaterMarkUsd: account.initialHighWaterMarkUsd ?? (
         getRules(account).drawdown.basis === 'equity' ? equity : balance
       ),
+      highestCloseUsd: balance,
       cumulativeProfitUsd: account.initialCumulativeProfitUsd ?? balance - account.firm.accountSize,
       sessionId: account.initialSessionId ?? '',
       sessionStartBalanceUsd: account.initialSessionStartBalanceUsd ?? balance,
@@ -365,7 +418,14 @@ export function runContractualLifecycleSimulation(
       priorDailyPnlUsd: [...(account.initialPriorDailyPnlUsd ?? [])],
       priorTradingDays: account.initialPriorTradingDays ?? 0,
       realizedPayoutTotalUsd: 0,
+      grossAccountDebitTotalUsd: 0,
       payoutsCompletedCount: account.initialPayoutsCompletedCount ?? 0,
+      payoutCycleHistory: {
+        ...account.payoutCycleHistory,
+        // Conta sem saque anterior não tem ciclo anterior; com saque, só o declarado.
+        bestDayBeforeCycleUsd: account.payoutCycleHistory?.bestDayBeforeCycleUsd ??
+          (account.initialPayoutsCompletedCount ? undefined : 0),
+      },
       processedDays: 0,
       softBreachEvents: [],
       advancedPhase: false,
@@ -376,6 +436,7 @@ export function runContractualLifecycleSimulation(
   const transitions: LifecycleTransition[] = [];
   const scenarioSnapshots: LifecycleScenarioSnapshot[] = [];
   let totalRealizedPayoutUsd = 0;
+  let totalGrossAccountDebitUsd = 0;
   let totalContractualPayoutOpportunityUsd = 0;
   let peakContractualPayoutOpportunityUsd = 0;
   let cumulativePortfolioPnlUsd = config.accounts.reduce((sum, account) => {
@@ -386,6 +447,7 @@ export function runContractualLifecycleSimulation(
 
   for (const scenario of config.scenarios) {
     let scenarioRealizedPayoutUsd = 0;
+    let scenarioGrossAccountDebitUsd = 0;
     let scenarioPayoutOpportunityUsd = 0;
     let scenarioPeakPayoutOpportunityUsd = 0;
     for (const account of config.accounts) {
@@ -418,7 +480,11 @@ export function runContractualLifecycleSimulation(
             : resolveDailyLossLimitUsd(
                 phaseRules.dailyLoss,
                 phaseRules.dailyLossUsd,
-                state.highWaterMarkUsd - account.firm.accountSize
+                dailyLossProfitBasisUsd(
+                  phaseRules.dailyLoss,
+                  openingBalance - account.firm.accountSize,
+                  state.highWaterMarkUsd - account.firm.accountSize
+                )
               ),
       };
       const dailyLossUsed = dailyRules.dailyLossUsd === null ? 0 : Math.max(
@@ -434,7 +500,10 @@ export function runContractualLifecycleSimulation(
       const dailyLossRemaining = dailyRules.dailyLossUsd === null
         ? null
         : dailyRules.dailyLossUsd - dailyLossUsed;
-      if (dailyRules.dailyLossUsd !== null) {
+      // strictBelowBreach: o piso é testado com o fechamento sem cap (a perda
+      // capada em exatamente X até o piso pode ter cruzado o piso de verdade).
+      const uncappedDailyPnl = dailyPnl;
+      if (dailyRules.dailyLossUsd !== null && !dailyRules.drawdown.strictBelowBreach) {
         dailyPnl = capDailyLossAtLimit({
           netPnlUsd: dailyPnl,
           dailyLossLimitUsd: dailyRules.dailyLossUsd,
@@ -449,7 +518,9 @@ export function runContractualLifecycleSimulation(
       const adverseEquity = openingEquity + adversePnl;
       const adverseBalance = openingBalance + adversePnl;
       const intradayDrawdown = dailyRules.drawdown.methodology.includes('intraday');
-      const closingValue = dailyRules.drawdown.basis === 'equity' ? candidateEquity : candidateBalance;
+      const closingValue = dailyRules.drawdown.strictBelowBreach
+        ? (dailyRules.drawdown.basis === 'equity' ? openingEquity : openingBalance) + uncappedDailyPnl
+        : dailyRules.drawdown.basis === 'equity' ? candidateEquity : candidateBalance;
       const adverseValue = dailyRules.drawdown.basis === 'equity' ? adverseEquity : adverseBalance;
       // Piso EOD verificado em tempo real: vale o pior entre excursão e fechamento.
       const drawdownTestValue = intradayDrawdown
@@ -480,10 +551,22 @@ export function runContractualLifecycleSimulation(
           violation = dailyBreach.violationReason ?? 'daily_loss_limit_breached';
         }
       }
-      if (drawdownTestValue <= floor + EPSILON) violation = violation
+      // strictBelowBreach (FTMO 1-Step): só viola estritamente abaixo do piso.
+      const floorBreached = dailyRules.drawdown.strictBelowBreach
+        ? drawdownTestValue < floor - EPSILON
+        : drawdownTestValue <= floor + EPSILON;
+      if (floorBreached) violation = violation
         ? `${violation};max_drawdown_breached`
         : 'max_drawdown_breached';
 
+      const highWaterMarkUsd = Math.max(
+        state.highWaterMarkUsd,
+        intradayDrawdown
+          ? (dailyRules.drawdown.basis === 'equity' ? openingEquity : openingBalance) + peakPnl
+          : closingValue
+      );
+
+      state.payoutCycleHistory = withStrikeWarnings(state.payoutCycleHistory, path.strikeWarningsToDate);
       const nextCumulative = state.cumulativeProfitUsd + dailyPnl;
       const payoff = calculateContractualPayoff({
         firm: account.firm,
@@ -494,6 +577,22 @@ export function runContractualLifecycleSimulation(
           priorTradingDays: state.priorTradingDays,
           payoutsReceivedUsd: state.realizedPayoutTotalUsd,
           payoutsCompletedCount: state.payoutsCompletedCount,
+          // Saques anteriores à janela têm contagem, mas não valor: a soma fica desconhecida.
+          payoutsGrossDebitedUsd: account.initialPayoutsCompletedCount ? undefined : state.grossAccountDebitTotalUsd,
+          payoutTargetUsd: account.payoutTargetUsd,
+          payoutCycleHistory: account.firm.fundedRules.payoutCycleProfileId
+            ? state.payoutCycleHistory
+            : undefined,
+          hedgeCoverage: account.requireHedgeCoverageForPayout
+            ? {
+                hedgeDuringFunded: account.hedgeDuringFunded,
+                brokerPnlToDateUsd: path.brokerPnlToDateUsd,
+                feesPaidToDateUsd: path.feesPaidToDateUsd,
+                feeRefundIfPaidUsd: path.feeRefundIfPaidUsd,
+                highWaterMarkUsd,
+                highestCloseUsd: state.highestCloseUsd,
+              }
+            : undefined,
         } satisfies ContractualAccountState,
         scenarioOutcome: { ...outcome, grossPnlUsd: dailyPnl, accountStatus: violation ? 'breached' : outcome.accountStatus },
       });
@@ -512,16 +611,13 @@ export function runContractualLifecycleSimulation(
         state.status = outcome.accountStatus === 'restricted' || outcome.accountStatus === 'terminated' ? outcome.accountStatus : 'breached';
         transitions.push({ scenarioId: scenario.scenarioId, accountId: id, from: state.phase, to: state.status, reason: violation });
       } else {
-        const highWaterMarkBasis = dailyRules.drawdown.methodology.includes('intraday')
-          ? (dailyRules.drawdown.basis === 'equity'
-            ? openingEquity + peakPnl
-            : openingBalance + peakPnl)
-          : (dailyRules.drawdown.basis === 'equity' ? state.equityUsd : state.balanceUsd);
-        state.highWaterMarkUsd = Math.max(state.highWaterMarkUsd, highWaterMarkBasis);
+        state.highWaterMarkUsd = highWaterMarkUsd;
+        state.highestCloseUsd = Math.max(state.highestCloseUsd, candidateBalance);
         state.payoutCycleElapsedDays += 1;
       }
 
       let realizedPayout = 0;
+      let grossDebit = 0;
       if (!violation && state.phase === 'funded') {
         const cycleDays = getPayoutCycleTradingDays(account.firm);
         const cycleReady = cycleDays !== null && state.payoutCycleElapsedDays >= cycleDays;
@@ -536,7 +632,7 @@ export function runContractualLifecycleSimulation(
           // da taxa de transferência.
           const { profitSplitPct, payoutTransferFeeUsd } = account.firm.fundedRules;
           const splitRatio = (payoff.payoutSplitPct ?? profitSplitPct.value ?? account.firm.profitSplitPct) / 100;
-          const grossDebit = Math.min(
+          grossDebit = Math.min(
             payoff.grossWithdrawableUsd,
             (requested + (payoutTransferFeeUsd?.value ?? 0)) / splitRatio
           );
@@ -548,20 +644,35 @@ export function runContractualLifecycleSimulation(
           state.sessionStartEquityUsd -= grossDebit;
           state.cumulativeProfitUsd -= grossDebit;
           state.realizedPayoutTotalUsd += requested;
+          state.grossAccountDebitTotalUsd += grossDebit;
           state.payoutsCompletedCount += 1;
           totalRealizedPayoutUsd += requested;
+          totalGrossAccountDebitUsd += grossDebit;
           scenarioRealizedPayoutUsd += requested;
+          scenarioGrossAccountDebitUsd += grossDebit;
           state.payoutCycleElapsedDays = 0;
+          state.highWaterMarkUsd = peakAfterPayout(account.firm.accountSize, dailyRules.drawdown, state.highWaterMarkUsd);
           if (account.firm.fundedRules.requireCycleNetProfit ||
+              account.firm.fundedRules.resetQualifyingAfterPayout ||
+              account.firm.fundedRules.consistency.profitBasis === 'cycle_net_profit' ||
               (account.firm.firmId === 'funding-pips' && Boolean(account.firm.fundedRules.payoutCycleProfileId))) {
+            // Qualifying days (and the cycle consistency window measured over
+            // the same days) restart after an approved payout where the
+            // program's terms say so (resetQualifyingAfterPayout, evidencia por
+            // programa — R3.11) or the cycle must carry positive net profit.
             // FP profiles evaluate qualifying days within each payout cycle;
             // Monte Carlo clears fundedSteps after a receipt, so lifecycle must
-            // clear the corresponding daily-P&L evidence as well.
+            // clear the corresponding daily-P&L evidence as well. The best day
+            // survives in payoutCycleHistory because FP On Demand consistency
+            // never resets. Only the cycle evidence is cleared: balances,
+            // payout records, cash totals and the cycle timer state handled
+            // above are untouched.
+            state.payoutCycleHistory = afterPayoutCycle(state.payoutCycleHistory, state.priorDailyPnlUsd);
             state.priorDailyPnlUsd = [];
           }
           const postPayoutFloor = drawdownFloor(account, state, 0);
           const postPayoutValue = dailyRules.drawdown.basis === 'equity' ? state.equityUsd : state.balanceUsd;
-          if (postPayoutValue <= postPayoutFloor + EPSILON) {
+          if (isClosedByPayout(postPayoutValue, postPayoutFloor, dailyRules.drawdown.strictBelowBreach)) {
             state.status = 'breached';
             violation = 'post_payout_drawdown_breached';
             transitions.push({ scenarioId: scenario.scenarioId, accountId: id, from: state.phase, to: 'breached', reason: violation });
@@ -616,6 +727,7 @@ export function runContractualLifecycleSimulation(
         phasePassed: payoff.phasePassed,
         contractualPayoutOpportunityUsd: payoutOpportunity,
         realizedPayoutUsd: realizedPayout,
+        grossAccountDebitUsd: grossDebit,
         violationReason: violation,
       });
     }
@@ -630,6 +742,7 @@ export function runContractualLifecycleSimulation(
       activeAccountCount,
       accountStatuses,
       realizedPayoutUsd: scenarioRealizedPayoutUsd,
+      grossAccountDebitUsd: scenarioGrossAccountDebitUsd,
       contractualPayoutOpportunityUsd: scenarioPayoutOpportunityUsd,
       peakContractualPayoutOpportunityUsd: scenarioPeakPayoutOpportunityUsd,
     });
@@ -658,6 +771,7 @@ export function runContractualLifecycleSimulation(
       cumulativeProfitUsd: state.cumulativeProfitUsd,
       payoutCycleElapsedDays: state.payoutCycleElapsedDays,
       realizedPayoutTotalUsd: state.realizedPayoutTotalUsd,
+      grossAccountDebitTotalUsd: state.grossAccountDebitTotalUsd,
     }];
   }));
   return {
@@ -669,6 +783,7 @@ export function runContractualLifecycleSimulation(
     portfolioStopReason,
     terminalAccounts,
     totalRealizedPayoutUsd,
+    totalGrossAccountDebitUsd,
     totalContractualPayoutOpportunityUsd,
     cumulativeContractualPayoutOpportunityUsd: totalContractualPayoutOpportunityUsd,
     peakContractualPayoutOpportunityUsd,
@@ -679,7 +794,8 @@ export function runContractualLifecycleSimulation(
       'Breach-day P&L is retained in terminal balance, equity and cumulative profit even though the account status is absorbing.',
       'Session IDs must be generated by the caller using each contract resetTime and timezone; the engine resets daily baselines when the ID changes.',
       'Trailing EOD high-water marks update only after a non-breaching daily close; trailing intraday drawdown uses the supplied intraday peak and adverse excursion.',
-      'Locked trailing drawdown locks at the initial account balance once the high-water mark reaches initial balance plus lockOffsetUsd.',
+      'Locked trailing drawdown trails until the floor reaches the initial account balance plus lockOffsetUsd, then stays there. lockTrigger "realized_profit" waits for the closing balance, lockAfterFirstPayout moves the floor there at the first payout, and resetAfterPayout restarts the high-water mark at the initial balance on every payout.',
+      'A payout request, its approval and its gross debit happen at the same close, so a rule triggered by the request and one triggered by the payment give the same floor from the next day on.',
       'Daily P&L is net of commissions/fees if the caller includes them; the engine does not infer transaction costs.',
       'A payout opportunity is not cash. Only explicit realizedPayoutUsd is recorded as received and deducted from account balance.',
       'Realized payout is accepted only when it does not exceed the contractual trader payout returned by the Phase 2 evaluator and the payout cycle is satisfied; the account is debited by the gross amount (before split and transfer fee).',

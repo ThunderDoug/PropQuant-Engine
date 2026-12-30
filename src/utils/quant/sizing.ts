@@ -8,49 +8,58 @@ import type {
   TradeSizingOutputs,
   TradeSizingSensitivityRow,
 } from '../../types/quant.ts';
-import { isFiniteNonNegative, roundCurrency, roundPoints, roundTo } from './format';
+import { roundCurrency, roundPoints, roundTo } from './format';
+import { QuantInputValidationError } from './errors.ts';
+import {
+  assertFiniteNumber,
+  assertFiniteResult,
+  validateCapitalBonusInputs,
+  validateTradeSizingInputs,
+} from './validation.ts';
 
 export function calculateTradeSizing(
   inputs: TradeSizingInputs,
   hedgeFactor: number
 ): TradeSizingOutputs {
-  const spec = INSTRUMENT_SPECS.find((item) => item.id === inputs.instrumentId);
-  const effectivePointValueUsd =
-    inputs.instrumentId === 'CUSTOM'
+  let effectivePointValueUsd = 0;
+  try {
+    validateTradeSizingInputs(inputs);
+    const spec = INSTRUMENT_SPECS.find((item) => item.id === inputs.instrumentId);
+    effectivePointValueUsd = inputs.instrumentId === 'CUSTOM'
       ? inputs.customPointValueUsd
       : (spec?.pointValuePerStandardLot ?? 1);
-
-  if (
-    !Number.isFinite(inputs.stopLossPoints) ||
-    inputs.stopLossPoints <= 0 ||
-    !Number.isFinite(effectivePointValueUsd) ||
-    effectivePointValueUsd <= 0 ||
-    !Number.isFinite(inputs.desiredRiskUsd) ||
-    inputs.desiredRiskUsd <= 0 ||
-    !Number.isFinite(hedgeFactor) ||
-    hedgeFactor < 0
-  ) {
+    assertFiniteNumber('effectivePointValueUsd', effectivePointValueUsd, { min: 0, exclusiveMin: true });
+    assertFiniteNumber('hedgeFactor', hedgeFactor, { min: 0 });
+    const denominator = inputs.stopLossPoints * effectivePointValueUsd;
+    assertFiniteResult('tradeSizing.denominator', denominator);
+    const rawPropFirmLot = inputs.desiredRiskUsd / denominator;
+    assertFiniteResult('tradeSizing.propFirmLot', rawPropFirmLot);
+    const propFirmLot = assertFiniteResult('tradeSizing.propFirmLot', roundTo(rawPropFirmLot, 4));
+    const rawBrokerHedgeLot = propFirmLot * hedgeFactor;
+    assertFiniteResult('tradeSizing.brokerHedgeLot', rawBrokerHedgeLot);
+    const brokerHedgeLot = assertFiniteResult('tradeSizing.brokerHedgeLot', roundTo(rawBrokerHedgeLot, 4));
+    const riskPerPointUsd = assertFiniteResult(
+      'tradeSizing.riskPerPointUsd',
+      roundCurrency(propFirmLot * effectivePointValueUsd),
+    );
+    return {
+      isValid: true,
+      effectivePointValueUsd,
+      propFirmLot,
+      brokerHedgeLot,
+      riskPerPointUsd,
+    };
+  } catch (error) {
+    if (!(error instanceof QuantInputValidationError)) throw error;
     return {
       isValid: false,
-      validationError: 'Risco ($), Stop Loss, Valor do Ponto e Fator de Hedge precisam ser válidos e positivos.',
-      effectivePointValueUsd: Math.max(0, Number.isFinite(effectivePointValueUsd) ? effectivePointValueUsd : 0),
+      validationError: `Risco ($), Stop Loss, Valor do Ponto e Fator de Hedge precisam ser válidos e positivos. ${error.message}`,
+      effectivePointValueUsd: Number.isFinite(effectivePointValueUsd) ? Math.max(0, effectivePointValueUsd) : 0,
       propFirmLot: 0,
       brokerHedgeLot: 0,
       riskPerPointUsd: 0,
     };
   }
-
-  const propFirmLot = roundTo(inputs.desiredRiskUsd / (inputs.stopLossPoints * effectivePointValueUsd), 4);
-  const brokerHedgeLot = roundTo(propFirmLot * hedgeFactor, 4);
-  const riskPerPointUsd = roundCurrency(propFirmLot * effectivePointValueUsd);
-
-  return {
-    isValid: true,
-    effectivePointValueUsd,
-    propFirmLot,
-    brokerHedgeLot,
-    riskPerPointUsd,
-  };
 }
 
 
@@ -59,108 +68,154 @@ export function calculateTradeSizingSensitivityMatrix(
   outputs: TradeSizingOutputs,
   hedgeFactor: number
 ): TradeSizingSensitivityRow[] {
+  // The sizing module already exposes its field-level validation error. Do
+  // not turn an invalid output into a table of plausible zero lots or throw
+  // before that message can render.
+  if (!outputs || !outputs.isValid) return [];
+  validateTradeSizingInputs(inputs);
+  assertFiniteNumber('hedgeFactor', hedgeFactor, { min: 0 });
   const spec = INSTRUMENT_SPECS.find((item) => item.id === inputs.instrumentId);
   const tickPrecision = spec?.tickPrecision ?? 1;
   const multipliers = [0.5, 0.75, 1, 1.25, 1.5, 2];
-  const safeRisk = isFiniteNonNegative(inputs.desiredRiskUsd) ? inputs.desiredRiskUsd : 0;
-  const safeFactor = isFiniteNonNegative(hedgeFactor) ? hedgeFactor : 0;
-  const safeSl = Number.isFinite(inputs.stopLossPoints) && inputs.stopLossPoints > 0 ? inputs.stopLossPoints : 1;
+  const pointValue = assertFiniteNumber('outputs.effectivePointValueUsd', outputs.effectivePointValueUsd, {
+    min: 0,
+    exclusiveMin: true,
+  });
 
   return multipliers.map((mult) => {
-    const sl = Math.max(0.5, roundPoints(safeSl * mult, Math.min(2, tickPrecision)));
-    const lm =
-      outputs.effectivePointValueUsd > 0
-        ? roundTo(safeRisk / (sl * outputs.effectivePointValueUsd), 4)
-        : 0;
-    const lc = roundTo(lm * safeFactor, 4);
-    const hedgeReturnOnStopUsd = roundCurrency(safeRisk * safeFactor);
+    const rawSl = inputs.stopLossPoints * mult;
+    assertFiniteResult('sensitivity.stopLossPoints', rawSl);
+    const roundedSl = roundPoints(rawSl, Math.min(2, tickPrecision));
+    const sl = roundedSl > 0 ? roundedSl : rawSl;
+    const rawLm = inputs.desiredRiskUsd / (sl * pointValue);
+    assertFiniteResult('sensitivity.propFirmLot', rawLm);
+    const lm = assertFiniteResult('sensitivity.propFirmLot', roundTo(rawLm, 4));
+    const rawLc = lm * hedgeFactor;
+    assertFiniteResult('sensitivity.brokerHedgeLot', rawLc);
+    const lc = assertFiniteResult('sensitivity.brokerHedgeLot', roundTo(rawLc, 4));
+    const hedgeReturnOnStopUsd = assertFiniteResult(
+      'sensitivity.hedgeReturnOnStopUsd',
+      roundCurrency(inputs.desiredRiskUsd * hedgeFactor),
+    );
 
     return {
       stopLossPoints: sl,
       isCurrent: mult === 1,
       propFirmLot: lm,
       brokerHedgeLot: lc,
-      mesaRiskUsd: roundCurrency(safeRisk),
+      mesaRiskUsd: assertFiniteResult('sensitivity.mesaRiskUsd', roundCurrency(inputs.desiredRiskUsd)),
       hedgeReturnOnStopUsd,
     };
   });
 }
 
 
+function checkedCurrency(field: string, value: number): number {
+  assertFiniteResult(field, value);
+  return assertFiniteResult(field, roundCurrency(value));
+}
+
+function invalidCapitalBonusResult(validationError: string): CapitalBonusOutputs {
+  return {
+    isValid: false,
+    validationError,
+    requiredEquityUsd: 0,
+    bonusCreditPct: 0,
+    realDepositUsd: 0,
+    bonusCreditUsd: 0,
+    maxSafeFloatingLossUsd: 0,
+    realCoverageInsufficient: false,
+    comparison: {
+      noBonusDeposit: 0,
+      noBonusCredit: 0,
+      noBonusSavings: 0,
+      bonus50Deposit: 0,
+      bonus50Credit: 0,
+      bonus50Savings: 0,
+      bonus100Deposit: 0,
+      bonus100Credit: 0,
+      bonus100Savings: 0,
+    },
+  };
+}
+
 export function calculateCapitalBonus(
   inputs: CapitalBonusInputs,
   drawdownUsd: number,
   hedgeFactor: number
 ): CapitalBonusOutputs {
-  if (
-    !isFiniteNonNegative(drawdownUsd) ||
-    !isFiniteNonNegative(inputs.phase1TargetUsd) ||
-    !isFiniteNonNegative(hedgeFactor) ||
-    !Number.isFinite(inputs.customBonusPct)
-  ) {
+  try {
+    validateCapitalBonusInputs(inputs);
+    assertFiniteNumber('drawdownUsd', drawdownUsd, { min: 0 });
+    assertFiniteNumber('hedgeFactor', hedgeFactor, { min: 0 });
+
+    const requiredEquityUsd = checkedCurrency(
+      'capitalBonus.requiredEquityUsd',
+      inputs.basis === 'dd_buffer_15'
+        ? drawdownUsd * hedgeFactor * 1.15
+        : inputs.phase1TargetUsd * hedgeFactor * 1.10,
+    );
+
+    let bonusCreditPct = 0;
+    if (inputs.bonusType === 'bonus_50') bonusCreditPct = 50;
+    else if (inputs.bonusType === 'bonus_100') bonusCreditPct = 100;
+    else if (inputs.bonusType === 'custom') bonusCreditPct = inputs.customBonusPct;
+
+    const divisor = assertFiniteResult('capitalBonus.divisor', 1 + bonusCreditPct / 100);
+    const realDepositUsd = checkedCurrency(
+      'capitalBonus.realDepositUsd',
+      requiredEquityUsd / divisor,
+    );
+    const bonusCreditUsd = checkedCurrency(
+      'capitalBonus.bonusCreditUsd',
+      requiredEquityUsd - realDepositUsd,
+    );
+    const bonus50Deposit = checkedCurrency(
+      'capitalBonus.bonus50Deposit',
+      requiredEquityUsd / 1.5,
+    );
+    const bonus100Deposit = checkedCurrency(
+      'capitalBonus.bonus100Deposit',
+      requiredEquityUsd / 2,
+    );
+    const fullCoverage = checkedCurrency('capitalBonus.fullCoverage', drawdownUsd * hedgeFactor);
+
     return {
-      isValid: false,
-      validationError: 'Drawdown, Meta Fase 1, Fator de Hedge e Bônus devem ser números válidos e não negativos.',
-      requiredEquityUsd: 0,
-      bonusCreditPct: 0,
-      realDepositUsd: 0,
-      bonusCreditUsd: 0,
-      maxSafeFloatingLossUsd: 0,
-      realCoverageInsufficient: false,
+      isValid: true,
+      requiredEquityUsd,
+      bonusCreditPct,
+      realDepositUsd,
+      bonusCreditUsd,
+      maxSafeFloatingLossUsd: realDepositUsd,
+      realCoverageInsufficient: realDepositUsd < fullCoverage,
       comparison: {
-        noBonusDeposit: 0,
+        noBonusDeposit: requiredEquityUsd,
         noBonusCredit: 0,
         noBonusSavings: 0,
-        bonus50Deposit: 0,
-        bonus50Credit: 0,
-        bonus50Savings: 0,
-        bonus100Deposit: 0,
-        bonus100Credit: 0,
-        bonus100Savings: 0,
+        bonus50Deposit,
+        bonus50Credit: checkedCurrency(
+          'capitalBonus.bonus50Credit',
+          requiredEquityUsd - bonus50Deposit,
+        ),
+        bonus50Savings: checkedCurrency(
+          'capitalBonus.bonus50Savings',
+          requiredEquityUsd - bonus50Deposit,
+        ),
+        bonus100Deposit,
+        bonus100Credit: checkedCurrency(
+          'capitalBonus.bonus100Credit',
+          requiredEquityUsd - bonus100Deposit,
+        ),
+        bonus100Savings: checkedCurrency(
+          'capitalBonus.bonus100Savings',
+          requiredEquityUsd - bonus100Deposit,
+        ),
       },
     };
+  } catch (error) {
+    if (!(error instanceof QuantInputValidationError)) throw error;
+    return invalidCapitalBonusResult(error.message);
   }
-
-  const requiredEquityUsd = roundCurrency(
-    inputs.basis === 'dd_buffer_15'
-      ? drawdownUsd * hedgeFactor * 1.15
-      : inputs.phase1TargetUsd * hedgeFactor * 1.10
-  );
-
-  let bonusCreditPct = 0;
-  if (inputs.bonusType === 'bonus_50') bonusCreditPct = 50;
-  else if (inputs.bonusType === 'bonus_100') bonusCreditPct = 100;
-  else if (inputs.bonusType === 'custom') {
-    bonusCreditPct = Math.max(0, Math.min(200, inputs.customBonusPct));
-  }
-
-  const divisor = 1 + bonusCreditPct / 100;
-  const realDepositUsd = roundCurrency(requiredEquityUsd / divisor);
-  const bonusCreditUsd = roundCurrency(requiredEquityUsd - realDepositUsd);
-
-  const bonus50Deposit = roundCurrency(requiredEquityUsd / 1.5);
-  const bonus100Deposit = roundCurrency(requiredEquityUsd / 2);
-
-  return {
-    isValid: true,
-    requiredEquityUsd,
-    bonusCreditPct,
-    realDepositUsd,
-    bonusCreditUsd,
-    maxSafeFloatingLossUsd: realDepositUsd,
-    realCoverageInsufficient: realDepositUsd < roundCurrency(drawdownUsd * hedgeFactor),
-    comparison: {
-      noBonusDeposit: requiredEquityUsd,
-      noBonusCredit: 0,
-      noBonusSavings: 0,
-      bonus50Deposit,
-      bonus50Credit: roundCurrency(requiredEquityUsd - bonus50Deposit),
-      bonus50Savings: roundCurrency(requiredEquityUsd - bonus50Deposit),
-      bonus100Deposit,
-      bonus100Credit: roundCurrency(requiredEquityUsd - bonus100Deposit),
-      bonus100Savings: roundCurrency(requiredEquityUsd - bonus100Deposit),
-    },
-  };
 }
 
 /** Valor, na unidade de preço do ativo, de 1 contrato mini (NQ, YM, ES, GC). */

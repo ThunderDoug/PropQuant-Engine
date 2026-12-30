@@ -383,3 +383,61 @@ test('B-17: stopCashFlowsOnBreach encerra fluxos da conta breachada', () => {
   const on = runPathDependentPortfolioMonteCarlo({ ...base, stopCashFlowsOnBreach: true });
   assert.equal(on.samplePaths[0].minimumCashBalanceUsd, 100); // nenhum $5 aplicado
 });
+
+test('rejects unknown upfront commitments instead of aggregating them as zero', () => {
+  const scenario = jointScenario('unknown-upfront', 100);
+  assert.throws(
+    () => runPathDependentPortfolioMonteCarlo(config(scenario, {
+      accounts: [{ ...account, upfrontCashCommitmentUsd: null }],
+    })),
+    /upfrontCashCommitmentUsd is unknown/,
+  );
+
+  const unknownFeeFirm = {
+    ...firm,
+    pricing: {
+      ...firm.pricing,
+      activationFee: { ...firm.pricing.activationFee, value: null, status: 'missing' as const },
+    },
+  };
+  assert.throws(
+    () => runPathDependentPortfolioMonteCarlo(config(scenario, {
+      accounts: [{ ...account, firm: unknownFeeFirm }],
+    })),
+    /omits upfrontCashCommitmentUsd while a contractual fee is unknown/,
+  );
+});
+
+test('explicit zero cash commitment cannot create Apex payout evidence', () => {
+  const apex = DEFAULT_PROP_FIRMS_2026.find((item) => item.id === 'apex-50k-eod-pa');
+  assert.ok(apex);
+  const apexAccount: PathDependentPortfolioAccount = {
+    accountId: 'A-1',
+    firm: apex,
+    initialPhase: 'funded',
+    initialBalanceUsd: apex.accountSize,
+    initialEquityUsd: apex.accountSize,
+    initialCumulativeProfitUsd: 10_000,
+    hedgeRatio: 1,
+    upfrontCashCommitmentUsd: 0,
+  };
+  const scenario = jointScenario('apex-zero-commitment', 1_000, {
+    outcomes: {
+      'A-1': {
+        grossPnlUsd: 1_000,
+        outcomeType: 'win',
+        accountStatus: 'active',
+        payoutStatus: 'eligible',
+      },
+    },
+  });
+  const result = runPathDependentPortfolioMonteCarlo(config(scenario, {
+    accounts: [apexAccount],
+    iterations: 1,
+    horizonPeriods: 1,
+    samplePathCount: 1,
+  }));
+  assert.equal(result.expectedPeakContractualPayoutOpportunityUsd, 0);
+  assert.equal(result.payoutOpportunityProbability, 0);
+  assert.equal(result.expectedRealizedPayoutUsd, 0);
+});

@@ -1,17 +1,46 @@
 // Extraído de utils/quantEngine.ts pela B-12 — movimento puro (sem mudança de lógica).
+import { validateFirmContract } from '../contractual.ts';
 import { calculateArbitrage } from './arbitrage';
 import { runDailySimulation } from './daily';
 import { createSeededPrng } from './prng';
 import { formatUsd } from './format';
-import { getPayoutCycleTradingDays, type Funded101StageConfig } from './eligibility';
+import { getPayoutCycleTradingDays, getWithdrawalPct, type Funded101StageConfig } from './eligibility';
+import { ContractIncompleteError } from './errors.ts';
+import {
+  assertBoolean,
+  assertFiniteNumber,
+  validateArbitrageInputs,
+  validateFirmNumericInputs,
+  validateFunded101StageConfig,
+  validatePayoutCycleHistory,
+  validateRandomSimulationOptions,
+} from './validation.ts';
 import type {
   ArbitrageInputs,
   DailyTradeEntry,
   JourneyPhase,
+  PayoutCycleHistory,
   PropFirmPreset,
   RandomSizingMode,
   WithdrawalPctBase,
 } from '../../types/quant.ts';
+
+function validateTrajectoryContractInputs(
+  firm: PropFirmPreset,
+  arbitrageInputs: ArbitrageInputs,
+): void {
+  validateFirmNumericInputs(firm);
+  validateArbitrageInputs(arbitrageInputs, { allowNullActivationFee: true });
+  const contract = validateFirmContract(firm);
+  if (!contract.isCompleteForSimulation) {
+    throw new ContractIncompleteError(contract.missingCriticalFields);
+  }
+  if (arbitrageInputs.activationFeeUsd === null) {
+    throw new ContractIncompleteError([
+      'Taxa de Ativação Funded não informada; confirme explicitamente zero ou informe o valor',
+    ]);
+  }
+}
 
 export function generateApprovalTrajectory(
   firm: PropFirmPreset,
@@ -22,8 +51,18 @@ export function generateApprovalTrajectory(
     hedgeDuringFunded?: boolean;
     protectDoubleLoss?: boolean;
     requireHedgeCoverageForPayout?: boolean;
+    payoutCycleHistory?: PayoutCycleHistory;
   }
 ): DailyTradeEntry[] {
+  validateTrajectoryContractInputs(firm, arbitrageInputs);
+  validateFunded101StageConfig(funded101);
+  validatePayoutCycleHistory(options?.payoutCycleHistory);
+  if (options?.hedgeFactor !== undefined) {
+    assertFiniteNumber('options.hedgeFactor', options.hedgeFactor, { min: 0 });
+  }
+  for (const key of ['hedgeDuringFunded', 'protectDoubleLoss', 'requireHedgeCoverageForPayout'] as const) {
+    if (options?.[key] !== undefined) assertBoolean(`options.${key}`, options[key]);
+  }
   const entries: DailyTradeEntry[] = [];
   const p1Target =
     (firm.evaluationRules.phase1TargetUsd.value ?? firm.phase1TargetUsd) > 0
@@ -102,7 +141,9 @@ export function generateApprovalTrajectory(
         hedgeInFunded,
         funded101,
         protect,
-        true
+        true,
+        0,
+        options.payoutCycleHistory
       );
       if (sim.status !== 'Em Andamento') break;
       entries.push({
@@ -123,10 +164,7 @@ export function generateApprovalTrajectory(
   );
   const bufferUsd = firm.fundedRules.profitBufferUsd.value ?? 0;
   const minW = firm.fundedRules.minWithdrawalUsd.value ?? 100;
-  const maxWPct =
-    firm.fundedRules.maxWithdrawalPct.value && firm.fundedRules.maxWithdrawalPct.value > 0
-      ? firm.fundedRules.maxWithdrawalPct.value
-      : 100;
+  const maxWPct = getWithdrawalPct(firm, 0) || 100;
   // B-04: lucro mínimo para 1º saque segue a base contratual do teto.
   const withdrawalPctBase: WithdrawalPctBase =
     firm.fundedRules.maxWithdrawalPctBase?.value ?? 'profit_above_buffer';
@@ -170,7 +208,11 @@ export function generateStopOutTrajectory(
   firm: PropFirmPreset,
   arbitrageInputs: ArbitrageInputs
 ): DailyTradeEntry[] {
-  const dd = arbitrageInputs.drawdownUsd;
+  validateTrajectoryContractInputs(firm, arbitrageInputs);
+  const dd = assertFiniteNumber('arbitrageInputs.drawdownUsd', arbitrageInputs.drawdownUsd, {
+    min: 0,
+    exclusiveMin: true,
+  });
   if (firm.drawdownType === 'Trailing Intradiário') {
     return [
       {
@@ -228,6 +270,11 @@ export interface RandomSimulationOptions {
   fundedStopMaxUsd?: number;
   protectDoubleLoss?: boolean;
   requireHedgeCoverageForPayout?: boolean;
+  /**
+   * Histórico do ciclo de saque (On Demand). Ausente = desconhecido = bloqueado.
+   * O sorteio não gera avisos: o total informado vale para todo o horizonte.
+   */
+  payoutCycleHistory?: PayoutCycleHistory;
   seed?: number;
 }
 
@@ -238,34 +285,41 @@ export function generateRandomTrajectory(
   hedgeFactor: number,
   options: RandomSimulationOptions = {}
 ): DailyTradeEntry[] {
+  validateTrajectoryContractInputs(firm, arbitrageInputs);
+  validateRandomSimulationOptions(options);
+  assertFiniteNumber('hedgeFactor', hedgeFactor, { min: 0 });
   const { next: rand, seed } = createSeededPrng(options.seed);
   const sizingMode: RandomSizingMode = options.sizingMode ?? 'dd_max_meta_dias';
-  const evalWinRate = Math.max(5, Math.min(95, options.winRatePct ?? 58)) / 100;
-  const rr = Math.max(0.1, Math.min(6, options.rewardToRisk ?? 0.75));
-  const daysDivisor = Math.max(1, Math.round(options.minDaysDivisor ?? Math.max(1, firm.minTradingDays)));
-  const ddMax = Math.max(50, arbitrageInputs.drawdownUsd);
-  const fallbackRisk = Math.max(50, Math.round(ddMax * 0.2));
-  const baseRisk = Math.max(25, options.baseRiskUsd ?? fallbackRisk);
+  const evalWinRate = (options.winRatePct ?? 58) / 100;
+  const rr = options.rewardToRisk ?? 0.75;
+  const daysDivisor = options.minDaysDivisor ?? Math.max(1, firm.minTradingDays);
+  const ddMax = arbitrageInputs.drawdownUsd;
+  const roundedFallbackRisk = Math.round(ddMax * 0.2);
+  const fallbackRisk = roundedFallbackRisk > 0 ? roundedFallbackRisk : ddMax * 0.2;
+  const baseRisk = options.baseRiskUsd ?? fallbackRisk;
+  assertFiniteNumber('options.baseRiskUsd', baseRisk, { min: 0, exclusiveMin: true });
   const hedgeDuringFunded = options.hedgeDuringFunded ?? true;
   const protectDoubleLoss = options.protectDoubleLoss ?? true;
   const requireHedgeCoverageForPayout = options.requireHedgeCoverageForPayout ?? false;
 
-  const shortTarget = Math.max(50, options.fundedShortTargetUsd ?? 150);
+  const shortTarget = options.fundedShortTargetUsd ?? 150;
   const funded101Config: Funded101StageConfig = {
     enabled: options.funded101Enabled ?? true,
-    activeDaysTarget: Math.max(1, options.fundedActiveDaysTarget ?? Math.max(5, firm.minTradingDays)),
+    activeDaysTarget: options.fundedActiveDaysTarget ?? Math.max(5, firm.minTradingDays),
     shortTargetUsd: shortTarget,
-    stopMaxUsd: Math.max(50, options.fundedStopMaxUsd ?? Math.min(ddMax, shortTarget * 10)),
+    stopMaxUsd: options.fundedStopMaxUsd ?? Math.min(ddMax, shortTarget * 10),
   };
   const fundedStopMax = funded101Config.stopMaxUsd ?? ddMax;
-  const fundedWinRate = Math.max(50, Math.min(99, options.fundedWinRatePct ?? 92)) / 100;
+  const fundedWinRate = (options.fundedWinRatePct ?? 92) / 100;
 
-  const p1Target =
-    (firm.evaluationRules.phase1TargetUsd.value ?? firm.phase1TargetUsd) > 0
-      ? (firm.evaluationRules.phase1TargetUsd.value ?? firm.phase1TargetUsd)
+  const phase1ContractTarget = firm.evaluationRules.phase1TargetUsd.value;
+  const p1Target = phase1ContractTarget !== null
+    ? phase1ContractTarget
+    : firm.phase1TargetUsd > 0
+      ? firm.phase1TargetUsd
       : arbitrageInputs.totalTargetUsd;
   const p2Target = firm.evaluationRules.phase2TargetUsd.value ?? firm.phase2TargetUsd;
-  const fundedTarget = Math.max(100, arbitrageInputs.payoutGrossProfitUsd);
+  const fundedTarget = arbitrageInputs.payoutGrossProfitUsd;
 
   const getPhaseTarget = (phase: JourneyPhase) => {
     if (phase === 'Fase 1') return p1Target;
@@ -285,7 +339,9 @@ export function generateRandomTrajectory(
       hedgeDuringFunded,
       funded101Config,
       protectDoubleLoss,
-      requireHedgeCoverageForPayout
+      requireHedgeCoverageForPayout,
+      0,
+      options.payoutCycleHistory
     );
     if (prevSim.status !== 'Em Andamento') {
       break;
@@ -366,7 +422,9 @@ export function generateRandomTrajectory(
       hedgeDuringFunded,
       funded101Config,
       protectDoubleLoss,
-      requireHedgeCoverageForPayout
+      requireHedgeCoverageForPayout,
+      0,
+      options.payoutCycleHistory
     );
     if (nextSim.status !== 'Em Andamento') {
       break;

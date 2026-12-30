@@ -289,6 +289,37 @@ const arbMc: ArbitrageInputs = {
 };
 const mcF = calculateArbitrage(arbMc).hedgeFactor;
 
+test('CRN Pro 100K: a diferença entre os dois relatórios vem das entradas de arbitragem', () => {
+  const run = (inputsFrom: PropFirmPreset, capUsd: number | null) => {
+    const inputs: ArbitrageInputs = {
+      ...arbMc,
+      drawdownUsd: inputsFrom.maxDrawdownUsd,
+      evaluationFeeUsd: inputsFrom.evaluationFeeUsd,
+      totalTargetUsd: inputsFrom.phase1TargetUsd + inputsFrom.phase2TargetUsd,
+    };
+    // Teto sintético: os dois relatórios são anteriores ao bloqueio por teto desconhecido.
+    const firm: PropFirmPreset = capUsd === null ? pro100k : {
+      ...pro100k,
+      fundedRules: {
+        ...pro100k.fundedRules,
+        maxPayoutUsd: { ...pro100k.fundedRules.maxPayoutUsd, value: capUsd, status: 'verified' },
+      },
+    };
+    const s = runMonteCarloSimulation(firm, inputs, calculateArbitrage(inputs).hedgeFactor, {
+      numRuns: 1000, maxDays: 60, seed: 99, journeyMode: 'lifecycle', runSeedStrategy: 'per_run',
+    });
+    return [s.evalPassRatePct, s.payoutSuccessRatePct, s.stopOutRatePct, s.expectedNetUsd, s.p95MaxBrokerOutlayUsd];
+  };
+  const SYNTHETIC_CAP = 1_000_000;
+  // Entradas do próprio Pro (DD 6.000, taxa 349, meta 12.000): o relatório de 2026-12-21.
+  assert.deepEqual(run(pro100k, SYNTHETIC_CAP), [35.7, 30.7, 67.9, -13526.29, 43441.4]);
+  // Entradas do Standard (10.000, 399, 13.000) no preset Pro: a repetição de 2026-12-22.
+  assert.deepEqual(run(std100k, SYNTHETIC_CAP), [35.7, 30.7, 67.9, -21390.04, 59871.4]);
+  // Preset publicado, teto desconhecido: nenhum saque é presumido (e, sem saques, menos contas tocam o piso).
+  assert.deepEqual(run(pro100k, null), [35.7, 0, 67.2, -14364.59, 49741.4]);
+  assert.deepEqual(run(std100k, null), [35.7, 0, 67.2, -22227.4, 66171.4]);
+});
+
 test('MC Funding Pips: determinismo por seed (JSON byte-idêntico)', () => {
   const opts = { numRuns: 200, maxDays: 40, seed: 20261221, journeyMode: 'lifecycle' as const };
   const a = runMonteCarloSimulation(std100k, arbMc, mcF, opts);

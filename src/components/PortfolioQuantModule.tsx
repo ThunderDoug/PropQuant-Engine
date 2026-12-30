@@ -74,6 +74,7 @@ import {
   type UnifiedPortfolioAccount,
   type UnifiedPortfolioScenario,
 } from '../utils/unifiedPortfolioSimulationEngine';
+import { PORTFOLIO_CASH_DISCLOSURE } from '../utils/payoutCash';
 import { HedgeStatusTag } from './HedgeStatusTag';
 import { FirmRatingsList } from './FirmRatingsList';
 
@@ -84,8 +85,12 @@ export interface PortfolioQuantSummarySnapshot {
   portfolioSurvivalProbabilityPct: number | null;
   externalCapitalP95Usd: number | null;
   expectedContractualPayoutOpportunityUsd: number | null;
+  /** Débito bruto médio nas contas das mesas e recebimento líquido correspondente. */
+  expectedGrossAccountDebitUsd: number | null;
   expectedRealizedPayoutUsd: number | null;
+  /** Caixa externo, não equity de trading. */
   endingCashMedianUsd: number | null;
+  avisoSaquesECaixa: string;
   paretoFrontierCount: number;
 }
 
@@ -111,7 +116,7 @@ interface EditablePortfolioAccount {
   ratioMax: number;
   ratioStep: number;
   maxLossUsd: number;
-  upfrontCashCommitmentUsd: number;
+  upfrontCashCommitmentUsd: number | null;
   maxUnits: number;
 }
 
@@ -144,6 +149,24 @@ const ACCOUNT_STATUS_LABELS: Record<JointAccountStatus, string> = {
   restricted: 'Restrita',
   terminated: 'Encerrada',
 };
+
+function initialUpfrontCommitment(firm: PropFirmPreset): number | null {
+  const evaluationFee = firm.pricing.evaluationFee.value;
+  const activationFee = firm.pricing.activationFee.value;
+  if (evaluationFee === null || activationFee === null) return null;
+  return Math.max(0, evaluationFee + activationFee);
+}
+
+function requiredUpfrontCommitment(account: {
+  accountId: string;
+  upfrontCashCommitmentUsd: number | null;
+}): number {
+  const value = account.upfrontCashCommitmentUsd;
+  if (value === null || !Number.isFinite(value) || value < 0) {
+    throw new Error(`Conta "${account.accountId}": commitment inicial desconhecido ou inválido.`);
+  }
+  return value;
+}
 
 const PAYOUT_STATUS_LABELS: Record<JointPayoutStatus, string> = {
   eligible: 'Elegível',
@@ -204,7 +227,7 @@ function buildInitialAccounts(
       ratioMax: 1.5,
       ratioStep: 0.5,
       maxLossUsd: Math.max(500, firmA.fundedRules.maxDrawdown.amountUsd.value ?? firmA.maxDrawdownUsd),
-      upfrontCashCommitmentUsd: Math.max(0, firmA.evaluationFeeUsd + firmA.activationFeeUsd),
+      upfrontCashCommitmentUsd: initialUpfrontCommitment(firmA),
       maxUnits: 3,
     },
     {
@@ -218,7 +241,7 @@ function buildInitialAccounts(
       ratioMax: 1.5,
       ratioStep: 0.5,
       maxLossUsd: Math.max(500, firmB.fundedRules.maxDrawdown.amountUsd.value ?? firmB.maxDrawdownUsd),
-      upfrontCashCommitmentUsd: Math.max(0, firmB.evaluationFeeUsd + firmB.activationFeeUsd),
+      upfrontCashCommitmentUsd: initialUpfrontCommitment(firmB),
       maxUnits: 3,
     },
   ];
@@ -394,12 +417,26 @@ export function PortfolioQuantModule({
   const [hoveredParetoId, setHoveredParetoId] = useState<string | null>(null);
 
   const firmMap = useMemo(() => new Map(firms.map((item) => [item.id, item])), [firms]);
-
+  const activeFirmValidation = useMemo(
+    () => (activeFirm ? validateFirmContract(activeFirm) : null),
+    [activeFirm],
+  );
+  const activeFirmCaveats = activeFirmValidation?.ruleCaveats ?? [];
+  const activeFirmMissing = activeFirmValidation?.missingCriticalFields ?? [];
+  const unresolvedAccountIds = useMemo(
+    () => accounts.filter((acc) => !firmMap.has(acc.firmPresetId)).map((acc) => acc.accountId),
+    [accounts, firmMap],
+  );
+  const missingUpfrontAccounts = useMemo(
+    () => accounts.filter((acc) => acc.upfrontCashCommitmentUsd === null).map((acc) => acc.accountId),
+    [accounts],
+  );
   const resolvedAccounts = useMemo(
     () =>
       accounts.map((acc) => ({
         ...acc,
         firm: firmMap.get(acc.firmPresetId) ?? activeFirm,
+        firmPresetMissing: !firmMap.has(acc.firmPresetId),
       })),
     [accounts, firmMap, activeFirm]
   );
@@ -456,10 +493,25 @@ export function PortfolioQuantModule({
     [scenarios, resolvedAccounts]
   );
 
-  const matrixValidation = useMemo(
-    () => validateJointScenarioMatrix(phase1Definitions, phase1Templates),
-    [phase1Definitions, phase1Templates]
-  );
+  const matrixValidation = useMemo(() => {
+    const result = validateJointScenarioMatrix(phase1Definitions, phase1Templates);
+    if (unresolvedAccountIds.length === 0) return result;
+    return {
+      ...result,
+      isValid: false,
+      errors: [
+        ...result.errors,
+        ...unresolvedAccountIds.map(
+          (accountId) => `Conta "${accountId}" referencia um preset removido; selecione outra mesa antes de simular.`,
+        ),
+      ],
+    };
+  }, [phase1Definitions, phase1Templates, unresolvedAccountIds]);
+
+  const cashInputError =
+    missingUpfrontAccounts.length > 0
+      ? `Commitment inicial desconhecido nas contas: ${missingUpfrontAccounts.join(', ')}. Informe um valor ou confirme explicitamente zero.`
+      : null;
 
   // Phase 2: Nonlinear Contractual Payoff per joint scenario
   const phase2Results = useMemo(() => {
@@ -497,8 +549,8 @@ export function PortfolioQuantModule({
 
   // Phase 11 (internally calls Phase 10 Contractual Lifecycle Engine)
   const phase11Result = useMemo(() => {
-    if (!matrixValidation.isValid) {
-      return { data: null, error: matrixValidation.errors.join(' ') };
+    if (!matrixValidation.isValid || cashInputError) {
+      return { data: null, error: cashInputError ?? matrixValidation.errors.join(' ') };
     }
     return safeRun(() => {
       const sessionIds = Array.from({ length: horizonPeriods }, (_, index) => `day-${index + 1}`);
@@ -564,6 +616,7 @@ export function PortfolioQuantModule({
     });
   }, [
     matrixValidation,
+    cashInputError,
     resolvedAccounts,
     scenarios,
     phase1Templates,
@@ -582,8 +635,8 @@ export function PortfolioQuantModule({
 
   // Phase 9: Unified Portfolio Simulation
   const phase9Result = useMemo(() => {
-    if (!matrixValidation.isValid) {
-      return { data: null, error: matrixValidation.errors.join(' ') };
+    if (!matrixValidation.isValid || cashInputError) {
+      return { data: null, error: cashInputError ?? matrixValidation.errors.join(' ') };
     }
     return safeRun(() => {
       const unifiedAccounts: UnifiedPortfolioAccount[] = resolvedAccounts.map((acc) => ({
@@ -633,6 +686,7 @@ export function PortfolioQuantModule({
     });
   }, [
     matrixValidation,
+    cashInputError,
     resolvedAccounts,
     scenarios,
     phase1Templates,
@@ -678,12 +732,12 @@ export function PortfolioQuantModule({
 
   // Phase 5: Minimum External Capital Requirement
   const phase5Result = useMemo(() => {
-    if (!matrixValidation.isValid) {
-      return { data: null, error: matrixValidation.errors.join(' ') };
+    if (!matrixValidation.isValid || cashInputError) {
+      return { data: null, error: cashInputError ?? matrixValidation.errors.join(' ') };
     }
     return safeRun(() => {
       const totalUpfrontOutflow = resolvedAccounts.reduce(
-        (sum, acc) => sum + Math.max(0, acc.upfrontCashCommitmentUsd),
+        (sum, acc) => sum + requiredUpfrontCommitment(acc),
         0
       );
       const extScenarios: ExternalCapitalScenario[] = scenarios.map((scenario) => {
@@ -718,6 +772,7 @@ export function PortfolioQuantModule({
     });
   }, [
     matrixValidation,
+    cashInputError,
     resolvedAccounts,
     scenarios,
     horizonPeriods,
@@ -833,8 +888,8 @@ export function PortfolioQuantModule({
 
   // Phase 4: Multi-Firm Capital Allocation + Phase 6: Pareto Frontier
   const phase4And6Results = useMemo(() => {
-    if (!matrixValidation.isValid) {
-      return { data: null, error: matrixValidation.errors.join(' ') };
+    if (!matrixValidation.isValid || cashInputError) {
+      return { data: null, error: cashInputError ?? matrixValidation.errors.join(' ') };
     }
     return safeRun(() => {
       const candidates: CapitalAllocationCandidate[] = resolvedAccounts.map((acc) => ({
@@ -843,7 +898,7 @@ export function PortfolioQuantModule({
         firmId: acc.firm.firmId,
         capitalRequiredUsd: Math.max(
           100,
-          acc.upfrontCashCommitmentUsd + Math.round(acc.maxLossUsd * 0.25)
+          requiredUpfrontCommitment(acc) + Math.round(acc.maxLossUsd * 0.25)
         ),
         maxUnits: Math.max(1, Math.min(4, acc.maxUnits)),
       }));
@@ -937,6 +992,7 @@ export function PortfolioQuantModule({
     });
   }, [
     matrixValidation,
+    cashInputError,
     resolvedAccounts,
     scenarios,
     phase1Templates,
@@ -964,7 +1020,9 @@ export function PortfolioQuantModule({
         ? Number(mc.expectedContractualPayoutOpportunityUsd.toFixed(2))
         : null,
       expectedRealizedPayoutUsd: mc ? Number(mc.expectedRealizedPayoutUsd.toFixed(2)) : null,
+      expectedGrossAccountDebitUsd: mc ? Number(mc.expectedGrossAccountDebitUsd.toFixed(2)) : null,
       endingCashMedianUsd: mc ? Number(mc.endingCashBalanceP50Usd.toFixed(2)) : null,
+      avisoSaquesECaixa: PORTFOLIO_CASH_DISCLOSURE,
       paretoFrontierCount: phase4And6Results.data?.pareto?.frontierCount ?? 0,
     });
   }, [onSummaryChange, resolvedAccounts, scenarios.length, phase11Result.data, phase4And6Results.data]);
@@ -991,7 +1049,7 @@ export function PortfolioQuantModule({
       ratioMax: 1.5,
       ratioStep: 0.5,
       maxLossUsd: Math.max(500, candidateFirm.fundedRules.maxDrawdown.amountUsd.value ?? candidateFirm.maxDrawdownUsd),
-      upfrontCashCommitmentUsd: Math.max(0, candidateFirm.evaluationFeeUsd + candidateFirm.activationFeeUsd),
+      upfrontCashCommitmentUsd: initialUpfrontCommitment(candidateFirm),
       maxUnits: 2,
     };
 
@@ -1037,14 +1095,17 @@ export function PortfolioQuantModule({
         if (patch.firmPresetId) {
           const nextFirm = firmMap.get(patch.firmPresetId);
           if (nextFirm) {
+            // Não carregue lucro, dias ou custos de um contrato para outro.
+            next.cumulativeProfitUsd = Math.max(
+              1000,
+              (nextFirm.fundedRules.profitBufferUsd.value ?? 0) + 800
+            );
+            next.priorTradingDays = Math.max(5, nextFirm.fundedRules.minProfitableDays.value ?? 5);
             next.maxLossUsd = Math.max(
               500,
               nextFirm.fundedRules.maxDrawdown.amountUsd.value ?? nextFirm.maxDrawdownUsd
             );
-            next.upfrontCashCommitmentUsd = Math.max(
-              0,
-              nextFirm.evaluationFeeUsd + nextFirm.activationFeeUsd
-            );
+            next.upfrontCashCommitmentUsd = initialUpfrontCommitment(nextFirm);
           }
         }
         return next;
@@ -1173,11 +1234,17 @@ export function PortfolioQuantModule({
         return {
           ...acc,
           firmPresetId: nextPresetId,
+          cumulativeProfitUsd: nextFirm
+            ? Math.max(1000, (nextFirm.fundedRules.profitBufferUsd.value ?? 0) + 800)
+            : acc.cumulativeProfitUsd,
+          priorTradingDays: nextFirm
+            ? Math.max(5, nextFirm.fundedRules.minProfitableDays.value ?? 5)
+            : acc.priorTradingDays,
           maxLossUsd: nextFirm
             ? Math.max(500, nextFirm.fundedRules.maxDrawdown.amountUsd.value ?? nextFirm.maxDrawdownUsd)
             : acc.maxLossUsd,
           upfrontCashCommitmentUsd: nextFirm
-            ? Math.max(0, nextFirm.evaluationFeeUsd + nextFirm.activationFeeUsd)
+            ? initialUpfrontCommitment(nextFirm)
             : acc.upfrontCashCommitmentUsd,
         };
       })
@@ -1300,6 +1367,33 @@ export function PortfolioQuantModule({
         </div>
       </section>
 
+      {activeFirmMissing.length > 0 && (
+        <div role="alert" className="rounded-xl border border-red-500/40 bg-red-500/10 px-4 py-3 text-xs text-red-700 dark:text-red-300">
+          <span className="font-semibold">Campos críticos do preset selecionado ausentes:</span>{' '}
+          {activeFirmMissing.join(' · ')}
+        </div>
+      )}
+
+      {activeFirmCaveats.length > 0 && (
+        <div role="status" className="rounded-xl border border-dashed border-amber-500/50 bg-amber-500/5 px-4 py-3 text-xs text-amber-800 dark:text-amber-200">
+          <span className="font-semibold">Regras do preset selecionado a confirmar:</span>{' '}
+          {activeFirmCaveats.join(' · ')}
+        </div>
+      )}
+
+      {unresolvedAccountIds.length > 0 && (
+        <div role="alert" className="rounded-xl border border-red-500/40 bg-red-500/10 px-4 py-3 text-xs text-red-700 dark:text-red-300">
+          <span className="font-semibold">Contas com preset removido:</span>{' '}
+          {unresolvedAccountIds.join(', ')}. A substituição temporária pelo preset ativo não será simulada; selecione outra mesa.
+        </div>
+      )}
+
+      {cashInputError && (
+        <div role="alert" className="rounded-xl border border-red-500/40 bg-red-500/10 px-4 py-3 text-xs text-red-700 dark:text-red-300">
+          {cashInputError} As fases dependentes de caixa ficam bloqueadas; a otimização contratual não assume zero.
+        </div>
+      )}
+
       {/* Stage F · Transparência contratual no portfólio (F3) — contagens
           distintas de presets/programas/cenários + status por programa.
           LucidDaily permanece visível com conflito não resolvido. */}
@@ -1347,6 +1441,11 @@ export function PortfolioQuantModule({
                       <span className="text-slate-600 dark:text-slate-300 truncate max-w-[200px]">
                         {acc.firm.name} ({acc.firm.model})
                       </span>
+                      {acc.firmPresetMissing && (
+                        <span className="font-medium text-red-600 dark:text-red-400">
+                          preset removido — simulação bloqueada
+                        </span>
+                      )}
                       {contractBadge.show && (
                         <>
                           <span className="text-slate-400">·</span>
@@ -1375,6 +1474,11 @@ export function PortfolioQuantModule({
                         {getPolicyBadges(acc.firm.firmId).join(' · ')}
                       </p>
                     )}
+                    {validation.ruleCaveats.map((text) => (
+                      <p key={text} className="basis-full text-[11px] text-amber-700 dark:text-amber-300">
+                        {text}
+                      </p>
+                    ))}
                   </div>
 
                   <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
@@ -1389,6 +1493,9 @@ export function PortfolioQuantModule({
                         }
                         className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                       >
+                        {acc.firmPresetMissing && (
+                          <option value={acc.firmPresetId}>Preset removido — selecione outro</option>
+                        )}
                         {firms.map((preset) => (
                           <option key={preset.id} value={preset.id}>
                             {[`${preset.name} — ${preset.model}`, ...getPolicyBadges(preset.firmId)].join(' · ')}
@@ -1499,10 +1606,14 @@ export function PortfolioQuantModule({
                         type="number"
                         min="0"
                         step="10"
-                        value={acc.upfrontCashCommitmentUsd}
+                        value={acc.upfrontCashCommitmentUsd ?? ''}
+                        placeholder="Desconhecida"
                         onChange={(e) =>
                           handleUpdateAccount(acc.accountId, {
-                            upfrontCashCommitmentUsd: Math.max(0, Number(e.target.value) || 0),
+                            upfrontCashCommitmentUsd:
+                              e.target.value === ''
+                                ? null
+                                : Math.max(0, Number(e.target.value)),
                           })
                         }
                         className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs tabular-nums text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
@@ -1761,7 +1872,7 @@ export function PortfolioQuantModule({
             </table>
           </div>
           <p className="mt-3 text-[11px] text-slate-500 dark:text-slate-400">
-            Campos por conta: linha 1 = P&amp;L bruto ($) e status da conta; linha 2 = status contratual de saque, saída de caixa explícita ($) e entrada realizada em caixa ($).
+            Campos por conta: linha 1 = P&amp;L bruto ($) e status da conta; linha 2 = status contratual de saque, saída de caixa explícita ($) e entrada em caixa externo ($), que não é saque e não debita a conta da mesa.
           </p>
         </div>
       </section>
@@ -1958,7 +2069,7 @@ export function PortfolioQuantModule({
 
                 <div className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-[#0F1624]">
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Caixa Final Mediano (P50)
+                    Caixa Externo Final Mediano (P50)
                   </p>
                   <p
                     className={`mt-1.5 font-mono text-2xl font-bold tabular-nums ${
@@ -1985,11 +2096,34 @@ export function PortfolioQuantModule({
                   <p className="mt-1 text-slate-500 dark:text-slate-400">
                     Maior saque disponível no período. Soma no período (pago todo
                     dia): <span className="font-mono">{phase11Kpi!.payoutOpportunityCumulative}</span> ·
-                    Oportunidade: {phase11Kpi!.opportunityProbability} · Realizado:{' '}
-                    {phase11Kpi!.realizedPayout}
+                    Oportunidade: {phase11Kpi!.opportunityProbability}
                   </p>
                 </div>
               </div>
+
+              <section
+                aria-label="Saques e caixa do portfólio"
+                className="rounded-xl border border-slate-200 bg-white p-4 text-xs dark:border-slate-800 dark:bg-[#0F1624]"
+              >
+                <dl className="grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-2 lg:grid-cols-4">
+                  {(
+                    [
+                      ['P&L de trading nas mesas, antes dos saques (média)', phase11Kpi!.tradingPnl],
+                      ['Débito bruto nas contas das mesas (média)', phase11Kpi!.grossAccountDebit],
+                      ['Recebimento líquido de saques (média)', phase11Kpi!.realizedPayout],
+                      ['Caixa externo final (P50)', phase11Kpi!.endingCashP50],
+                    ] as const
+                  ).map(([label, value]) => (
+                    <div key={label}>
+                      <dt className="text-slate-500 dark:text-slate-400">{label}</dt>
+                      <dd className="font-mono text-sm font-semibold tabular-nums text-slate-900 dark:text-slate-100">
+                        {value}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+                <p className="mt-2 leading-relaxed text-slate-500 dark:text-slate-400">{PORTFOLIO_CASH_DISCLOSURE}</p>
+              </section>
 
               {phase11Kpi && (
                 <p className="-mt-2 text-[11px] text-slate-500 dark:text-slate-400">

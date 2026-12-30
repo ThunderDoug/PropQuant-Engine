@@ -73,6 +73,17 @@ test('scenario payout restrictions override otherwise eligible contract economic
   assert.equal(result.payoutPermittedByScenarioStatus, false);
 });
 
+test('incomplete Apex contracts return blocked payoff evidence without throwing', () => {
+  const apex = DEFAULT_PROP_FIRMS_2026.find((item) => item.id === 'apex-50k-eod-pa');
+  assert.ok(apex);
+  const result = calculateContractualPayoff(fundedInput({ firm: apex }));
+  assert.equal(result.contractCompleteForSimulation, false);
+  assert.equal(result.payoutContractuallyEligible, false);
+  assert.equal(result.grossWithdrawableUsd, 0);
+  assert.equal(result.contractualTraderPayoutUsd, 0);
+  assert.ok(result.payoutBlockedReasons.some((reason) => /Taxa de Ativação Funded/.test(reason)));
+});
+
 test('keeps pending and approved payouts as contractual amounts, not realized cash', () => {
   const pending = calculateContractualPayoff(
     fundedInput({

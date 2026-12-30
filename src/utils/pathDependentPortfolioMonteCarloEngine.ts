@@ -20,11 +20,17 @@ import {
   type JointScenarioTemplate,
 } from './jointScenarioEngine.ts';
 
-export interface PathDependentPortfolioAccount extends LifecycleAccountConfig {
+/** Sem a regra de cobertura de hedge: os cenários sorteados não trazem P&L de corretora nem taxas. */
+export interface PathDependentPortfolioAccount
+  extends Omit<LifecycleAccountConfig, 'requireHedgeCoverageForPayout' | 'hedgeDuringFunded'> {
   /** Non-negative multiplier applied to signed daily P&L and intraday excursions. */
   hedgeRatio: number;
-  /** Explicit upfront cash commitment, such as evaluation or activation fees. */
-  upfrontCashCommitmentUsd?: number;
+  /**
+   * Explicit upfront cash commitment, such as evaluation or activation fees.
+   * `null` means unknown and is rejected; an omitted value retains the legacy
+   * no-explicit-commitment behavior only when the contract fees are known.
+   */
+  upfrontCashCommitmentUsd?: number | null;
 }
 
 export interface PathDependentScenarioAccountPath {
@@ -94,7 +100,10 @@ export interface PathDependentMonteCarloSamplePath {
   minimumCashBalanceUsd: number;
   externalCapitalRequiredUsd: number;
   grossTradingPnlUsd: number;
+  /** Net trader receipts credited to external cash. */
   realizedPayoutUsd: number;
+  /** Gross amounts debited from trading equity for those receipts. */
+  grossAccountDebitUsd: number;
   contractualPayoutOpportunityUsd: number;
   portfolioSurvived: boolean;
   portfolioStopReason: ContractualLifecycleResult['portfolioStopReason'];
@@ -113,6 +122,7 @@ export interface PathDependentMonteCarloResult {
   firmAllAccountsSurvivalProbability: Record<string, number>;
   expectedGrossTradingPnlUsd: number;
   expectedRealizedPayoutUsd: number;
+  expectedGrossAccountDebitUsd: number;
   payoutReceiptAssumption: 'explicit_realized_cash_only';
   cashAccountingDisclosure: string;
   realizedPayoutProbability: number;
@@ -166,7 +176,9 @@ function validateConfig(config: PathDependentMonteCarloConfig): void {
   if (!Number.isInteger(config.horizonPeriods) || config.horizonPeriods < 1) {
     errors.push('horizonPeriods must be a positive integer.');
   }
-  if (!Number.isFinite(config.seed)) errors.push('seed must be finite.');
+  if (!Number.isInteger(config.seed) || config.seed < 0 || config.seed > 0xffffffff) {
+    errors.push('seed must be an unsigned 32-bit integer.');
+  }
   if (!Number.isFinite(config.availableCashUsd) || config.availableCashUsd < 0) {
     errors.push('availableCashUsd must be finite and non-negative.');
   }
@@ -188,9 +200,20 @@ function validateConfig(config: PathDependentMonteCarloConfig): void {
     if (!Number.isFinite(account.hedgeRatio) || account.hedgeRatio < 0) {
       errors.push('Account ' + account.accountId + ' hedgeRatio must be finite and non-negative.');
     }
-    if (account.upfrontCashCommitmentUsd !== undefined &&
+    if (account.upfrontCashCommitmentUsd === null) {
+      errors.push('Account ' + account.accountId + ' upfrontCashCommitmentUsd is unknown.');
+    } else if (account.upfrontCashCommitmentUsd !== undefined &&
         (!Number.isFinite(account.upfrontCashCommitmentUsd) || account.upfrontCashCommitmentUsd < 0)) {
       errors.push('Account ' + account.accountId + ' upfrontCashCommitmentUsd must be non-negative.');
+    } else if (
+      account.upfrontCashCommitmentUsd === undefined &&
+      (account.firm.pricing.activationFee.value === null ||
+        account.firm.pricing.evaluationFee.value === null)
+    ) {
+      errors.push(
+        'Account ' + account.accountId +
+          ' omits upfrontCashCommitmentUsd while a contractual fee is unknown.'
+      );
     }
   }
 
@@ -327,7 +350,7 @@ export function runPathDependentPortfolioMonteCarlo(
 ): PathDependentMonteCarloResult {
   validateConfig(config);
 
-  const seedUsed = (Math.trunc(config.seed) >>> 0) || 1;
+  const seedUsed = config.seed;
   const random = createJointScenarioPrng(seedUsed);
   const accountIds = config.accounts.map((account) => account.accountId);
   const firmIds = [...new Set(config.accounts.map((account) => account.firm.firmId))];
@@ -336,6 +359,7 @@ export function runPathDependentPortfolioMonteCarlo(
   const firmSurvivors: Record<string, number> = Object.fromEntries(firmIds.map((id) => [id, 0]));
   const grossPnlValues: number[] = [];
   const realizedPayoutValues: number[] = [];
+  const grossDebitValues: number[] = [];
   const payoutOpportunityValues: number[] = [];
   const peakOpportunityValues: number[] = [];
   const externalCapitalValues: number[] = [];
@@ -449,6 +473,7 @@ export function runPathDependentPortfolioMonteCarlo(
 
     grossPnlValues.push(grossTradingPnl);
     realizedPayoutValues.push(realizedPayout);
+    grossDebitValues.push(lifecycle.totalGrossAccountDebitUsd);
     payoutOpportunityValues.push(contractualOpportunity);
     peakOpportunityValues.push(lifecycle.peakContractualPayoutOpportunityUsd);
     externalCapitalValues.push(requiredExternalCapital);
@@ -471,6 +496,7 @@ export function runPathDependentPortfolioMonteCarlo(
         externalCapitalRequiredUsd: requiredExternalCapital,
         grossTradingPnlUsd: grossTradingPnl,
         realizedPayoutUsd: realizedPayout,
+        grossAccountDebitUsd: lifecycle.totalGrossAccountDebitUsd,
         contractualPayoutOpportunityUsd: contractualOpportunity,
         portfolioSurvived,
         portfolioStopReason: lifecycle.portfolioStopReason,
@@ -496,6 +522,7 @@ export function runPathDependentPortfolioMonteCarlo(
     ),
     expectedGrossTradingPnlUsd: mean(grossPnlValues),
     expectedRealizedPayoutUsd: mean(realizedPayoutValues),
+    expectedGrossAccountDebitUsd: mean(grossDebitValues),
     payoutReceiptAssumption: 'explicit_realized_cash_only',
     cashAccountingDisclosure: 'Only explicit validated realizedPayoutUsd is booked as payout cash; realizedCashInflowUsd is a separate non-payout external inflow. Trading account equity/P&L is not external cash. Aggregate inflows without transaction identity cannot be reliably deduplicated.',
     realizedPayoutProbability: realizedPayoutCount / config.iterations,

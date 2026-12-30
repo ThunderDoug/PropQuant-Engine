@@ -97,22 +97,22 @@ describe('B-07 · MonteCarlo displayModel (puro)', () => {
     assert.equal(kpi.p95Outlay, formatUsd(summary.p95MaxBrokerOutlayUsd));
     assert.equal(kpi.expectedNetIsPositive, summary.expectedNetUsd >= 0);
     assert.equal(kpi.negativeOutcomeIsLow, summary.negativeOutcomeRatePct <= 5);
-    // Ciclo F · B: rótulo honesto (sem EV enganoso) + divulgação da população.
-    // R1: o rótulo do modo legado passa a nomear "1º Payout" — nenhum número
-    // é exibido sem dizer QUAL estimativa ele representa.
-    assert.equal(kpi.expectedNetLabel, 'Média do Líquido (1º Payout · runs terminais)');
-    assert.match(kpi.statDisclosure, /200 de 200 runs terminais/);
-    assert.match(kpi.statDisclosure, /censurados/);
+    // R3.5: o rótulo nomeia a população válida e o receipt, não apenas o rótulo
+    // terminal do path. Este golden não tem incompletos, portanto é terminal_only.
+    assert.equal(kpi.expectedNetLabel, 'Média do Líquido (1º Receipt · paths válidos terminais)');
+    assert.match(kpi.statDisclosure, /200 de 200 paths válidos terminais/);
+    assert.doesNotMatch(kpi.statDisclosure, /censurados exclu/);
+    assert.match(kpi.payoutPopulationDisclosure, /Paths com 1º receipt/);
     assert.match(kpi.payoutSuccessPct, /^\d+\.\d%$/);
     assert.match(kpi.avgDays, /^\d+\.\dd$/);
   });
 
   it('flags de contrato (unverifiedWarnings) viram os avisos corretos', () => {
-    // Fxify Expert: warning real (base do teto não verificada — B-04/Q-09).
-    const fxify = DEFAULT_PROP_FIRMS_2026.find((f) => f.id === 'fxify-futures-expert-50k');
-    assert.ok(fxify);
-    const validation = validateFirmContract(fxify);
-    assert.ok(validation.unverifiedWarnings.length > 0, 'fxify deve ter warnings');
+    // UProfit DAY: warning real (SafetyNet sem confirmação para a DAY 2.0).
+    const uprofit = DEFAULT_PROP_FIRMS_2026.find((f) => f.id === 'uprofit-day-eod-50k');
+    assert.ok(uprofit);
+    const validation = validateFirmContract(uprofit);
+    assert.ok(validation.unverifiedWarnings.length > 0, 'uprofit deve ter warnings');
 
     const disp = buildContractWarningDisplay(validation.unverifiedWarnings);
     assert.equal(disp.show, true);
@@ -188,17 +188,17 @@ describe('B-07 · Arbitrage notices (flags de contrato → banners)', () => {
     assert.ok(missing.missing.message.includes('Daily Loss na Avaliação'));
     assert.ok(missing.missing.message.includes('Revise os valores manualmente'));
 
-    // Contrato completo mas com warnings (fxify, B-04) → banner de estimativas.
-    const fxify = DEFAULT_PROP_FIRMS_2026.find((f) => f.id === 'fxify-futures-expert-50k');
-    assert.ok(fxify);
-    const unverified = buildArbitrageContractNotices(validateFirmContract(fxify));
+    // Contrato completo mas com warnings (uprofit, SafetyNet) → banner de estimativas.
+    const uprofit = DEFAULT_PROP_FIRMS_2026.find((f) => f.id === 'uprofit-day-eod-50k');
+    assert.ok(uprofit);
+    const unverified = buildArbitrageContractNotices(validateFirmContract(uprofit));
     assert.equal(unverified.unverified.show, true);
     assert.ok(
       unverified.unverified.message.endsWith(
         'confirme as regras no site do firmante antes de operar.'
       )
     );
-    assert.equal(unverified.missing.show, false, 'fxify não tem campos críticos ausentes');
+    assert.equal(unverified.missing.show, false, 'uprofit não tem campos críticos ausentes');
   });
 
   it('B-13: aviso de hedge perfeito é sempre exibido (Q-06)', () => {

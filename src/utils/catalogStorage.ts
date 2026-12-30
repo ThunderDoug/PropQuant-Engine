@@ -14,16 +14,19 @@ export const STORAGE_KEYS = {
   firms: 'propquant_firms_2026_v1',
   firmsCatalogVersion: 'propquant_firms_catalog_v2',
   simulations: 'propquant_simulations_v1',
+  /** Cenários salvos ilegíveis, um JSON por linha (não descarta). */
+  simulationsCorruptBackup: 'propquant_simulations_v1_corrupt',
   /** aba History — envelope versionado `{version, records[]}`. */
   history: 'propquant_history_v1',
   /** Backup do bruto quando o JSON do histórico está corrompido (não descarta). */
   historyCorruptBackup: 'propquant_history_v1_corrupt',
 } as const;
 
-// Stage C consumiu a v4 (presets LucidPro entram no catálogo base);
-// a próxima migração de catálogo (Stage D) usará v5. A v4 não foi liberada, e
-// -v4 difere de -v3 e do -v3.1 da Topstep: quem tem um deles salvo é migrado.
-export const CURRENT_CATALOG_VERSION = '2026-nov-contractual-v4';
+// Stage C consumiu a v4 (presets LucidPro entram no catálogo base). A v5 troca as
+// regras de piso, saque e DD de 10 presets oficiais; sem ela, quem já salvou a v4
+// (prévias) seguiria com as regras antigas. A v6 não muda nenhum valor: troca a
+// evidência de UProfit DAY 50K, FXIFY Expert 50K e Apex 25K. Nenhuma foi liberada.
+export const CURRENT_CATALOG_VERSION = '2026-nov-contractual-v6';
 
 export interface CatalogMigrationResult {
   firms: PropFirmPreset[];

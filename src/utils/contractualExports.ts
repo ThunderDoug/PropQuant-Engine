@@ -14,6 +14,7 @@ import { rateEconomicViability, rateHedging, rateFirm, type FirmRatings } from '
 import type { SavedSimulation } from '../types/quant';
 import { BASE_CATALOG } from '../data/catalogBase';
 import { CURRENT_CATALOG_VERSION } from './catalogStorage';
+import { PAYOUT_CASH_DISCLOSURE, payoutCashFromKeyOutputs, type PayoutCashFigures } from './payoutCash';
 import {
   SIMULATION_DATA_CLASSIFICATION_LABELS,
   UNCERTAINTY_REGISTER,
@@ -29,21 +30,30 @@ export interface ClassifiedSimulation extends SavedSimulation {
   dataClassification: typeof SIMULATION_DATA_CLASSIFICATION;
   /** Econômica, contratual e de execução, separadas; o hedge é sempre simulado. */
   ratings: FirmRatings;
+  /** Médias por jornada do Monte Carlo salvo; `null` se o registro não as tem. */
+  payoutCash: PayoutCashFigures | null;
+  payoutCashDisclosure: string;
 }
 
 /** Anota cada simulação com sua classificação (aditivo — campos originais intactos). */
 export function classifySimulations(simulations: SavedSimulation[]): ClassifiedSimulation[] {
-  return simulations.map((sim) => ({
+  return simulations.map((sim) => {
+    const rawActivationFee = sim.arbitrageInputs.activationFeeUsd;
+    const activationFee = rawActivationFee == null || !Number.isFinite(rawActivationFee) ? null : rawActivationFee;
+    return {
     ...sim,
     dataClassification: SIMULATION_DATA_CLASSIFICATION,
     ratings: {
       ...rateEconomicViability(
-        sim.arbitrageInputs.evaluationFeeUsd + (sim.arbitrageInputs.activationFeeUsd ?? 0),
+        activationFee === null ? null : sim.arbitrageInputs.evaluationFeeUsd + activationFee,
         sim.arbitrageInputs.drawdownUsd,
       ),
       ...rateHedging(firmIdFromName(sim.firmName)),
     },
-  }));
+      payoutCash: payoutCashFromKeyOutputs(sim.keyOutputs),
+      payoutCashDisclosure: PAYOUT_CASH_DISCLOSURE,
+    };
+  });
 }
 
 export interface ExportedScenarioClassification {
