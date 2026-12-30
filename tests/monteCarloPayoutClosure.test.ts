@@ -25,7 +25,13 @@ import { PAID_AGAIN_AFTER_CLOSURE, RUNS_BEFORE_CLOSURE } from './fixtures/monteC
 
 const FTMO = 'ftmo-1step-50k-cfd';
 const FXIFY = 'fxify-futures-expert-50k';
+const APEX_25K = 'apex-25k-eod';
+const APEX_50K = 'apex-50k-eod-pa';
+const UPROFIT_25K = 'uprofit-25k-eod';
 const CLOSED_BY_PAYOUT = 'post_payout_drawdown_breached';
+// Não fabricamos taxas desconhecidas nem drawdown Funded ausente.
+const SIMULATION_EXCLUSIONS = [APEX_25K, APEX_50K, UPROFIT_25K];
+const SIMULABLE_PRESETS = BASE_CATALOG.filter((firm) => !SIMULATION_EXCLUSIONS.includes(firm.id));
 
 const cents = (value: number) => Math.round(value * 100) / 100;
 const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
@@ -166,16 +172,29 @@ test('a comparação com o piso é a do pregão: tocar já encerra', () => {
   assert.equal(isClosedByPayout(0.1 + 0.2, 0.3), true, 'erro de ponto flutuante não reabre a conta');
 });
 
-test('o encerramento pelo saque não cobra perda de trading (R3.6)', () => {
+test('a closure pelo saque não duplica drawdown; o stop de trading mantém a perda', () => {
   const inputs = { hedgeFactorMode: 'include_dd' as const };
   const noHedge = { hedgeDuringFunded: false };
   const { runs, summary } = fourteenWins(funded(FTMO), 358, noHedge, inputs);
-  // 4.510,80 recebidos − 500 de taxa. O drawdown NÃO é cobrado: o buffer foi
-  // retirado pelo saque, não perdido no mercado (ver cashIdentity.ts).
+  // O recebimento líquido é 4.510,80 e a taxa é 500. O débito bruto de 5.012 já
+  // reduziu o equity; o piso violado pelo saque não é uma nova perda de trading.
   for (const { netUsd } of runs) assert.equal(netUsd, 4010.8);
   const firstOnly = fourteenWins(funded(FTMO), 358, { ...noHedge, journeyMode: 'first_payout' }, inputs).summary;
   assert.equal(summary.avgNetAtFirstPayoutUsd, firstOnly.avgNetAtFirstPayoutUsd);
-  assert.equal(summary.expectedNetUsd, firstOnly.expectedNetUsd);
+
+  // Um stop de trading de um dia continua usando a semântica R1: mirror +1.500
+  // e dedução do drawdown de 5.000, sem criar um payout ou um offset.
+  const stopped = runMonteCarloSimulation(funded(FTMO), arbitrage(funded(FTMO), {
+    payoutGrossProfitUsd: 5012, hedgeFactorMode: 'include_dd',
+  }), 1, {
+    ...COLLECT, maxDays: 15, sizingMode: 'dd_max_meta_dias', minDaysDivisor: 14,
+    winRatePct: 5, fundedWinRatePct: 50,
+  });
+  const firstLoss = stopped.runLedgers!.find((ledger) =>
+    ledger.dailyPnlUsd.length === 1 && ledger.payouts.length === 0 &&
+    ledger.terminalReason?.endsWith('breached'));
+  assert.ok(firstLoss, 'precisa de um stop de trading de um dia');
+  assert.equal(stopped.runNets![stopped.runLedgers!.indexOf(firstLoss)]!, -3500);
 });
 
 test('no modo first_payout nada muda: o 1º saque aprovado já encerrava o run', () => {
@@ -302,9 +321,22 @@ test('o lifecycle contratual fecha as mesmas contas, no mesmo saque e pelo mesmo
 // Todos os presets
 // ---------------------------------------------------------------------------
 
-test('nos 60 presets, só mudam os runs que um saque encerrou', () => {
-  assert.deepEqual(Object.keys(RUNS_BEFORE_CLOSURE), BASE_CATALOG.map((f) => f.id));
+test('nos presets simuláveis, só mudam os runs que um saque encerrou', () => {
+  assert.equal(
+    Object.keys(RUNS_BEFORE_CLOSURE).some((id) => SIMULATION_EXCLUSIONS.includes(id) && id !== UPROFIT_25K),
+    false,
+    'presets com taxas incompletas não podem ter golden Monte Carlo',
+  );
+  const expectedIds = SIMULABLE_PRESETS.map((f) => f.id);
+  assert.deepEqual(
+    Object.keys(RUNS_BEFORE_CLOSURE).filter((id) => !SIMULATION_EXCLUSIONS.includes(id)),
+    expectedIds,
+  );
+  assert.throws(() => randomRuns(APEX_25K), /Taxa de Ativação Funded/, 'Apex 25K não inventa a taxa ausente');
+  assert.throws(() => randomRuns(APEX_50K), /Taxa de Ativação Funded/, 'Apex 50K não inventa a taxa ausente');
+  assert.throws(() => randomRuns(UPROFIT_25K), /Drawdown Máximo \(Funded\)/, 'UProfit 25K não inventa o drawdown ausente');
   for (const [id, before] of Object.entries(RUNS_BEFORE_CLOSURE)) {
+    if (SIMULATION_EXCLUSIONS.includes(id)) continue;
     const { runLedgers, runNets } = randomRuns(id);
     const closed = runLedgers!.flatMap((l, i) => (l.terminalReason === CLOSED_BY_PAYOUT ? [i] : []));
     assert.deepEqual(closed, before.closedByPayout, id);
@@ -316,10 +348,10 @@ test('nos 60 presets, só mudam os runs que um saque encerrou', () => {
   }
 });
 
-test('nos 60 presets, uma conta encerrada não opera nem recebe, e os totais fecham', () => {
+test('nos presets simuláveis com taxas conhecidas, uma conta encerrada não opera nem recebe, e os totais fecham', () => {
   let closedRuns = 0;
   let laterPayoutClosures = 0;
-  for (const { id } of BASE_CATALOG) {
+  for (const { id } of SIMULABLE_PRESETS) {
     const firm = funded(id);
     const followsIntradayPeak = firm.fundedRules.maxDrawdown.methodology.startsWith('trailing_intraday');
     const summary = randomRuns(id);
@@ -356,7 +388,9 @@ test('nos 60 presets, uma conta encerrada não opera nem recebe, e os totais fec
     assert.equal(summary.avgAssumedPaidNetPayoutUsd, cents(sum(ledgers.map(netReceipts)) / 100), id);
     assert.equal(summary.avgEndingTradingEquityUsd, cents(sum(ledgers.map((l) => l.endingTradingEquityUsd)) / 100), id);
   }
-  assert.equal(closedRuns, 114);
+  // 125 no livro anterior menos os 4 encerramentos do Apex 50K, agora excluído
+  // por ter taxa de ativação desconhecida; o Apex 25K já estava excluído.
+  assert.equal(closedRuns, 121);
   assert.ok(laterPayoutClosures > 20, 'há contas encerradas no 2º saque ou depois, com o histórico inteiro');
 });
 

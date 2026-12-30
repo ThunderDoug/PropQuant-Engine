@@ -1,5 +1,9 @@
 # Phase 4 — Prioritized Backlog
 
+> **R3.5 status:** B-14/Q-08 is superseded for `first_payout` by the receipt and
+> all-valid-path policy in `r35-first-payout-receipt-correction.md`; the backlog
+> text below is retained as history.
+
 > Consolida as evidências das Phases 0–3 num backlog único, classificado pela escala
 > pedida: **P0** resultados incorretos/falhas sérias de integridade · **P1** funcionalidade
 > crítica ausente · **P2** fraquezas de confiabilidade/arquitetura · **P3** UX/reportagem ·

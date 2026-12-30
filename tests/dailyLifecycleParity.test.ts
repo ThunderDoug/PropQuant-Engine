@@ -90,6 +90,33 @@ const entries = (path: Day[]): DailyTradeEntry[] =>
 
 const netPnl = (e: DailyTradeEntry) => cents(e.mesaPnlUsd - (e.commissionAndFeesUsd ?? 0));
 
+/**
+ * Espelho do hedge pela regra do motor diário: a perda espelhada para no limite
+ * de liquidação do dia (menor entre espaço até o piso e DLL). Sem o cap, o dia
+ * em que a conta fecha somaria hedge sobre uma perda que a mesa nunca realizou.
+ */
+function brokerMirrorByDay(input: Inputs, ents: DailyTradeEntry[]): number[] {
+  const firm = fundedPreset(input);
+  const rule = firm.fundedRules.maxDrawdown;
+  const ddLimit = rule.amountUsd.value ?? firm.maxDrawdownUsd;
+  const dll = firm.fundedRules.dailyLossLimit.amountUsd.value ?? 0;
+  const factor = input.hedgeFactor ?? 0;
+  let equity = firm.accountSize;
+  let peak = equity;
+  let cumulative = 0;
+  return ents.map((entry) => {
+    const pnl = netPnl(entry);
+    const floorBefore = computePhaseDrawdownFloor(firm.accountSize, ddLimit, rule, peak, false);
+    const room = Math.max(1, equity - floorBefore);
+    const cap = dll > 0 ? Math.min(room, dll) : room;
+    const mirrored = pnl < 0 ? -Math.min(-pnl, cap) : pnl;
+    cumulative = cents(cumulative - cents(mirrored * factor));
+    equity += pnl;
+    peak = Math.max(peak, equity);
+    return cumulative;
+  });
+}
+
 const runDaily = (input: Inputs, path: Day[]) =>
   runDailySimulation(
     entries(path),
@@ -127,7 +154,8 @@ type Override = Partial<LifecycleAccountConfig> & { path?: Partial<LifecycleScen
 
 function runLifecycle(input: Inputs, path: Day[], receiptOnLastDayUsd?: number, override: Override = {}) {
   const { path: pathOverride, ...account } = override;
-  let brokerPnl = 0;
+  const ents = entries(path);
+  const mirrorByDay = brokerMirrorByDay(input, ents);
   return runContractualLifecycleSimulation({
     accounts: [{
       accountId: 'A',
@@ -138,9 +166,9 @@ function runLifecycle(input: Inputs, path: Day[], receiptOnLastDayUsd?: number, 
       hedgeDuringFunded: input.hedgeDuringFunded ?? true,
       ...account,
     }],
-    scenarios: entries(path).map((entry, i) => {
+    scenarios: ents.map((entry, i) => {
       const dailyPnlUsd = netPnl(entry);
-      if (input.hedgeDuringFunded ?? true) brokerPnl = cents(brokerPnl - cents(dailyPnlUsd * (input.hedgeFactor ?? 0)));
+      const brokerPnl = input.hedgeDuringFunded ?? true ? mirrorByDay[i]! : 0;
       return {
         scenarioId: `d${i}`,
         accounts: {
@@ -175,9 +203,9 @@ function lifecycleFirstPayout(input: Inputs, path: Day[], override?: Override): 
   const result = runLifecycle(input, cut, amount, override);
   const terminal = result.terminalAccounts.A!;
   // O lifecycle só conhece o recebido; hedge e taxas são os mesmos dados de entrada.
-  const pnl = entries(cut).slice(0, result.steps.length).map(netPnl);
+  const mirrorByDay = brokerMirrorByDay(input, entries(cut));
   const brokerPnl = (input.hedgeDuringFunded ?? true)
-    ? pnl.reduce((sum, value) => sum - cents(value * (input.hedgeFactor ?? 0)), 0)
+    ? (mirrorByDay[result.steps.length - 1] ?? 0)
     : 0;
   return {
     day: offered < 0 ? null : offered + 1,
@@ -394,17 +422,20 @@ test('perda diária e drawdown encerram a conta antes do saque nos dois motores'
   // FXIFY não tem limite diário: a mesma excursão não impede o saque.
   assert.equal(assertSame({ preset: FXIFY }, lastDay({ mesaPnlUsd: 300, intradayAdverseOffsetUsd: 1500 })).day, 14);
   // Drawdown: parar US$ 1 acima do piso permite sacar no próximo dia bom; tocar nele encerra.
+  // FTMO 1-Step é a exceção documentada ("drops below"): exatamente no piso NÃO
+  // encerra — por isso o caso dela fecha um centavo abaixo; -800 exato paga.
   const drops = {
     [FTMO]: (lastLoss: number) => [...days(13, 450), -1400, -1400, -1400, lastLoss, 450],
     // Pico de 51.300: o piso está em 48.800, ainda abaixo da trava de 50.000.
     [FXIFY]: (lastLoss: number) => [...days(13, 100), lastLoss, ...days(10, 250)],
   };
-  for (const [preset, atFloor, equityUsd] of [[FTMO, -800, 50_850], [FXIFY, -2500, 48_800]] as const) {
+  assert.equal(assertSame({ preset: FTMO }, drops[FTMO](-800)).day, drops[FTMO](0).length);
+  for (const [preset, atFloor, equityUsd, oneAbove] of [[FTMO, -800.01, 50_849.99, -799.99], [FXIFY, -2500, 48_800, -2499]] as const) {
     for (const requireHedgeCoverage of [false, true]) {
       const input = { preset, requireHedgeCoverage };
       const closed = assertBlocked(input, drops[preset](atFloor));
       assert.deepEqual([closed.accountClosed, closed.endingEquityUsd], [true, equityUsd]);
-      assert.equal(assertSame(input, drops[preset](atFloor + 1)).day, drops[preset](0).length);
+      assert.equal(assertSame(input, drops[preset](oneAbove)).day, drops[preset](0).length);
     }
   }
 });

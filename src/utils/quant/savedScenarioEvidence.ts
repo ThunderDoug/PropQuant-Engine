@@ -20,7 +20,11 @@ import {
 // Monte Carlo, a conta que o próprio saque deixa no piso ou abaixo dele; a r10
 // recomeça ou trava o piso da funded como diz o contrato em 9 presets (e corrige
 // valores em outros campos de alguns): post-payout-drawdown-contractual-verification.md.
-export const ENGINE_VERSION = 'r10-2026-12-23';
+// R3.5 muda a evidência de first-payout success e a população estatística;
+// R3.6 separa o caixa externo do resultado econômico de stop e corrige a closure
+// pelo saque. R3.7 fail-closed numeric validation também torna resultados de
+// entradas malformadas não comparáveis com snapshots anteriores.
+export const ENGINE_VERSION = 'r37-2026-12-23';
 
 /** Aviso quando os resultados vêm de versões diferentes do motor; `null` = mesma versão. */
 export function getEngineMismatchNotice(a?: string | null, b: string | null | undefined = ENGINE_VERSION): string | null {
@@ -39,11 +43,28 @@ function getRuleCaveatNotice(a: SavedSnapshot, b: SavedSnapshot): string | null 
   return `As regras não têm a mesma certeza nos dois cenários. A: ${textA}. B: ${textB}.`;
 }
 
-/** Avisos para dois cenários salvos no histórico: motor diferente e regras com certeza diferente. */
+function getRecordedReceiptAssumption({ snapshot }: SavedSnapshot): string | undefined {
+  const evidence = snapshot.evidence as
+    | { payoutReceiptAssumption?: unknown }
+    | undefined;
+  const outputs = snapshot.outputs as
+    | { monteCarlo?: { payoutReceiptAssumption?: unknown } }
+    | undefined;
+  const value = evidence?.payoutReceiptAssumption ?? outputs?.monteCarlo?.payoutReceiptAssumption;
+  return typeof value === 'string' ? value : undefined;
+}
+
+/** Avisos para dois cenários salvos no histórico: motor, regras e evidência de receipt. */
 export function getScenarioComparisonNotice(a: SavedSnapshot, b: SavedSnapshot): string | null {
   const engine = ({ snapshot }: SavedSnapshot) =>
     (snapshot.evidence as { engineVersion?: string | null } | undefined)?.engineVersion ?? null;
   const notices = [getEngineMismatchNotice(engine(a), engine(b)), getRuleCaveatNotice(a, b)];
+  const assumptions = [getRecordedReceiptAssumption(a), getRecordedReceiptAssumption(b)];
+  if (assumptions.some((value) => value !== undefined) && assumptions[0] !== assumptions[1]) {
+    notices.push(
+      `A evidência de receipt não é comparável: A=${assumptions[0] ?? 'não registrada'}; B=${assumptions[1] ?? 'não registrada'}.`,
+    );
+  }
   return notices.filter(Boolean).join(' ') || null;
 }
 
@@ -67,10 +88,21 @@ export interface McContextSnapshot {
   hedgeDuringFunded: boolean;
   funded101Enabled: boolean;
   independentSeeds: number;
+  /** R3.5 metadata; optional so pre-R3.5 snapshots remain readable. */
+  payoutReceiptAssumption?: MonteCarloSummary['payoutReceiptAssumption'];
+  cashAccountingDisclosure?: string;
+  statPopulation?: MonteCarloSummary['statPopulation'];
+  statSampleSize?: number;
+  invalidCount?: number;
+  payoutSuccessDenominator?: number;
+  payoutCount?: number;
+  incompleteCount?: number;
 }
 
 export interface KeyOutputsSnapshot {
   expectedNetUsd: number;
+  /** Ausente em snapshots anteriores à R3.6; nunca deriva dele o caixa. */
+  expectedExternalCashNetUsd?: number;
   meanCi95LowUsd: number;
   meanCi95HighUsd: number;
   payoutSuccessRatePct: number;
@@ -79,6 +111,12 @@ export interface KeyOutputsSnapshot {
   avgDaysToFinish: number;
   avgMaxBrokerOutlayUsd: number;
   executionCostPerDayUsd: number;
+  /** R3.5 · numerator, valid denominator and population accounting. */
+  payoutCount: number;
+  incompleteCount: number;
+  invalidCount: number;
+  payoutSuccessDenominator: number;
+  statSampleSize: number;
   /** Saques por jornada, em média. Ausentes em registros anteriores à r8. */
   avgAssumedPaidNetPayoutUsd?: number;
   avgGrossAccountDebitUsd?: number;
@@ -156,6 +194,9 @@ export function buildCalibrationSnapshot(): CalibrationSnapshot {
 export function buildKeyOutputs(summary: MonteCarloSummary): KeyOutputsSnapshot {
   return {
     expectedNetUsd: summary.expectedNetUsd,
+    ...(summary.expectedExternalCashNetUsd === undefined
+      ? {}
+      : { expectedExternalCashNetUsd: summary.expectedExternalCashNetUsd }),
     meanCi95LowUsd: summary.meanCi95LowUsd,
     meanCi95HighUsd: summary.meanCi95HighUsd,
     payoutSuccessRatePct: summary.payoutSuccessRatePct,
@@ -164,6 +205,11 @@ export function buildKeyOutputs(summary: MonteCarloSummary): KeyOutputsSnapshot 
     avgDaysToFinish: summary.avgDaysToFinish,
     avgMaxBrokerOutlayUsd: summary.avgMaxBrokerOutlayUsd,
     executionCostPerDayUsd: summary.executionCostPerDayUsd,
+    payoutCount: summary.payoutCount ?? 0,
+    incompleteCount: summary.incompleteCount ?? 0,
+    invalidCount: summary.invalidCount ?? 0,
+    payoutSuccessDenominator: summary.payoutSuccessDenominator ?? summary.numRuns ?? 0,
+    statSampleSize: summary.statSampleSize ?? summary.numRuns ?? 0,
     avgAssumedPaidNetPayoutUsd: summary.avgAssumedPaidNetPayoutUsd,
     avgGrossAccountDebitUsd: summary.avgGrossAccountDebitUsd,
     avgEndingTradingEquityUsd: summary.avgEndingTradingEquityUsd,
@@ -194,13 +240,29 @@ export function captureSavedEvidence(input: {
   summary?: MonteCarloSummary | null;
   datasetRef?: SavedEvidenceBundle['datasetRef'];
 }): SavedEvidenceBundle {
+  const summary = input.summary;
+  const summaryContext: McContextSnapshot | Record<string, unknown> = summary
+    ? {
+        payoutReceiptAssumption: summary.payoutReceiptAssumption,
+        cashAccountingDisclosure: summary.cashAccountingDisclosure,
+        statPopulation: summary.statPopulation,
+        statSampleSize: summary.statSampleSize ?? summary.numRuns ?? 0,
+        invalidCount: summary.invalidCount ?? 0,
+        payoutSuccessDenominator: summary.payoutSuccessDenominator ?? summary.numRuns ?? 0,
+        payoutCount: summary.payoutCount ?? 0,
+        incompleteCount: summary.incompleteCount ?? 0,
+      }
+    : {};
+  const hasContext = input.mcContext !== undefined || summary != null;
   return {
     evidenceStatus: 'captured',
     engineVersion: ENGINE_VERSION,
     registryVersion: PROVENANCE_REGISTRY_VERSION,
     calibrationSnapshot: buildCalibrationSnapshot(),
-    mcContext: input.mcContext as McContextSnapshot | undefined,
-    keyOutputs: input.summary ? buildKeyOutputs(input.summary) : undefined,
+    mcContext: hasContext
+      ? ({ ...(input.mcContext ?? {}), ...summaryContext } as McContextSnapshot)
+      : undefined,
+    keyOutputs: summary ? buildKeyOutputs(summary) : undefined,
     datasetRef: input.datasetRef,
   };
 }

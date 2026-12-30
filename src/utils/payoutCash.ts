@@ -9,10 +9,10 @@ import type { DailySimulationSummary, MonteCarloSummary } from '../types/quant';
 export const PAYOUT_CASH_DISCLOSURE =
   'O débito bruto do saque sai do equity de trading da conta da mesa. O recebimento líquido é o que sobra ao trader ' +
   'depois do split e da tarifa: entra no caixa externo e nunca aumenta o equity de trading. ' +
-  'Os saques são premissa do modelo (pagos quando elegíveis), não transferências observadas. ' +
-  'Caixa líquido = recebimentos líquidos + reembolso de taxa − taxas pagas + o resultado do hedge espelho (com o próprio sinal) − perda de trading ' +
-  'cobrada no encerramento; essa perda só existe quando o mercado consome o drawdown (stop de trading) — um saque que ' +
-  'encerra a conta não é perda de trading e não é cobrado por ela.';
+  'O resultado líquido de caixa externo inclui recebimentos, reembolsos e resultado do hedge, menos taxas, mas não inclui ' +
+  'o ajuste econômico de um stop de trading. Registros antigos sem essa decomposição ficam indisponíveis. ' +
+  'Os saques são premissas do modelo, não transferências observadas: na simulação diária são assumidos pela elegibilidade; ' +
+  'no Monte Carlo, o sucesso do 1º payout exige um receipt reservado no ledger.';
 
 export const PORTFOLIO_CASH_DISCLOSURE =
   'O débito bruto do saque sai do equity de trading da conta da mesa. O recebimento líquido entra no caixa externo e ' +
@@ -25,7 +25,7 @@ export interface PayoutCashFigures {
   scope: 'mc_mean_per_run' | 'daily_total';
   grossAccountDebitUsd: number | null;
   netPayoutReceiptUsd: number | null;
-  /** Resultado no caixa externo: recebimentos e hedge, menos taxas. */
+  /** Resultado líquido no caixa externo; não inclui ajuste econômico de stop. */
   externalCashNetUsd: number | null;
   endingTradingEquityUsd: number | null;
 }
@@ -49,7 +49,9 @@ function fromMonteCarlo(result: Fields): PayoutCashFigures {
     grossAccountDebitUsd: usd(result.avgGrossAccountDebitUsd),
     // Registros antigos só têm `avgGrossPayoutsReceivedUsd`, que apesar do nome é líquido.
     netPayoutReceiptUsd: usd(result.avgAssumedPaidNetPayoutUsd) ?? usd(result.avgGrossPayoutsReceivedUsd),
-    externalCashNetUsd: usd(result.expectedNetUsd),
+    // expectedNetUsd pode incluir o ajuste econômico de um stop de trading.
+    // Sem a nova decomposição, não há como separar caixa de resultado econômico.
+    externalCashNetUsd: usd(result.expectedExternalCashNetUsd),
     endingTradingEquityUsd: usd(result.avgEndingTradingEquityUsd),
   };
 }
@@ -59,7 +61,7 @@ function fromDaily(result: Fields): PayoutCashFigures {
     scope: 'daily_total',
     grossAccountDebitUsd: usd(result.payoutsGrossDebitedTotalUsd),
     netPayoutReceiptUsd: usd(result.payoutsReceivedTotalUsd),
-    externalCashNetUsd: usd(result.finalNetOutcomeUsd),
+    externalCashNetUsd: usd(result.externalCashNetUsd),
     endingTradingEquityUsd: usd(result.endingTradingEquityUsd),
   };
 }

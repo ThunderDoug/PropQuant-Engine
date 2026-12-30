@@ -40,7 +40,6 @@ import { runMonteCarloSimulation } from '../src/utils/quant/monteCarlo';
 import { generateRandomTrajectory } from '../src/utils/quant/trajectories';
 import { runPortfolioSurvivalAnalysis } from '../src/utils/portfolioSurvivalEngine';
 import { ContractIncompleteError } from '../src/utils/quant/errors';
-import { InputValidationError } from '../src/utils/quant/inputValidation';
 import { DEFAULT_PROP_FIRMS_2026 } from '../src/data/propFirms2026';
 import { BASE_CATALOG } from '../src/data/catalogBase';
 import type { ArbitrageInputs, DailyLossRule, PropFirmPreset } from '../src/types/quant';
@@ -109,8 +108,11 @@ test('G2 · computePhaseDrawdownFloor: static/trailing/locked com math exato', (
   assert.equal(computePhaseDrawdownFloor(50_000, 2000, locked as never, 90_000), 50_100);
   const floorCap = computePhaseDrawdownFloor(50_000, 2000, locked as never, 1e9);
   assert.equal(floorCap, 50_100, 'locked nunca excede o lockCap');
-  // dd ≤ 0 tratado como 1 (safeDd) — nunca vira floor >= abertura por dd 0.
-  assert.equal(computePhaseDrawdownFloor(50_000, 0, staticRule as never, 50_000), 49_999);
+  // A zero drawdown limit is rejected rather than silently changed to $1.
+  assert.throws(
+    () => computePhaseDrawdownFloor(50_000, 0, staticRule as never, 50_000),
+    /ddLimit/
+  );
 });
 
 test('G2 · evaluateFloorBreach: threshold exato (<=) e base por metodologia', () => {
@@ -990,23 +992,19 @@ test('G11 · entradas inválidas não geram NaN nem aprovação indevida', () =>
   ]) {
     assert.ok(Number.isFinite(v), `campo finito (got ${v})`);
   }
-  // R3.7 · dia com NaN não vira breach indevido NEM summary "plausível": a
-  // simulação é recusada com erro de campo (antes o NaN atravessava o motor e
-  // só não virava aprovação por acidente).
+  // A malformed daily entry is rejected explicitly instead of producing a
+  // NaN summary or being silently converted into a trading outcome.
   assert.throws(
-    () =>
-      runDailySimulation(
-        [{ id: 'n', mesaPnlUsd: Number.NaN, intradayPeakOffsetUsd: 0 }],
-        firm,
-        arb,
-        1,
-        false,
-        undefined,
-        false
-      ),
-    (e: unknown) =>
-      e instanceof InputValidationError &&
-      e.issues.some((i) => i.field === 'entries[0].mesaPnlUsd' && i.code === 'not_finite'),
+    () => runDailySimulation(
+      [{ id: 'n', mesaPnlUsd: Number.NaN, intradayPeakOffsetUsd: 0 }],
+      firm,
+      arb,
+      1,
+      false,
+      undefined,
+      false
+    ),
+    /entries\[0\]\.mesaPnlUsd/
   );
 });
 

@@ -1,5 +1,11 @@
 # R1 · Monte Carlo — Semântica do Resultado Econômico & Correção
 
+> **R3.5 supersession (2026-12-23):** the reproductions, goldens and censorship
+> policy below are historical. For current `first_payout` behavior, see
+> `r35-first-payout-receipt-correction.md`: booked receipts define success and
+> valid interim paths remain in the statistical population. Lifecycle behavior
+> is unchanged.
+
 > **Escopo:** resolver o achado crítico do Ciclo H §4.1 (headline `expectedNet`
 > anti-monotônico em relação ao win rate) investigando a causa raiz **antes** de
 > alterar código, definindo o estimador com precisão matemática e corrigindo o

@@ -5,6 +5,10 @@ Base: `897ffabe367ab14c494ed7e4af3ccc0b7c789a21`. Branch: `arena/44f79cb6-propqu
 This is a technical correction: the Monte Carlo now obeys the drawdown rule already written in each preset at the moment of a payout. It does not verify that the preset describes the firm's contract. For the two presets that motivated the work it probably does not (see "Contract evidence").
 
 > **Update, engine `r10`.** The FTMO and FXIFY floors, and seven others, were later checked against official pages and corrected: see `post-payout-drawdown-contractual-verification.md`. The rule in this document still applies, but with the corrected presets no payout closes an account in the setup below. The numbers here describe the `r9` presets, which the tests keep in a fixture.
+>
+> **R3.5 update:** lifecycle multi-receipt continuation and post-payout closure economics are unchanged. First-payout mode now stops after every booked receipt, including an allowed uncovered receipt. Aggregation counts a receipt followed by a stop or an explicitly open/interim outcome as receipt evidence; it does not infer a receipt from the terminal label alone. See `r35-first-payout-receipt-correction.md`.
+>
+> **R3.6 update (2026-12-23):** payout-induced closure no longer receives the generic trading-stop drawdown charge. The gross debit remains in trading equity and the validated net receipt remains in external cash; the floor/terminal classification is unchanged. Genuine trading stops retain their existing economic stop adjustment. New cash fields are `externalCashNetUsd` / `expectedExternalCashNetUsd`; the saved-evidence engine version is `r36-2026-12-23`. See `r36-payout-closure-accounting.md` for the identity and reconciliation. The table below records the current rule; its earlier historical examples are superseded only on this accounting point.
 
 ## Defect and cause
 
@@ -29,7 +33,6 @@ A payout debits its gross amount from the account, while the drawdown floor stay
 
 - *At the floor counts.* This is the existing rule of the engines: `evaluateFloorBreach` uses `<=`, a Stage G test fixes the exact threshold, and the lifecycle engine already used `<=` after a payout.
 - *Which floor.* The one the next day would use: the real peak, which a payout does not lower, plus the first-payout lock where the preset has one.
-- *Accounting of the closure (R3.6).* Closing the account by its own payout adds **no** trading loss: the buffer was withdrawn, not lost, and the profit that produced the withdrawal is already the mirror leg's loss. The consolidated net of a run closed this way equals its net at the payout, and equals the same events replayed in `first_payout` mode or in the daily engine. Only a trading stop charges the drawdown.
 - *Other endings keep their rule.* Daily loss and drawdown during trading are unchanged. If the payout is also the last one the firm publishes, the run still ends as `Jornada Concluída`. In `first_payout` mode the run still ends as `Aprovado para Saque`.
 
 A closed run ends on the payout day, so there are no later days, P&L, qualifying days, payout evaluations or receipts. It keeps its payout history, gross debits, net receipts and ending equity.
@@ -39,8 +42,8 @@ A closed run ends on the payout day, so there are no later days, P&L, qualifying
 | `status` | `Reprovado (Stop)`, counted in `stopInFundedCount` |
 | `terminalReason` (new) | `post_payout_drawdown_breached`, the lifecycle engine's code |
 | `closedByPayoutCount` (new, summary) | also shown in the Monte Carlo table, the AI context and saved history |
-| Final net | **not** charged the drawdown (corrected by R3.6): the account was closed by a transfer, not by a trading loss — see `r36-payout-closure-accounting.md` |
-| Net at first payout | the same number, because no trading loss is charged on the payout day |
+| Final net | before R3.6, `include_dd` charged the drawdown as for every other stop; after R3.6, `post_payout_drawdown_breached` adds no trading-stop charge |
+| Net at first payout | taken before any genuine trading-stop charge; payout-induced closure therefore has the same value in both modes |
 
 The comparison is one function, `isClosedByPayout`, used by the Monte Carlo and the lifecycle engine. Daily does not need it: its first approved payout ends the run, and its uncovered payouts require $50 of room. The path-dependent Monte Carlo runs on the lifecycle engine, which already closed these accounts.
 

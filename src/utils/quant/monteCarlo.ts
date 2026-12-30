@@ -8,11 +8,24 @@ import {
   capDailyLossAtLimit,
   computeIntradayWorstEquity,
   computeWorstDailyLossUsd,
+  dailyLossProfitBasisUsd,
   evaluateDailyBreach,
   evaluateFloorBreach,
+  resolveBaseDailyLossLimitUsd,
   resolveDailyLossLimitUsd,
 } from './daily';
-import { ContractIncompleteError } from './errors';
+import { ContractIncompleteError, QuantInputValidationError } from './errors';
+import {
+  assertEnum,
+  assertFiniteNumber,
+  assertFiniteResult,
+  assertMonteCarloWorkBudget,
+  validateArbitrageInputs,
+  validateFirmNumericInputs,
+  validateRandomSimulationOptions,
+  MAX_MONTE_CARLO_RUNS,
+  MAX_MONTE_CARLO_HORIZON_DAYS,
+} from './validation.ts';
 import {
   allowsUncoveredPayout,
   evaluateConsistency,
@@ -21,19 +34,6 @@ import {
   hasReachedPayoutLimit,
 } from './eligibility';
 import { afterPayoutCycle } from './payoutCycle.ts';
-import {
-  describeIntradayPeakSource,
-  isIntradayDrawdownMethodology,
-  SYNTHETIC_INTRADAY_PEAK,
-  syntheticIntradayPeakOffsetUsd,
-  type IntradayPeakSource,
-} from './intradayPeak.ts';
-import { assertNoInputIssues, resolveMonteCarloInputs } from './inputValidation.ts';
-import {
-  PAYOUT_INDUCED_CLOSURE_REASON,
-  chargedTradingLossUsd,
-  consolidatedNetCashUsd,
-} from './cashIdentity';
 import type {
   ArbitrageInputs,
   JourneyPhase,
@@ -46,6 +46,7 @@ import type {
   MonteCarloTerminalReason,
   PayoutCycleHistory,
   PropFirmPreset,
+  RandomSizingMode,
   SoftBreachEvent,
 } from '../../types/quant.ts';
 import type { RandomSimulationOptions } from './trajectories';
@@ -65,8 +66,8 @@ export interface MonteCarloOptions extends RandomSimulationOptions {
    *   ciclo contratual) até STOP ou horizonte fixo `maxDays`; o headline
    *   `expectedNetUsd` passa a ser o líquido acumulado INCONDICIONAL da
    *   jornada de vida sobre todos os runs.
-   * - 'first_payout' (legado): termina no 1º payout aprovado (semântica
-   *   congelada nos goldens B-01/B-02/F/G).
+   * - 'first_payout' (R3.5): termina no 1º receipt reservado; paths
+   *   incompletos continuam explícitos na agregação como valores interim.
    */
   journeyMode?: 'first_payout' | 'lifecycle';
   /**
@@ -111,6 +112,8 @@ export interface MonteCarloRunOutcome {
   stoppedInFunded: boolean;
   passedEval: boolean;
   finalNetUsd: number;
+  /** Caixa líquido antes do ajuste econômico de um stop de trading. */
+  externalCashNetUsd?: number;
   daysTaken: number;
   maxBrokerOutlayUsd: number;
   series: number[];
@@ -124,43 +127,187 @@ export interface MonteCarloRunOutcome {
   /** R1 · líquido consolidado no momento do 1º payout (null se nenhum). */
   netAtFirstPayoutUsd?: number | null;
   terminalReason?: MonteCarloTerminalReason | null;
-  /** R3.10 · dias do run em que o pico intradiário SINTÉTICO foi usado. */
-  syntheticIntradayPeakDays?: number;
-  /** R3.10 · soma desses picos em USD (informativo; nunca entra no caixa). */
-  syntheticIntradayPeakSumUsd?: number;
+}
+
+/**
+ * R3.5 · A elegibilidade não é um recebimento. A evidência de sucesso é o
+ * evento efetivamente reservado por `bookPayout`: a contagem/ledger de saques ou
+ * um valor de recebimento/débito explicitamente informado. O status terminal é
+ * usado para classificação da jornada, não para inventar uma receipt.
+ */
+function hasPayoutReceipt(res: MonteCarloRunOutcome): boolean {
+  // An explicit count is authoritative, including zero. Monetary fields are a
+  // fallback for older fixtures that did not record the count; they must not
+  // resurrect a path explicitly marked as having no payout.
+  if (res.payoutsCount !== undefined) return res.payoutsCount > 0;
+  return (res.payoutsReceivedUsd ?? 0) > 0 || (res.payoutsGrossDebitedUsd ?? 0) > 0;
+}
+
+/** Validate the numeric/structural evidence used by either aggregation mode. */
+function assertValidOutcome(
+  res: MonteCarloRunOutcome | null | undefined,
+  field: string,
+  firstPayout: boolean,
+): asserts res is MonteCarloRunOutcome {
+  if (!res || typeof res !== 'object' || Array.isArray(res)) {
+    throw new QuantInputValidationError(field, 'must be a Monte Carlo outcome object', res);
+  }
+  assertFiniteNumber(`${field}.id`, res.id, { integer: true, min: 0 });
+  const statuses = firstPayout
+    ? ['Em Andamento', 'Aprovado para Saque', 'Reprovado (Stop)']
+    : [
+        'Em Andamento',
+        'Aprovado para Saque',
+        'Reprovado (Stop)',
+        'Limite de Saques Atingido',
+        'Jornada Concluída',
+      ];
+  assertEnum(`${field}.status`, res.status, statuses);
+  for (const key of ['stoppedInEval', 'stoppedInFunded', 'passedEval'] as const) {
+    if (typeof res[key] !== 'boolean') {
+      throw new QuantInputValidationError(`${field}.${key}`, 'must be a boolean', res[key]);
+    }
+  }
+  assertFiniteNumber(`${field}.finalNetUsd`, res.finalNetUsd);
+  assertFiniteNumber(`${field}.daysTaken`, res.daysTaken, { integer: true, min: 0 });
+  assertFiniteNumber(`${field}.maxBrokerOutlayUsd`, res.maxBrokerOutlayUsd, { min: 0 });
+  if (!Array.isArray(res.series)) {
+    throw new QuantInputValidationError(`${field}.series`, 'must be an array of finite numbers', res.series);
+  }
+  for (let index = 0; index < res.series.length; index++) {
+    assertFiniteNumber(`${field}.series[${index}]`, res.series[index]);
+  }
+  if (res.payoutsCount !== undefined) {
+    assertFiniteNumber(`${field}.payoutsCount`, res.payoutsCount, { integer: true, min: 0 });
+  }
+  for (const key of ['payoutsReceivedUsd', 'payoutsGrossDebitedUsd', 'endingTradingEquityUsd'] as const) {
+    if (res[key] !== undefined) {
+      assertFiniteNumber(`${field}.${key}`, res[key], { min: 0 });
+    }
+  }
+  if (res.netAtFirstPayoutUsd != null) {
+    assertFiniteNumber(`${field}.netAtFirstPayoutUsd`, res.netAtFirstPayoutUsd);
+  }
+  if (res.externalCashNetUsd !== undefined) {
+    assertFiniteNumber(`${field}.externalCashNetUsd`, res.externalCashNetUsd);
+  }
+  if (
+    firstPayout &&
+    res.payoutsCount === 0 &&
+    ((res.payoutsReceivedUsd ?? 0) !== 0 || (res.payoutsGrossDebitedUsd ?? 0) !== 0)
+  ) {
+    throw new QuantInputValidationError(field, 'has contradictory zero-payout and monetary receipt evidence', res);
+  }
+  // A terminal approved status is not, by itself, proof of a booked receipt in
+  // first-payout mode. Lifecycle retains its legacy terminal classification.
+  if (firstPayout && res.status === 'Aprovado para Saque' && !hasPayoutReceipt(res)) {
+    throw new QuantInputValidationError(field, 'approved status has no booked payout receipt', res);
+  }
+}
+
+function isValidFirstPayoutOutcome(
+  res: MonteCarloRunOutcome | null | undefined
+): res is MonteCarloRunOutcome {
+  try {
+    assertValidOutcome(res, 'result', true);
+    return true;
+  } catch (error) {
+    if (error instanceof QuantInputValidationError) return false;
+    throw error;
+  }
+}
+
+/** Select the requested first-payout paths without inventing missing results. */
+function selectValidFirstPayoutResults(
+  results: readonly MonteCarloRunOutcome[],
+  requestedCount: number
+): MonteCarloRunOutcome[] {
+  const selected: MonteCarloRunOutcome[] = [];
+  for (let index = 0; index < requestedCount; index++) {
+    const result = results[index];
+    if (isValidFirstPayoutOutcome(result)) selected.push(result);
+  }
+  return selected;
 }
 
 /**
  * B-14 (Q-08) — Agrega os resultados do MC:
- * - contagens/rates (stop, payout, censurados, evalPass, negativos) sobre
- *   TODOS os runs;
- * - distribuições (média, mediana, p10/p90, min/max, avgDays, outlay,
- *   histograma, curva diária, IC) sobre a população estatística do modo:
- *   · 'lifecycle': runs TERMINAIS (todo run termina por construção);
- *   · 'first_payout': TODOS os runs (incondicional) — R3.5. Censurar por
- *     horizonte excluía do numerador da média justamente os runs que não
- *     receberam payout, enquanto a taxa de sucesso já usava todos os runs:
- *     duas populações para o mesmo fenômeno.
- * - samplePaths mantém todos (ilustração com rótulo de status).
- *
- * R3.5 · CONTRATO DE SUCESSO DO 1º PAYOUT (fonte única de verdade):
- *   sucesso ≡ o run registrou ≥1 RECEIPT no ledger de payouts
- *   (`payoutsCount > 0`, i.e. `payouts.length > 0`).
- *   - Elegibilidade contratual NÃO é sucesso (nem recebimento): só conta
- *     quando o payout é efetivamente booked e debitado da conta;
- *   - o ledger é a evidência: `payoutCount` = nº de ledgers com ≥1 payout;
- *   - em 'first_payout' o run é terminal no 1º receipt, então todo sucesso
- *     tem exatamente 1 payout; runs censurados/stop nunca contam como
- *     sucesso, mas permanecem na população estatística.
+ * - lifecycle preserva B-14: distribuições sobre runs terminais, com fallback
+ *   para todos quando não há terminal;
+ * - first_payout (R3.5) usa todos os paths válidos solicitados, inclusive o
+ *   líquido interim de runs incompletos; inválidos/ausentes são contados e
+ *   nunca viram zero;
+ * - receipt evidence, não o rótulo terminal, determina payoutCount; stop e
+ *   incomplete podem coexistir com um receipt e permanecem visíveis;
+ * - samplePaths contém os paths válidos agregados (com rótulo de status).
  */
 export function aggregateMonteCarloRuns(
   results: readonly MonteCarloRunOutcome[],
   opts: { numRuns: number; longestDay: number; journeyMode?: 'first_payout' | 'lifecycle' }
 ) {
+  if (typeof opts !== 'object' || opts === null || Array.isArray(opts)) {
+    throw new QuantInputValidationError('opts', 'must be an aggregation options object', opts);
+  }
+  if (!Array.isArray(results)) {
+    throw new QuantInputValidationError('results', 'must be an array of Monte Carlo outcomes', results);
+  }
+  const requestedCount = assertFiniteNumber('opts.numRuns', opts.numRuns, {
+    integer: true,
+    min: 0,
+    max: MAX_MONTE_CARLO_RUNS,
+  });
   const { longestDay } = opts;
-  // R1 · default legado preserva bit-a-bit a política B-14 (goldens congelados).
+  assertFiniteNumber('opts.longestDay', longestDay, {
+    integer: true,
+    min: 0,
+    max: MAX_MONTE_CARLO_HORIZON_DAYS,
+  });
+  assertMonteCarloWorkBudget(Math.max(requestedCount, results.length), longestDay);
+  // A agregação direta mantém o default legado; runMonteCarloSimulation passa
+  // explicitamente 'lifecycle' por padrão.
   const journeyMode = opts.journeyMode ?? 'first_payout';
+  assertEnum('opts.journeyMode', journeyMode, ['first_payout', 'lifecycle']);
   const isLifecycle = journeyMode === 'lifecycle';
+  if (isLifecycle && requestedCount !== results.length) {
+    throw new QuantInputValidationError(
+      'opts.numRuns',
+      'must equal results.length for lifecycle aggregation',
+      requestedCount,
+    );
+  }
+  // R3.5 · first_payout reconciles every requested path. Invalid or missing
+  // outcomes are counted explicitly and never converted into zero cash flows.
+  const candidates = isLifecycle ? results : results.slice(0, requestedCount);
+  if (isLifecycle) {
+    for (let index = 0; index < results.length; index++) {
+      assertValidOutcome(results[index], `results[${index}]`, false);
+    }
+  }
+  const aggregatedResults = isLifecycle
+    ? results
+    : selectValidFirstPayoutResults(results, requestedCount);
+  // Extra outcomes are not silently ignored: they are reported as invalid
+  // input along with malformed and missing requested paths.
+  const invalidCandidateCount = isLifecycle ? 0 : candidates.length - aggregatedResults.length;
+  const missingCount = isLifecycle ? 0 : Math.max(0, requestedCount - results.length);
+  const excessCount = isLifecycle ? 0 : Math.max(0, results.length - requestedCount);
+  const invalidCount = invalidCandidateCount + missingCount + excessCount;
+  if (
+    aggregatedResults.length === 0 &&
+    (requestedCount > 0 || results.length > 0)
+  ) {
+    // A requested but empty/invalid population has no statistical result. The
+    // completely empty direct-aggregation sentinel remains a legacy API case;
+    // simulation entry points require at least one run.
+    throw new QuantInputValidationError(
+      'results',
+      `aggregateMonteCarloRuns: ${journeyMode} has 0 valid paths ` +
+        `(invalid=${invalidCandidateCount}, missing=${missingCount}, excess=${excessCount}); ` +
+        'no statistical result was produced',
+      results.length,
+    );
+  }
+  const payoutSuccessDenominator = isLifecycle ? results.length : aggregatedResults.length;
   let stopInEvalCount = 0;
   let stopInFundedCount = 0;
   let closedByPayoutCount = 0;
@@ -176,20 +323,11 @@ export function aggregateMonteCarloRuns(
   let sumNetReceipts = 0;
   let sumGrossDebits = 0;
   let sumEndingEquity = 0;
-  // R3.9 · contas AINDA ABERTAS no horizonte: o caixa realizado não inclui
-  // valor terminal; o equity delas é registrado à parte (informativo) e NUNCA
-  // somado ao caixa.
-  let openAtHorizonCount = 0;
-  let openFundedAtHorizonCount = 0;
-  let sumOpenEquity = 0;
-  // R3.10 · pico intradiário sintético: dias e soma, para publicar a premissa.
-  let syntheticIntradayPeakDays = 0;
-  let syntheticIntradayPeakSumUsd = 0;
 
   let positiveOutcomeCount = 0;
   let zeroOutcomeCount = 0;
 
-  for (const res of results) {
+  for (const res of aggregatedResults) {
     if (res.finalNetUsd < 0) negativeOutcomeCount++;
     else if (res.finalNetUsd > 0) positiveOutcomeCount++;
     else zeroOutcomeCount++;
@@ -199,21 +337,11 @@ export function aggregateMonteCarloRuns(
     sumGrossDebits += res.payoutsGrossDebitedUsd ?? 0;
     sumEndingEquity += res.endingTradingEquityUsd ?? 0;
     if (res.terminalReason === 'post_payout_drawdown_breached') closedByPayoutCount++;
-    syntheticIntradayPeakDays += res.syntheticIntradayPeakDays ?? 0;
-    syntheticIntradayPeakSumUsd += res.syntheticIntradayPeakSumUsd ?? 0;
-
-    // R3.9 · aberta no horizonte = chegou ao fim da jornada sem stop
-    // ('Jornada Concluída' em lifecycle, 'Em Andamento' em first_payout).
-    const openAtHorizon = res.status === 'Jornada Concluída' || res.status === 'Em Andamento';
-    if (openAtHorizon) {
-      openAtHorizonCount++;
-      if (res.passedEval) openFundedAtHorizonCount++;
-      sumOpenEquity += res.endingTradingEquityUsd ?? 0;
-    }
 
     if (isLifecycle) {
-      // Evento de payout (pode coexistir com stop no mesmo run).
-      if ((res.payoutsCount ?? 0) > 0) {
+      // Evento de payout (pode coexistir com stop no mesmo run). Use the same
+      // receipt evidence as first_payout; multi-payout counting stays separate.
+      if (hasPayoutReceipt(res)) {
         payoutCount++;
         sumNetAtFirstPayout += res.netAtFirstPayoutUsd ?? res.finalNetUsd;
       }
@@ -228,30 +356,29 @@ export function aggregateMonteCarloRuns(
         incompleteCount++;
       }
     } else {
-      // R3.5 · first_payout: sucesso = EVENTO de receipt (ledger), não a
-      // classificação terminal. Elegibilidade sem recebimento nunca conta.
-      if ((res.payoutsCount ?? 0) > 0) {
+      // R3.5 · success is the receipt event, not the terminal label. A stop
+      // can follow a receipt (post-payout closure), and a legacy open outcome
+      // can still carry one; both remain visible in their own counts.
+      if (hasPayoutReceipt(res)) {
         payoutCount++;
         sumPayoutNet += res.finalNetUsd;
+        sumNetAtFirstPayout += res.netAtFirstPayoutUsd ?? res.finalNetUsd;
       }
       if (res.status === 'Reprovado (Stop)') {
         sumStopNet += res.finalNetUsd;
         if (res.stoppedInFunded) stopInFundedCount++;
         else stopInEvalCount++;
-      } else if (res.status !== 'Aprovado para Saque') {
+      } else if (res.status === 'Em Andamento') {
         incompleteCount++;
       }
     }
   }
 
-  // População estatística por modo (R3.5).
-  // - lifecycle: terminais = stop + jornada concluída no horizonte (100% dos
-  //   runs por construção); fallback para todos se nada terminar.
-  // - first_payout: TODOS os runs. A média/percentis/IC passam a descrever a
-  //   MESMA população do denominador da taxa de sucesso (numRuns); runs
-  //   censurados entram pelo líquido interim do horizonte — nunca são
-  //   excluídos em silêncio.
-  const terminalRuns = results.filter(
+  // Lifecycle keeps B-14's terminal-only population. First-payout uses every
+  // valid requested path, including an explicitly incomplete interim value;
+  // invalid/missing/excess paths are reported by invalidCount, never silently
+  // dropped. The label describes the actual sample, not the invalid count.
+  const terminalRuns = aggregatedResults.filter(
     (r) =>
       r.status === 'Aprovado para Saque' ||
       r.status === 'Reprovado (Stop)' ||
@@ -260,10 +387,22 @@ export function aggregateMonteCarloRuns(
   const statRuns = isLifecycle
     ? terminalRuns.length > 0
       ? terminalRuns
-      : [...results]
-    : [...results];
+      : [...aggregatedResults]
+    : aggregatedResults;
   const statNets = statRuns.map((r) => r.finalNetUsd);
   const statOutlays = statRuns.map((r) => r.maxBrokerOutlayUsd);
+  // Never infer external cash from the economic result: a genuine trading stop
+  // may have subtracted drawdown after the cash ledger was complete. Legacy
+  // hand-built outcomes without this field stay unknown instead of becoming 0.
+  const hasExternalCashDecomposition = statRuns.length > 0 && statRuns.every(
+    (run) => typeof run.externalCashNetUsd === 'number' && Number.isFinite(run.externalCashNetUsd)
+  );
+  const expectedExternalCashNetUsd = hasExternalCashDecomposition
+    ? roundCurrency(
+        statRuns.reduce((acc, run) => acc + (run.externalCashNetUsd as number), 0) /
+          Math.max(1, statRuns.length)
+      )
+    : undefined;
 
   const sortedNets = [...statNets].sort((a, b) => a - b);
   const sortedOutlays = [...statOutlays].sort((a, b) => a - b);
@@ -289,12 +428,6 @@ export function aggregateMonteCarloRuns(
   const p95MaxBrokerOutlayUsd = roundCurrency(getQuantile(sortedOutlays, 0.95));
 
   const stopCount = stopInEvalCount + stopInFundedCount;
-  const avgOpenAccountTradingEquityUsd =
-    openAtHorizonCount > 0 ? roundCurrency(sumOpenEquity / openAtHorizonCount) : 0;
-  const avgSyntheticIntradayPeakOffsetUsd =
-    syntheticIntradayPeakDays > 0 ? roundCurrency(syntheticIntradayPeakSumUsd / syntheticIntradayPeakDays) : 0;
-  const intradayPeakSource: IntradayPeakSource =
-    syntheticIntradayPeakDays > 0 ? SYNTHETIC_INTRADAY_PEAK.source : 'not_applicable';
   const avgPayoutNetUsd = payoutCount > 0
     ? roundCurrency((isLifecycle ? sumNetAtFirstPayout : sumPayoutNet) / payoutCount)
     : 0;
@@ -324,8 +457,8 @@ export function aggregateMonteCarloRuns(
     });
   }
 
-  const sortedResults = [...results].sort((a, b) => a.finalNetUsd - b.finalNetUsd);
-  const sampleCount = Math.min(24, Math.max(1, sortedResults.length));
+  const sortedResults = [...aggregatedResults].sort((a, b) => a.finalNetUsd - b.finalNetUsd);
+  const sampleCount = Math.min(24, sortedResults.length);
   const samplePaths: MonteCarloSamplePath[] = [];
   for (let i = 0; i < sampleCount; i++) {
     const idx =
@@ -374,38 +507,48 @@ export function aggregateMonteCarloRuns(
     }
   }
 
+  const populationDenominator = isLifecycle ? results.length : statRuns.length;
+  const payoutSuccessRatePct = roundTo(
+    (payoutCount / Math.max(1, payoutSuccessDenominator)) * 100,
+    2
+  );
+  const statPopulation = isLifecycle
+    ? terminalRuns.length > 0
+      ? ('terminal_only' as const)
+      : ('all_runs_fallback' as const)
+    : terminalRuns.length === 0
+      ? ('all_runs_fallback' as const)
+      : incompleteCount > 0
+        ? ('all_runs' as const)
+        : ('terminal_only' as const);
+
   return {
     stopInEvalCount,
     stopInFundedCount,
     closedByPayoutCount,
     stopCount,
     payoutCount,
+    payoutSuccessRatePct,
     incompleteCount,
+    invalidCount,
+    payoutSuccessDenominator,
     completedAtHorizonCount,
-    openAtHorizonCount,
-    openFundedAtHorizonCount,
-    avgOpenAccountTradingEquityUsd,
-    syntheticIntradayPeakDays,
-    avgSyntheticIntradayPeakOffsetUsd,
-    intradayPeakSource,
-    intradayPeakModelDisclosure: describeIntradayPeakSource(intradayPeakSource),
     avgNetAtFirstPayoutUsd: payoutCount > 0
-      ? roundCurrency((isLifecycle ? sumNetAtFirstPayout : sumPayoutNet) / payoutCount)
+      ? roundCurrency(sumNetAtFirstPayout / payoutCount)
       : null,
-    avgPayoutsPerRun: roundTo(sumPayoutsPerRun / Math.max(1, results.length), 4),
-    avgAssumedPaidNetPayoutUsd: roundCurrency(sumNetReceipts / Math.max(1, results.length)),
-    avgGrossPayoutsReceivedUsd: roundCurrency(sumNetReceipts / Math.max(1, results.length)),
-    avgGrossAccountDebitUsd: roundCurrency(sumGrossDebits / Math.max(1, results.length)),
-    avgEndingTradingEquityUsd: roundCurrency(sumEndingEquity / Math.max(1, results.length)),
+    avgPayoutsPerRun: roundTo(sumPayoutsPerRun / Math.max(1, populationDenominator), 4),
+    avgAssumedPaidNetPayoutUsd: roundCurrency(sumNetReceipts / Math.max(1, populationDenominator)),
+    avgGrossPayoutsReceivedUsd: roundCurrency(sumNetReceipts / Math.max(1, populationDenominator)),
+    avgGrossAccountDebitUsd: roundCurrency(sumGrossDebits / Math.max(1, populationDenominator)),
+    avgEndingTradingEquityUsd: roundCurrency(sumEndingEquity / Math.max(1, populationDenominator)),
     statSampleSize: statRuns.length,
-    statPopulation: isLifecycle
-      ? terminalRuns.length > 0
-        ? ('terminal_only' as const)
-        : ('all_runs_fallback' as const)
-      : ('all_runs' as const),
+    statPopulation,
     evalPassedCount,
     negativeOutcomeCount,
     expectedNetUsd,
+    ...(expectedExternalCashNetUsd === undefined
+      ? {}
+      : { expectedExternalCashNetUsd }),
     medianNetUsd,
     p10NetUsd,
     p25NetUsd,
@@ -436,77 +579,113 @@ export function runMonteCarloSimulation(
   hedgeFactor: number,
   options: MonteCarloOptions = {}
 ): MonteCarloSummary {
+  validateFirmNumericInputs(firm);
   const contractValidation = validateFirmContract(firm);
   if (!contractValidation.isCompleteForSimulation) {
     throw new ContractIncompleteError(contractValidation.missingCriticalFields);
   }
-  const evalMinDays = firm.evaluationRules.minTradingDays.value ?? firm.minTradingDays;
+  validateArbitrageInputs(arbitrageInputs, { allowNullActivationFee: true });
+  if (arbitrageInputs.activationFeeUsd === null) {
+    throw new ContractIncompleteError([
+      'Taxa de Ativação Funded não informada; confirme explicitamente zero ou informe o valor',
+    ]);
+  }
+  validateRandomSimulationOptions(options);
+  assertFiniteNumber('hedgeFactor', hedgeFactor, { min: 0 });
+
+  // R1 · default 'lifecycle' (jornada de vida); goldens legados pinam 'first_payout'.
+  const journeyMode: 'first_payout' | 'lifecycle' = options.journeyMode ?? 'lifecycle';
+  const { next: sharedRand, seed: seedUsed } = createSeededPrng(options.seed);
+  const runSeedStrategy = options.runSeedStrategy ?? 'shared_stream';
+  // R3.7: no rounding or resource clamp. The supported range is enforced by
+  // validateRandomSimulationOptions and excess work is an explicit error.
+  const numRuns = options.numRuns ?? 1000;
+  const requireHedgeCoverageForPayout = options.requireHedgeCoverageForPayout ?? false;
+  const funded101Enabled = options.funded101Enabled ?? true;
+  const fundedContractMinDays = getFundedContractMinDays(firm);
   const hasExplicitFundedActiveDays =
-    (options.funded101Enabled ?? true) &&
-    options.fundedActiveDaysTarget !== undefined &&
-    options.fundedActiveDaysTarget !== null;
-  // R3.7 · Toda a resolução de entrada (e a rejeição de inválidos) vive em
-  // `inputValidation.ts`: nenhum valor é trazido para dentro da faixa em
-  // silêncio e nenhum inválido chega aos agregados. Padrões documentados e
-  // pisos contratuais voltam em `inputNotices` (divulgados, não escondidos).
-  const { inputs: resolved, issues: inputIssues } = resolveMonteCarloInputs(
-    firm,
-    arbitrageInputs,
-    hedgeFactor,
-    options,
-    { fundedContractMinDays: getFundedContractMinDays(firm) }
-  );
-  assertNoInputIssues(inputIssues);
-  const journeyMode = resolved.journeyMode;
-  const { next: sharedRand, seed: seedUsed } = createSeededPrng(resolved.seed);
-  const runSeedStrategy = resolved.runSeedStrategy;
-  const numRuns = resolved.numRuns;
-  const requireHedgeCoverageForPayout = resolved.requireHedgeCoverageForPayout;
-  const funded101Enabled = resolved.funded101Enabled;
-  const fundedActiveDaysTarget = resolved.fundedActiveDaysTarget;
-  const maxDays = resolved.maxDays;
-  const sizingMode = resolved.sizingMode;
-  const evalWinRate = resolved.winRatePct / 100;
-  const rr = resolved.rewardToRisk;
-  const daysDivisor = resolved.minDaysDivisor;
+    funded101Enabled && options.fundedActiveDaysTarget !== undefined;
+  const fundedActiveDaysTarget = hasExplicitFundedActiveDays
+    ? Math.max(fundedContractMinDays, options.fundedActiveDaysTarget!)
+    : fundedContractMinDays;
+  const defaultMaxDays = requireHedgeCoverageForPayout ? 90 : 50;
+  const scaledDefaultMaxDays =
+    fundedActiveDaysTarget > fundedContractMinDays
+      ? Math.max(defaultMaxDays, fundedActiveDaysTarget * 3)
+      : defaultMaxDays;
+  const maxDays = options.maxDays ?? scaledDefaultMaxDays;
+  assertFiniteNumber('options.maxDays', maxDays, {
+    integer: true,
+    min: 1,
+    max: 10_000,
+  });
+  assertMonteCarloWorkBudget(numRuns, maxDays);
+
+  const sizingMode: RandomSizingMode = options.sizingMode ?? 'dd_max_meta_dias';
+  // Percentages are probabilities on [0,100], including both boundaries.
+  const evalWinRate = (options.winRatePct ?? 58) / 100;
+  const rr = options.rewardToRisk ?? 0.75;
+  const evalMinDays = firm.evaluationRules.minTradingDays.value ?? firm.minTradingDays;
+  const daysDivisor = options.minDaysDivisor ?? Math.max(1, evalMinDays);
+  // Drawdown and risk are user/contract inputs, not values to be raised to an
+  // arbitrary dollar floor. The 20% fallback risk remains the existing default
+  // only when baseRiskUsd is absent.
   const evalDdLimit = arbitrageInputs.drawdownUsd;
-  const fundedDdContract = firm.fundedRules.maxDrawdown.amountUsd.value;
-  const fundedDdLimit =
-    typeof fundedDdContract === 'number' && Number.isFinite(fundedDdContract) && fundedDdContract > 0
-      ? fundedDdContract
-      : evalDdLimit;
-  const baseRisk = resolved.baseRiskUsd;
-  const hedgeDuringFunded = resolved.hedgeDuringFunded;
-  const protectDoubleLoss = resolved.protectDoubleLoss;
-  // R4 · custo de execução (default 0 = idealizado); validado em ≥ 0 (R3.7).
-  const executionCostPerDayUsd = resolved.executionCostPerDayUsd;
+  const fundedDdLimit = assertFiniteNumber(
+    'firm.fundedRules.maxDrawdown.amountUsd.value',
+    firm.fundedRules.maxDrawdown.amountUsd.value,
+    { min: 0, exclusiveMin: true },
+  );
+  const roundedFallbackRisk = Math.round(evalDdLimit * 0.2);
+  const fallbackRisk = roundedFallbackRisk > 0 ? roundedFallbackRisk : evalDdLimit * 0.2;
+  const baseRisk = options.baseRiskUsd ?? fallbackRisk;
+  assertFiniteNumber('options.baseRiskUsd', baseRisk, { min: 0, exclusiveMin: true });
+  const hedgeDuringFunded = options.hedgeDuringFunded ?? true;
+  const protectDoubleLoss = options.protectDoubleLoss ?? true;
+  // R4 · zero is an explicit idealized-cost scenario. Valid positive costs
+  // retain the established currency rounding; invalid values were rejected above.
+  const executionCostPerDayUsd = options.executionCostPerDayUsd === undefined
+    ? 0
+    : assertFiniteResult(
+        'options.executionCostPerDayUsd',
+        roundCurrency(options.executionCostPerDayUsd),
+      );
   const isFeeOnly = (arbitrageInputs.hedgeFactorMode ?? 'include_dd') === 'fee_only';
-  // Ausente-OPCIONAL herda o contrato (documentado + divulgado em notice);
-  // inválido já foi rejeitado acima — não existe mais substituição silenciosa.
-  const evalFee = arbitrageInputs.evaluationFeeUsd ?? firm.evaluationFeeUsd;
-  const activationFee = arbitrageInputs.activationFeeUsd ?? 0;
-  const addProfit = arbitrageInputs.additionalProfitUsd ?? 0;
+  const evalFee = arbitrageInputs.evaluationFeeUsd;
+  const activationFee = arbitrageInputs.activationFeeUsd;
+  if (activationFee === null) {
+    throw new ContractIncompleteError([
+      'Taxa de Ativação Funded inválida ou desconhecida; nenhuma taxa zero foi assumida',
+    ]);
+  }
+  const addProfit = arbitrageInputs.additionalProfitUsd;
   const refundAtPayoutNumber =
     firm.fundedRules.refundOnPayoutNumber?.value ?? (arbitrageInputs.refundOnFirstPayout ? 1 : null);
   const feeRefundAmount = evalFee;
-  const mcBillingCycles = Math.floor(arbitrageInputs.evaluationCycles ?? 1);
-  const subscriptionFeeUsd = roundCurrency((arbitrageInputs.monthlySubscriptionUsd ?? 0) * (mcBillingCycles - 1));
+  const mcBillingCycles = arbitrageInputs.evaluationCycles ?? 1;
+  const subscriptionFeeUsd = assertFiniteResult(
+    'arbitrageInputs.monthlySubscriptionUsd',
+    roundCurrency((arbitrageInputs.monthlySubscriptionUsd ?? 0) * (mcBillingCycles - 1)),
+  );
 
-  const fundedShortTarget = resolved.fundedShortTargetUsd;
-  const fundedStopMax = resolved.fundedStopMaxUsd;
-  const fundedWinRate = resolved.fundedWinRatePct / 100;
+  const fundedShortTarget = options.fundedShortTargetUsd ?? 150;
+  const fundedStopMax = options.fundedStopMaxUsd ?? Math.min(fundedDdLimit, fundedShortTarget * 10);
+  assertFiniteNumber('options.fundedShortTargetUsd', fundedShortTarget, { min: 0, exclusiveMin: true });
+  assertFiniteNumber('options.fundedStopMaxUsd', fundedStopMax, { min: 0, exclusiveMin: true });
+  const fundedWinRate = (options.fundedWinRatePct ?? 92) / 100;
   // B-02: excursão adversa intradiária (default 0 = histórico bit-idêntico).
-  const intradayAdverseOffsetUsd = resolved.intradayAdverseOffsetUsd;
+  const intradayAdverseOffsetUsd = options.intradayAdverseOffsetUsd ?? 0;
 
-  const phase1Target =
-    (firm.evaluationRules.phase1TargetUsd.value ?? firm.phase1TargetUsd) > 0
-      ? (firm.evaluationRules.phase1TargetUsd.value ?? firm.phase1TargetUsd)
+  // A contractual null means that the legacy/user target is absent; an
+  // explicit numeric zero remains zero rather than triggering a fallback.
+  const phase1ContractTarget = firm.evaluationRules.phase1TargetUsd.value;
+  const phase1Target = phase1ContractTarget !== null
+    ? phase1ContractTarget
+    : firm.phase1TargetUsd > 0
+      ? firm.phase1TargetUsd
       : arbitrageInputs.totalTargetUsd;
   const phase2Target = firm.evaluationRules.phase2TargetUsd.value ?? firm.phase2TargetUsd;
-  // Alvo de saque do sizing: meta contratual (funded101 desligado) ou 0 (o
-  // Funded 10:1 dimensiona por dia). O piso operacional de $100, quando se
-  // aplica, vem divulgado do resolvedor (R3.7).
-  const fundedTarget = resolved.fundedPayoutTargetUsd;
+  const fundedTarget = funded101Enabled ? 0 : arbitrageInputs.payoutGrossProfitUsd;
 
   const isInstant = firm.evaluationType === 'Instant' || (phase1Target <= 0 && phase2Target <= 0);
 
@@ -519,7 +698,7 @@ export function runMonteCarloSimulation(
     // qualquer cenário); default mantém o stream único legado bit-exato.
     const rand =
       runSeedStrategy === 'per_run'
-        ? createSeededPrng(((seedUsed + Math.imul(r + 1, 0x9e3779b9)) >>> 0) || 1).next
+        ? createSeededPrng((seedUsed + Math.imul(r + 1, 0x9e3779b9)) >>> 0).next
         : sharedRand;
     let currentPhase: JourneyPhase = isInstant ? 'Funded' : 'Fase 1';
     let status: JourneyStatus = 'Em Andamento';
@@ -538,7 +717,8 @@ export function runMonteCarloSimulation(
     let payoutsCount = 0;
     let payoutsReceivedTotalUsd = 0;
     let payoutsGrossDebitedTotalUsd = 0;
-    // Conta nova em cada run: não há ciclo anterior a declarar.
+    // Conta nova em cada run: zero denotes a known empty prior-cycle history.
+    // This is an absent optional value, not a fallback for supplied bad data.
     let cycleHistory: PayoutCycleHistory = {
       ...options.payoutCycleHistory,
       bestDayBeforeCycleUsd: options.payoutCycleHistory?.bestDayBeforeCycleUsd ?? 0,
@@ -552,9 +732,7 @@ export function runMonteCarloSimulation(
     let stoppedInFunded = false;
     let maxBrokerOutlayUsd = feesPaidCumulativeUsd;
     let finalNetUsd = -feesPaidCumulativeUsd;
-    // R3.10 · dias em que o pico intradiário SINTÉTICO foi usado e sua soma.
-    let syntheticIntradayPeakDays = 0;
-    let syntheticIntradayPeakSumUsd = 0;
+    let externalCashNetUsd = -feesPaidCumulativeUsd;
     let daysTaken = 0;
     const series: number[] = [];
     // B-01: o MC agora obedece breachMode soft com a MESMA semântica do daily
@@ -576,8 +754,15 @@ export function runMonteCarloSimulation(
         : firm.evaluationRules.dailyLossLimit;
       const activeDailyLoss = resolveDailyLossLimitUsd(
         activeDailyLossRule,
-        activeDailyLossRule.amountUsd.value ?? 0,
-        phaseHighWaterMark - firm.accountSize
+        resolveBaseDailyLossLimitUsd(
+          activeDailyLossRule,
+          `firm.${isFunded ? 'fundedRules' : 'evaluationRules'}.dailyLossLimit`,
+        ),
+        dailyLossProfitBasisUsd(
+          activeDailyLossRule,
+          phaseEquity - firm.accountSize,
+          phaseHighWaterMark - firm.accountSize
+        )
       );
       const isHedgeActiveToday = !isFunded || hedgeDuringFunded;
 
@@ -590,7 +775,10 @@ export function runMonteCarloSimulation(
         hasPaidOut,
         phaseHighestCloseUsd
       );
-      const remainingToFloorBefore = Math.max(10, phaseEquity - floorBefore);
+      const remainingToFloorBefore = Math.max(
+        10,
+        assertFiniteNumber('phaseEquity/floorBefore', phaseEquity - floorBefore, { min: 0 }),
+      );
       const effectiveLiquidationLoss =
         activeDailyLoss > 0
           ? Math.min(remainingToFloorBefore, activeDailyLoss)
@@ -658,20 +846,22 @@ export function runMonteCarloSimulation(
       }
 
       const isWin = rand() < (isFunded101Day ? fundedWinRate : evalWinRate);
-      let mesaPnlUsd = isWin ? tpUsd : -Math.min(slUsd, remainingToFloorBefore);
-      // R3.10 · a lista de metodologias vive em `intradayPeak.ts` (fonte única).
-      const isIntraday = isIntradayDrawdownMethodology(activeDdRule.methodology);
+      // strictBelowBreach: o piso é testado com a perda pretendida (sem o cap
+      // no espaço restante); tocar o piso pelo cap não encerra nesses contratos.
+      const uncappedMesaPnlUsd = isWin ? tpUsd : -slUsd;
+      // strictBelowBreach: a perda pretendida atravessa o piso (sem cap no
+      // espaço restante) — tocar exatamente o piso não encerra, cruzar encerra.
+      let mesaPnlUsd = isWin ? tpUsd : activeDdRule.strictBelowBreach ? -slUsd : -Math.min(slUsd, remainingToFloorBefore);
+      const isIntraday =
+        activeDdRule.methodology === 'trailing_intraday' ||
+        activeDdRule.methodology === 'trailing_intraday_locked';
       const isTrailing =
         isIntraday ||
         activeDdRule.methodology === 'trailing_eod' ||
         activeDdRule.methodology === 'trailing_eod_locked';
 
-      // R3.10 · PICO SINTÉTICO (premissa, não observação): U(0,25; 0,85) × TP do
-      // dia, extraído para `intradayPeak.ts`. O ramo `trailing_eod` abaixo NÃO
-      // entra no piso — o sorteio é mantido só para não deslocar o PRNG
-      // (reprodutibilidade bit-a-bit).
       const intradayPeakOffsetUsd = isIntraday
-        ? syntheticIntradayPeakOffsetUsd(tpUsd, rand)
+        ? Math.round(tpUsd * (0.25 + rand() * 0.6))
         : isWin
         ? Math.round(tpUsd * (0.05 + rand() * 0.15))
         : 0;
@@ -681,12 +871,14 @@ export function runMonteCarloSimulation(
         intradayAdverseOffsetUsd,
         openingFloatingPnlUsd: 0,
       });
-      mesaPnlUsd = capDailyLossAtLimit({
-        netPnlUsd: mesaPnlUsd,
-        dailyLossLimitUsd: activeDailyLoss,
-        remainingDrawdownUsd: remainingToFloorBefore,
-        worstDailyLossUsd: generatedWorstDailyLoss,
-      });
+      mesaPnlUsd = activeDdRule.strictBelowBreach
+        ? mesaPnlUsd
+        : capDailyLossAtLimit({
+            netPnlUsd: mesaPnlUsd,
+            dailyLossLimitUsd: activeDailyLoss,
+            remainingDrawdownUsd: remainingToFloorBefore,
+            worstDailyLossUsd: generatedWorstDailyLoss,
+          });
 
       // Same hedge mirror as runDailySimulation: on losing days the broker TP
       // executes at most at the day's stop/liquidation limit (slRiskDenominator),
@@ -717,10 +909,6 @@ export function runMonteCarloSimulation(
       let effectiveHwm = phaseHighWaterMark;
       if (isIntraday && intradayPeakOffsetUsd > 0) {
         effectiveHwm = Math.max(effectiveHwm, phaseEquity + intradayPeakOffsetUsd);
-        // R3.10 · só aqui o pico SINTÉTICO é de fato usado: o ramo `trailing_eod`
-        // sorteia um valor que nunca entra no piso (resíduo de PRNG) e não conta.
-        syntheticIntradayPeakDays += 1;
-        syntheticIntradayPeakSumUsd += intradayPeakOffsetUsd;
       }
 
       const nextEquity = phaseEquity + mesaPnlUsd;
@@ -747,7 +935,7 @@ export function runMonteCarloSimulation(
 
       const intradayWorstEquity = computeIntradayWorstEquity({
         openingEquityUsd: phaseEquity,
-        netMesaPnlUsd: mesaPnlUsd,
+        netMesaPnlUsd: activeDdRule.strictBelowBreach ? uncappedMesaPnlUsd : mesaPnlUsd,
         intradayAdverseOffsetUsd,
       });
       const activeDailyRule = isFunded
@@ -780,12 +968,13 @@ export function runMonteCarloSimulation(
       const violatedDaily = dailyBreach.isTerminalDailyBreach;
       const violatedFloor = evaluateFloorBreach({
         isIntradayMethodology: isIntraday,
-        nextEquityUsd: nextEquity,
+        nextEquityUsd: activeDdRule.strictBelowBreach ? phaseEquity + uncappedMesaPnlUsd : nextEquity,
         floorUsd,
         floorBeforeUsd: floorBefore,
         intradayWorstEquityUsd: intradayWorstEquity,
         intradayAdverseOffsetUsd: intradayAdverseOffsetUsd,
         realTimeBreach: activeDdRule.realTimeBreach,
+        strictBelowBreach: activeDdRule.strictBelowBreach,
       });
 
       if (violatedDaily || violatedFloor) {
@@ -872,18 +1061,6 @@ export function runMonteCarloSimulation(
             cycleHistory = afterPayoutCycle(cycleHistory, fundedSteps.map((s) => s.netMesaPnlUsd));
             fundedSteps = [];
           };
-          // R3.5 · contrato do 1º payout: o modo 'first_payout' termina no
-          // PRIMEIRO RECEIPT registrado no ledger — qualquer que tenha sido a
-          // rota de aprovação (elegibilidade contratual ou payout sem
-          // cobertura permitido por `allowsUncoveredPayout`). Sem isso, um
-          // run que recebia o payout pela rota sem cobertura reiniciava o
-          // ciclo e seguia vivo, recebendo vários payouts em um modo chamado
-          // "1º payout" e sendo depois contado como censurado — evento
-          // invisível para `payoutCount` (que olhava só o status terminal).
-          const terminateAtFirstPayout = () => {
-            status = 'Aprovado para Saque';
-            terminalReason = 'first_payout_approved';
-          };
           if (eligibility.isEligible) {
             bookPayout();
             if (journeyMode === 'lifecycle') {
@@ -892,7 +1069,8 @@ export function runMonteCarloSimulation(
               // STOP ou horizonte — subsequentes entram no líquido de vida.
               startNextPayoutCycle();
             } else {
-              terminateAtFirstPayout();
+              status = 'Aprovado para Saque';
+              terminalReason = 'first_payout_approved';
             }
           } else if (
             allowsUncoveredPayout(eligibility, requireHedgeCoverageForPayout, hedgeDuringFunded)
@@ -900,11 +1078,11 @@ export function runMonteCarloSimulation(
             bookPayout();
             if (journeyMode === 'lifecycle') {
               startNextPayoutCycle();
-            } else {
-              // R3.5 · mesmo evento terminal: um recebimento encerra a vida
-              // simulada neste modo (a rota de aprovação não muda o contrato).
-              terminateAtFirstPayout();
             }
+            // In first_payout, leave the status open until the existing
+            // post-payout closure check below. A covered approved payout keeps
+            // its legacy terminal behavior; an uncovered receipt still gets the
+            // same closure/economic check before the journey is finalized.
           }
           if (payoutOccurredToday && status === 'Em Andamento') {
             if (journeyMode === 'lifecycle' && hasReachedPayoutLimit(firm, payoutsCount, payoutsGrossDebitedTotalUsd)) {
@@ -919,41 +1097,41 @@ export function runMonteCarloSimulation(
                 phaseEquity,
                 computePhaseDrawdownFloor(
                   firm.accountSize, activeDdLimit, activeDdRule, phaseHighWaterMark, true, phaseHighestCloseUsd
-                )
+                ),
+                activeDdRule.strictBelowBreach
               )
             ) {
               status = 'Reprovado (Stop)';
               terminalReason = 'post_payout_drawdown_breached';
               stoppedInFunded = true;
             }
+            if (journeyMode === 'first_payout' && status === 'Em Andamento') {
+              status = 'Aprovado para Saque';
+              terminalReason = 'first_payout_approved';
+            }
           }
         }
       }
 
-      // R3.6 · identidade única do caixa (ver utils/quant/cashIdentity.ts).
-      // A perda de trading só é cobrada quando o mercado consumiu o buffer;
-      // um encerramento causado pelo próprio saque não é perda de trading.
-      const tradingLossCharge = chargedTradingLossUsd({
-        isStop: status === 'Reprovado (Stop)',
-        payoutInducedClosure: terminalReason === PAYOUT_INDUCED_CLOSURE_REASON,
-        feeOnlyHedge: isFeeOnly,
-        drawdownLimitUsd: activeDdLimit,
-      });
-      const combinedNet = consolidatedNetCashUsd({
-        netPayoutReceiptsUsd: payoutsReceivedTotalUsd,
-        feeRefundUsd: feeRefundReceivedUsd,
-        feesPaidUsd: feesPaidCumulativeUsd,
-        hedgeMirrorPnlUsd: brokerCumulativePnl,
-        tradingLossChargeUsd: tradingLossCharge,
-      });
-      // O saque só é booked em dias sem breach de trading, então a cobrança de
-      // perda é sempre 0 no dia do receipt: o líquido do 1º saque é o próprio
-      // caixa daquele dia (invariância do encerramento, R3.6).
+      let combinedNet =
+        payoutsReceivedTotalUsd + feeRefundReceivedUsd + brokerCumulativePnl - feesPaidCumulativeUsd;
+      externalCashNetUsd = roundCurrency(combinedNet);
+      // Antes da perda da conta: o líquido do 1º saque não muda se ele a encerrar.
       if (payoutOccurredToday && netAtFirstPayoutUsd === null) {
-        netAtFirstPayoutUsd = combinedNet;
+        netAtFirstPayoutUsd = roundCurrency(combinedNet);
+      }
+      // A perda de drawdown é o custo de um stop de TRADING. Quando o único
+      // evento terminal é o débito do saque deixar a conta no piso, não há uma
+      // perda de trading nova a cobrar: o débito bruto já foi registrado no
+      // equity e o recebimento líquido, no caixa externo. Cobrar `activeDdLimit`
+      // aqui seria contar duas vezes a mesma closure e divergir da diária e do
+      // lifecycle. Os stops de daily loss/drawdown mantêm a semântica existente.
+      const payoutInducedClosure = terminalReason === 'post_payout_drawdown_breached';
+      if (status === 'Reprovado (Stop)' && !isFeeOnly && !payoutInducedClosure) {
+        combinedNet -= activeDdLimit;
       }
 
-      finalNetUsd = combinedNet;
+      finalNetUsd = roundCurrency(combinedNet);
       series.push(finalNetUsd);
     }
 
@@ -973,6 +1151,7 @@ export function runMonteCarloSimulation(
       stoppedInFunded,
       passedEval,
       finalNetUsd,
+      externalCashNetUsd,
       daysTaken,
       maxBrokerOutlayUsd: roundCurrency(maxBrokerOutlayUsd),
       series,
@@ -982,8 +1161,6 @@ export function runMonteCarloSimulation(
       endingTradingEquityUsd: phaseEquity,
       netAtFirstPayoutUsd,
       terminalReason,
-      syntheticIntradayPeakDays,
-      syntheticIntradayPeakSumUsd,
     };
     if (options.collectRunLedgers) {
       runLedgers.push({ status, terminalReason, dailyPnlUsd, payouts, endingTradingEquityUsd: phaseEquity });
@@ -996,15 +1173,11 @@ export function runMonteCarloSimulation(
     closedByPayoutCount,
     stopCount,
     payoutCount,
+    payoutSuccessRatePct,
     incompleteCount,
+    invalidCount,
+    payoutSuccessDenominator,
     completedAtHorizonCount,
-    openAtHorizonCount,
-    openFundedAtHorizonCount,
-    avgOpenAccountTradingEquityUsd,
-    syntheticIntradayPeakDays,
-    avgSyntheticIntradayPeakOffsetUsd,
-    intradayPeakSource,
-    intradayPeakModelDisclosure,
     avgNetAtFirstPayoutUsd,
     avgPayoutsPerRun,
     avgAssumedPaidNetPayoutUsd,
@@ -1016,6 +1189,7 @@ export function runMonteCarloSimulation(
     evalPassedCount,
     negativeOutcomeCount,
     expectedNetUsd,
+    expectedExternalCashNetUsd,
     medianNetUsd,
     p10NetUsd,
     p25NetUsd,
@@ -1038,45 +1212,42 @@ export function runMonteCarloSimulation(
     percentilesByDay,
     histogram,
   } = aggregateMonteCarloRuns(results, { numRuns, longestDay, journeyMode });
+  const rateDenominator = journeyMode === 'first_payout' ? payoutSuccessDenominator : numRuns;
+  // Keep optional per-run exports on exactly the same population as the
+  // statistical summary. runIds preserves the original indices when an
+  // invalid first-payout outcome is excluded.
+  const collectedResults = journeyMode === 'first_payout'
+    ? selectValidFirstPayoutResults(results, numRuns)
+    : results;
+  const shouldCollectRunIds = Boolean(options.collectRunNets || options.collectRunLedgers);
+  const collectedExternalCashNets = collectedResults.map((run) => run.externalCashNetUsd);
+  const hasCollectedExternalCashDecomposition = collectedExternalCashNets.every(
+    (net): net is number => typeof net === 'number' && Number.isFinite(net)
+  );
 
   return {
     numRuns,
     seedUsed,
     /** R4 · custo diário do hedge aplicado nesta execução (0 = idealizado). */
     executionCostPerDayUsd,
-    payoutReceiptAssumption: 'assumed_paid_on_eligibility' as const,
-    cashAccountingDisclosure: 'Net trader receipts are assumed paid when the modeled payout gate is eligible; not observed receipts. Account withdrawals are gross debits corresponding to the net payout after split and configured transfer fee. Trading P&L/equity is separate from external cash; unconfigured reset, financing, tax, and conversion costs are excluded.',
+    payoutReceiptAssumption: 'assumed_paid_on_receipt' as const,
+    cashAccountingDisclosure: 'Net trader receipts are assumed paid only when the modeled payout event is booked in the run ledger; eligibility alone is not a receipt and is not counted as success. These are not observed transfers. Account withdrawals are gross debits corresponding to the net payout after split and configured transfer fee. Trading P&L/equity is separate from external cash; expectedExternalCashNetUsd excludes any genuine trading-stop economic adjustment, while expectedNetUsd includes it. Unconfigured reset, financing, tax, and conversion costs are excluded.',
     /** R2 · nº de seeds independentes desta execução (análises multi-seed ficam em monteCarloAnalysis). */
     independentSeeds: 1,
     runSeedStrategy,
     journeyMode,
     horizonDays: maxDays,
-    evalPassRatePct: roundTo((evalPassedCount / numRuns) * 100, 2),
-    payoutSuccessRatePct: roundTo((payoutCount / numRuns) * 100, 2),
-    stopOutRatePct: roundTo((stopCount / numRuns) * 100, 2),
+    evalPassRatePct: roundTo((evalPassedCount / Math.max(1, rateDenominator)) * 100, 2),
+    payoutSuccessRatePct,
+    stopOutRatePct: roundTo((stopCount / Math.max(1, rateDenominator)) * 100, 2),
     stopInEvalCount,
     stopInFundedCount,
     closedByPayoutCount,
     payoutCount,
     incompleteCount,
+    invalidCount,
+    payoutSuccessDenominator,
     completedAtHorizonCount,
-    openAtHorizonCount,
-    openFundedAtHorizonCount,
-    openAtHorizonRatePct: roundTo((openAtHorizonCount / numRuns) * 100, 2),
-    avgOpenAccountTradingEquityUsd,
-    // R3.10 · pico intradiário é PREMISSA sintética, publicada com o resultado.
-    syntheticIntradayPeakDays,
-    avgSyntheticIntradayPeakOffsetUsd,
-    intradayPeakSource,
-    intradayPeakModelDisclosure,
-    // R3.9: valor terminal atribuído a contas ainda abertas no horizonte — zero explícito.
-    terminalAccountValueUsd: 0,
-    terminalValueAssumption: 'none_zero_by_construction' as const,
-    realizedCashIsHorizonBounded: true as const,
-    horizonValuationDisclosure:
-      'Caixa realizado até o horizonte. Contas ainda abertas no horizonte não recebem valor terminal: ' +
-      'nenhum modelo de liquidação, venda de conta ou continuação é inventado. O equity de trading delas é ' +
-      'informado à parte (avgOpenAccountTradingEquityUsd) e NUNCA somado ao caixa.',
     avgNetAtFirstPayoutUsd,
     avgPayoutsPerRun,
     avgAssumedPaidNetPayoutUsd,
@@ -1086,6 +1257,9 @@ export function runMonteCarloSimulation(
     statSampleSize,
     statPopulation,
     expectedNetUsd,
+    ...(expectedExternalCashNetUsd === undefined
+      ? {}
+      : { expectedExternalCashNetUsd }),
     medianNetUsd,
     p10NetUsd,
     p25NetUsd,
@@ -1093,10 +1267,10 @@ export function runMonteCarloSimulation(
     p90NetUsd,
     minNetUsd,
     maxNetUsd,
-    negativeOutcomeRatePct: roundTo((negativeOutcomeCount / numRuns) * 100, 2),
-    positiveOutcomeRatePct: roundTo((positiveOutcomeCount / numRuns) * 100, 2),
-    zeroOutcomeRatePct: roundTo((zeroOutcomeCount / numRuns) * 100, 2),
-    completedAtHorizonRatePct: roundTo((completedAtHorizonCount / numRuns) * 100, 2),
+    negativeOutcomeRatePct: roundTo((negativeOutcomeCount / Math.max(1, rateDenominator)) * 100, 2),
+    positiveOutcomeRatePct: roundTo((positiveOutcomeCount / Math.max(1, rateDenominator)) * 100, 2),
+    zeroOutcomeRatePct: roundTo((zeroOutcomeCount / Math.max(1, rateDenominator)) * 100, 2),
+    completedAtHorizonRatePct: roundTo((completedAtHorizonCount / Math.max(1, rateDenominator)) * 100, 2),
     sampleStdDevUsd,
     standardErrorUsd,
     meanCi95LowUsd,
@@ -1109,7 +1283,17 @@ export function runMonteCarloSimulation(
     samplePaths,
     percentilesByDay,
     histogram,
-    ...(options.collectRunNets ? { runNets: results.map((r) => r.finalNetUsd) } : {}),
-    ...(options.collectRunLedgers ? { runLedgers } : {}),
+    ...(shouldCollectRunIds ? { runIds: collectedResults.map((r) => r.id) } : {}),
+    ...(options.collectRunNets
+      ? {
+          runNets: collectedResults.map((r) => r.finalNetUsd),
+          ...(hasCollectedExternalCashDecomposition
+            ? { runExternalCashNets: collectedExternalCashNets as number[] }
+            : {}),
+        }
+      : {}),
+    ...(options.collectRunLedgers
+      ? { runLedgers: collectedResults.map((r) => runLedgers[r.id]!) }
+      : {}),
   };
 }

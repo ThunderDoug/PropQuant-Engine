@@ -20,6 +20,11 @@ import { runMonteCarloSimulation } from './monteCarlo';
 import type { MonteCarloOptions } from './monteCarlo';
 import { studentTCi95, welchCi95Diff, pairedCi95Diff } from './statistics';
 import type { DiffCi95 } from './statistics';
+import {
+  assertFiniteNumber,
+  assertSeed,
+  validateRandomSimulationOptions,
+} from './validation.ts';
 
 export interface MultiSeedPoint {
   seed: number;
@@ -69,8 +74,13 @@ export function analyzeMultiSeedStability(
   options: MonteCarloOptions,
   seeds: readonly number[]
 ): MultiSeedStabilityAnalysis {
-  if (seeds.length < 2) {
+  validateRandomSimulationOptions(options);
+  if (!Array.isArray(seeds) || seeds.length < 2) {
     throw new Error('analyzeMultiSeedStability: precisa de ≥ 2 seeds independentes');
+  }
+  seeds.forEach((seed, index) => assertSeed(`seeds[${index}]`, seed));
+  if (new Set(seeds).size !== seeds.length) {
+    throw new Error('analyzeMultiSeedStability: seeds independentes devem ser distintos');
   }
   const perSeed: MultiSeedPoint[] = seeds.map((seed) => {
     const s = runMonteCarloSimulation(firm, arbitrageInputs, hedgeFactor, {
@@ -155,8 +165,20 @@ export function analyzeMonteCarloConvergence(
   sizes: readonly number[],
   referenceSize: number
 ): ConvergenceAnalysis {
+  validateRandomSimulationOptions(options);
+  if (!Array.isArray(sizes) || sizes.length < 2) {
+    throw new Error('analyzeMonteCarloConvergence: ≥ 2 tamanhos');
+  }
+  sizes.forEach((size, index) => assertFiniteNumber(`sizes[${index}]`, size, {
+    integer: true,
+    min: 1,
+    max: 10_000,
+  }));
+  assertFiniteNumber('referenceSize', referenceSize, { integer: true, min: 1, max: 10_000 });
+  if (new Set(sizes).size !== sizes.length) {
+    throw new Error('analyzeMonteCarloConvergence: tamanhos devem ser distintos');
+  }
   const ordered = [...sizes].sort((a, b) => a - b);
-  if (ordered.length < 2) throw new Error('analyzeMonteCarloConvergence: ≥ 2 tamanhos');
   const runAt = (n: number): MonteCarloSummary =>
     runMonteCarloSimulation(firm, arbitrageInputs, hedgeFactor, { ...options, numRuns: n });
 
@@ -251,7 +273,14 @@ export function compareWinRateScenarios(
   options: MonteCarloOptions,
   winRates: readonly number[]
 ): ScenarioComparisonAnalysis {
-  if (winRates.length < 2) throw new Error('compareWinRateScenarios: ≥ 2 cenários');
+  validateRandomSimulationOptions(options);
+  if (!Array.isArray(winRates) || winRates.length < 2) {
+    throw new Error('compareWinRateScenarios: ≥ 2 cenários');
+  }
+  winRates.forEach((winRate, index) => assertFiniteNumber(`winRates[${index}]`, winRate, {
+    min: 0,
+    max: 100,
+  }));
   const strategy = options.runSeedStrategy ?? 'shared_stream';
 
   const runs = winRates.map((winRatePct) => {
@@ -260,7 +289,11 @@ export function compareWinRateScenarios(
       winRatePct,
       collectRunNets: true,
     });
-    return { winRatePct, s, nets: s.runNets ?? [] };
+    const nets = s.runNets ?? [];
+    // R3.5: invalid first-payout paths are omitted from runNets. Keep their
+    // original IDs so a later filtering difference cannot create false pairs.
+    const runIds = s.runIds ?? nets.map((_, index) => index);
+    return { winRatePct, s, nets, runIds };
   });
 
   const scenarios: ScenarioStats[] = runs.map(({ winRatePct, s }) => ({
@@ -278,7 +311,21 @@ export function compareWinRateScenarios(
   const baseline = runs[0]!;
   const comparisons: ScenarioComparisonEntry[] = runs.slice(1).map((r) => {
     const welch = welchCi95Diff(baseline.nets, r.nets);
-    const paired = strategy === 'per_run' ? pairedCi95Diff(baseline.nets, r.nets) : null;
+    let paired: DiffCi95 | null = null;
+    if (strategy === 'per_run') {
+      // Align by original run ID, not by the position in two filtered arrays.
+      const compareById = new Map(r.runIds.map((id, index) => [id, r.nets[index]]));
+      const baselinePaired: number[] = [];
+      const comparePaired: number[] = [];
+      baseline.runIds.forEach((id, index) => {
+        const net = compareById.get(id);
+        if (net !== undefined && baseline.nets[index] !== undefined) {
+          baselinePaired.push(baseline.nets[index]!);
+          comparePaired.push(net);
+        }
+      });
+      paired = pairedCi95Diff(baselinePaired, comparePaired);
+    }
     if (!welch) throw new Error('compareWinRateScenarios: amostra insuficiente (< 2 runs)');
     return {
       baselineWinRatePct: baseline.winRatePct,

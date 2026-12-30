@@ -4,6 +4,8 @@ import { ArbitrageModule } from './components/ArbitrageModule';
 import { CapitalBonusModule } from './components/CapitalBonusModule';
 import { ContextToolbar } from './components/ContextToolbar';
 import { DailySimulationModule } from './components/DailySimulationModule';
+import { validationErrorMessage } from './components/input';
+import { getCurrentMonteCarloEvidence } from './components/monteCarloHistory';
 import { Header } from './components/Header';
 import { MonteCarloModule } from './components/MonteCarloModule';
 import {
@@ -48,7 +50,6 @@ import {
   WorkspaceSection,
 } from './types/quant';
 import { validateFirmContract } from './utils/contractual';
-import { isInputValidationError, type InputIssue } from './utils/quant/inputValidation';
 import { CURRENT_CATALOG_VERSION, migrateFirmsCatalog, STORAGE_KEYS } from './utils/catalogStorage';
 import {
   calculateArbitrage,
@@ -98,8 +99,6 @@ export default function App() {
   });
 
   const [activeSection, setActiveSection] = useState<WorkspaceSection>('arbitrage');
-  /** R3.7 · erros de campo da última tentativa de trajetória aleatória. */
-  const [randomSimulationIssues, setRandomSimulationIssues] = useState<InputIssue[]>([]);
 
   const [firms, setFirms] = useState<PropFirmPreset[]>(loadMergedFirms);
 
@@ -119,7 +118,7 @@ export default function App() {
       hedgeFactorMode: 'include_dd',
       drawdownUsd: first.maxDrawdownUsd,
       evaluationFeeUsd: first.evaluationFeeUsd,
-      activationFeeUsd: first.activationFeeUsd,
+        activationFeeUsd: first.pricing.activationFee.value,
       additionalProfitUsd: 150,
       totalTargetUsd: first.phase1TargetUsd + first.phase2TargetUsd,
       payoutGrossProfitUsd: 4000,
@@ -174,7 +173,7 @@ export default function App() {
         hedgeFactorMode: 'include_dd',
         drawdownUsd: initialPreset.maxDrawdownUsd,
         evaluationFeeUsd: initialPreset.evaluationFeeUsd,
-        activationFeeUsd: initialPreset.activationFeeUsd,
+        activationFeeUsd: initialPreset.pricing.activationFee.value,
         additionalProfitUsd: 150,
         totalTargetUsd:
           initialPreset.phase1TargetUsd + initialPreset.phase2TargetUsd,
@@ -205,6 +204,43 @@ export default function App() {
   const [portfolioSummary, setPortfolioSummary] = useState<PortfolioQuantSummarySnapshot | null>(
     null
   );
+
+  const clearMonteCarloEvidence = () => {
+    setMonteCarloSummary(null);
+    setMonteCarloContext(null);
+  };
+  const handleArbitrageInputsChange = (next: ArbitrageInputs) => {
+    clearMonteCarloEvidence();
+    setArbitrageInputs(next);
+  };
+  const handleFunded101InputsChange = (next: FundedMethod101Inputs) => {
+    clearMonteCarloEvidence();
+    setFunded101Inputs(next);
+  };
+  const handleTradeSizingInputsChange = (next: TradeSizingInputs) => {
+    clearMonteCarloEvidence();
+    setTradeSizingInputs(next);
+  };
+  const toggleHedgeDuringFunded = () => {
+    clearMonteCarloEvidence();
+    setHedgeDuringFunded((value) => !value);
+  };
+  const toggleProtectDoubleLoss = () => {
+    clearMonteCarloEvidence();
+    setProtectDoubleLoss((value) => !value);
+  };
+  const toggleRequireHedgeCoverageForPayout = () => {
+    clearMonteCarloEvidence();
+    setRequireHedgeCoverageForPayout((value) => !value);
+  };
+  const toggleFunded101Enabled = () => {
+    clearMonteCarloEvidence();
+    setFunded101Enabled((value) => !value);
+  };
+  const handleExecutionCostChange = (value: number) => {
+    clearMonteCarloEvidence();
+    setExecutionCostPerDayUsd(value);
+  };
 
   const [isConsultantOpen, setIsConsultantOpen] = useState(false);
   const [pendingTrigger, setPendingTrigger] = useState<{
@@ -266,11 +302,13 @@ export default function App() {
     [activeFirm]
   );
 
-  // R3.7 · o replay diário roda em modo fail-closed: entrada inválida não
-  // produz summary — produz a lista de campos inválidos, exibida no módulo.
-  const dailyRun = useMemo(() => {
-    if (!activeFirm || !contractValidation?.isCompleteForSimulation) {
-      return { summary: null, issues: [] as InputIssue[] };
+  const dailySimulation = useMemo(() => {
+    if (
+      !activeFirm ||
+      !contractValidation?.isCompleteForSimulation ||
+      arbitrageInputs.activationFeeUsd === null
+    ) {
+      return { summary: null, error: null as string | null };
     }
     try {
       return {
@@ -283,15 +321,12 @@ export default function App() {
           funded101Config,
           protectDoubleLoss,
           requireHedgeCoverageForPayout,
-          executionCostPerDayUsd
+          executionCostPerDayUsd,
         ),
-        issues: [] as InputIssue[],
+        error: null as string | null,
       };
     } catch (error) {
-      if (isInputValidationError(error)) {
-        return { summary: null, issues: error.issues };
-      }
-      throw error;
+      return { summary: null, error: validationErrorMessage(error) };
     }
   }, [
     dailyEntries,
@@ -305,8 +340,8 @@ export default function App() {
     requireHedgeCoverageForPayout,
     executionCostPerDayUsd,
   ]);
-  const dailySummary = dailyRun.summary;
-  const dailyInputIssues = dailyRun.issues;
+  const dailySummary = dailySimulation.summary;
+  const dailySimulationError = dailySimulation.error;
 
   const funded101Outputs = useMemo(
     () =>
@@ -329,13 +364,14 @@ export default function App() {
   );
 
   const applyFirmToSimulation = (firm: PropFirmPreset) => {
+    clearMonteCarloEvidence();
     setSelectedFirmId(firm.id);
     const totalTarget = firm.phase1TargetUsd + firm.phase2TargetUsd;
     const nextArb: ArbitrageInputs = {
       ...arbitrageInputs,
       drawdownUsd: firm.maxDrawdownUsd,
       evaluationFeeUsd: firm.evaluationFeeUsd,
-      activationFeeUsd: firm.activationFeeUsd,
+      activationFeeUsd: firm.pricing.activationFee.value,
       totalTargetUsd: totalTarget,
       profitSplitPct: firm.profitSplitPct,
       refundOnFirstPayout: firm.refundOnFirstPayout,
@@ -427,7 +463,11 @@ export default function App() {
   };
 
   const handleSaveSimulation = () => {
-    if (!activeFirm) return;
+    if (!activeFirm || !arbitrageOutputs.isValid) return;
+    const currentMcEvidence = getCurrentMonteCarloEvidence(
+      monteCarloContext,
+      monteCarloSummary,
+    );
     const record: SavedSimulation = {
       id: `sim-${Date.now()}`,
       createdAt: new Date().toISOString(),
@@ -451,8 +491,8 @@ export default function App() {
       // calibração (do REGISTRO, nunca inferido) + dataset associado.
       ...(() => {
         const evidence = captureSavedEvidence({
-          mcContext: monteCarloContext ?? undefined,
-          summary: monteCarloSummary,
+          mcContext: currentMcEvidence.mcContext ?? undefined,
+          summary: currentMcEvidence.summary,
           datasetRef: activeDatasetRef ?? undefined,
         });
         return {
@@ -502,9 +542,18 @@ export default function App() {
           evidenceStatus: record.evidenceStatus,
           engineVersion: record.engineVersion ?? null,
           registryVersion: record.registryVersion ?? null,
+          payoutReceiptAssumption: record.mcContext?.payoutReceiptAssumption ?? null,
+          cashAccountingDisclosure: record.mcContext?.cashAccountingDisclosure ?? null,
+          statPopulation: record.mcContext?.statPopulation ?? null,
+          statSampleSize: record.mcContext?.statSampleSize ?? null,
+          invalidCount: record.mcContext?.invalidCount ?? null,
+          payoutSuccessDenominator: record.mcContext?.payoutSuccessDenominator ?? null,
+          payoutCount: record.mcContext?.payoutCount ?? null,
+          incompleteCount: record.mcContext?.incompleteCount ?? null,
           calibrationParams: record.calibrationSnapshot?.params.length ?? 0,
           datasetName: record.datasetRef?.name ?? null,
           fingerprint: record.datasetRef?.fingerprint ?? null,
+          fundingPipsCycleHistory: record.mcContext?.payoutCycleHistory ?? null,
         },
       },
     });
@@ -586,6 +635,9 @@ export default function App() {
             currentPhase: summary.currentPhase,
             totalDays: summary.totalDays,
             finalNetOutcomeUsd: summary.finalNetOutcomeUsd,
+            ...(summary.externalCashNetUsd === undefined
+              ? {}
+              : { externalCashNetUsd: summary.externalCashNetUsd }),
             feesPaidTotalUsd: summary.feesPaidTotalUsd,
             payoutsCount: summary.payoutsCount,
             payoutsReceivedTotalUsd: summary.payoutsReceivedTotalUsd,
@@ -629,6 +681,9 @@ export default function App() {
           execution: { ...LOCAL_PAPER_EXECUTION },
           firmName: activeFirm.name,
           plan: activeFirm.model,
+          contractVersion: activeFirm.contractVersion,
+          ruleCaveats: joinRuleCaveats(contractValidation.ruleCaveats),
+          missingCriticalFields: contractValidation.missingCriticalFields,
           error: error instanceof Error ? error.message : String(error),
           versions: { app: APP_VERSION, engine: ENGINE_VERSION },
         },
@@ -636,17 +691,31 @@ export default function App() {
     }
   };
 
-  // R6 · emissor estável das opções do MC (evita loop: igualdade por JSON).
-  const handleMonteCarloOptionsChange = useCallback((opts: Record<string, unknown>) => {
-    setMonteCarloContext((prev) =>
-      prev && JSON.stringify(prev) === JSON.stringify(opts) ? prev : opts,
-    );
-  }, []);
+  // R6/R3.7 · options and summary are emitted together from the same MC render.
+  // A failed preview or a mismatched pair invalidates both, never just one side.
+  const handleMonteCarloEvidenceChange = useCallback(
+    (opts: Record<string, unknown>, summary: MonteCarloSummary | null) => {
+      const evidence = getCurrentMonteCarloEvidence(opts, summary);
+      setMonteCarloSummary(evidence.summary);
+      setMonteCarloContext((prev) =>
+        evidence.mcContext &&
+        prev &&
+        JSON.stringify(prev) === JSON.stringify(evidence.mcContext)
+          ? prev
+          : evidence.mcContext,
+      );
+    },
+    [],
+  );
 
   const handleLoadSimulation = (sim: SavedSimulation) => {
+    clearMonteCarloEvidence();
+    setPortfolioSummary(null);
+    setDailyEntries([]);
+    setActiveDatasetRef(sim.datasetRef ?? null);
     setArbitrageInputs({
       ...sim.arbitrageInputs,
-      activationFeeUsd: sim.arbitrageInputs.activationFeeUsd ?? 0,
+      activationFeeUsd: sim.arbitrageInputs.activationFeeUsd ?? null,
       hedgeFactorMode: sim.arbitrageInputs.hedgeFactorMode ?? 'include_dd',
     });
     setTradeSizingInputs((prev) => ({ ...prev, instrumentId: sim.instrumentId }));
@@ -676,27 +745,32 @@ export default function App() {
             drawdownFunded: activeFirm.fundedRules.maxDrawdown,
             consistenciaAvaliacao: activeFirm.evaluationRules.consistency,
             consistenciaFunded: activeFirm.fundedRules.consistency,
-            taxaAtivacaoUSD: activeFirm.activationFeeUsd,
+            taxaAtivacaoUSD: activeFirm.pricing.activationFee.value,
+            taxaAtivacaoStatus: activeFirm.pricing.activationFee.status,
+            taxaAtivacaoMotivo: activeFirm.pricing.activationFee.missingReason ?? null,
             bufferLucroFundedUSD: activeFirm.fundedRules.profitBufferUsd.value,
             diasMinimos: activeFirm.minTradingDays,
             // Independentes: proibição contratual não rebaixa a econômica.
             avaliacoes: rateFirm(activeFirm),
             statusVerificacao: activeFirm.verificationStatus,
             camposAusentesCriticos: contractValidation?.missingCriticalFields ?? [],
+            ressalvasContrato: contractValidation?.ruleCaveats ?? [],
+            avisosContrato: contractValidation?.unverifiedWarnings ?? [],
+            camposPremissasDoUsuario: contractValidation?.userAssumedFields ?? [],
             politicaDaMesa:
               getFirmPolicyAlert(activeFirm.firmId) ?? getHedgingAssessment(activeFirm.firmId).notice,
           }
         : null,
       modulo1Arbitragem: {
         entradas: arbitrageInputs,
-        fatorHedgeF: Number(arbitrageOutputs.hedgeFactor.toFixed(4)),
-        cenarioAReprovacaoLiquido: Number(arbitrageOutputs.scenarioA.netResult.toFixed(2)),
-        cenarioBPrimeiroPayoutLiquido: Number(
-          arbitrageOutputs.scenarioB.firstPayoutNet.toFixed(2)
-        ),
-        cenarioBPayoutsSeguintes: Number(
-          arbitrageOutputs.scenarioB.subsequentPayoutNet.toFixed(2)
-        ),
+        fatorHedgeF: arbitrageOutputs.isValid ? Number(arbitrageOutputs.hedgeFactor.toFixed(4)) : null,
+        cenarioAReprovacaoLiquido: arbitrageOutputs.isValid ? Number(arbitrageOutputs.scenarioA.netResult.toFixed(2)) : null,
+        cenarioBPrimeiroPayoutLiquido: arbitrageOutputs.isValid
+          ? Number(arbitrageOutputs.scenarioB.firstPayoutNet.toFixed(2))
+          : null,
+        cenarioBPayoutsSeguintes: arbitrageOutputs.isValid
+          ? Number(arbitrageOutputs.scenarioB.subsequentPayoutNet.toFixed(2))
+          : null,
       },
       modulo2TradeATrade: {
         ativo: tradeSizingInputs.instrumentId,
@@ -771,6 +845,8 @@ export default function App() {
             mediaLiquida_erroPadrao_USD: monteCarloSummary.standardErrorUsd,
             desvioPadrao_USD: monteCarloSummary.sampleStdDevUsd,
             amostraRuns: monteCarloSummary.statSampleSize,
+            runsInvalidosOuAusentes: monteCarloSummary.invalidCount ?? 0,
+            denominadorTaxaPayout: monteCarloSummary.payoutSuccessDenominator ?? monteCarloSummary.numRuns,
             seedsIndependentes: monteCarloSummary.independentSeeds,
             seed: monteCarloSummary.seedUsed,
             estrategiaRng: monteCarloSummary.runSeedStrategy,
@@ -790,7 +866,7 @@ export default function App() {
             mediaLiquida_estimativa:
               monteCarloSummary.journeyMode === 'lifecycle'
                 ? 'jornada completa incondicional (stop ou horizonte)'
-                : 'até o 1º payout (modo legado)',
+                : 'até o 1º receipt reservado; população válida com interim explícito',
             jornada: {
               modo: monteCarloSummary.journeyMode,
               horizonteDias: monteCarloSummary.horizonDays,
@@ -800,6 +876,10 @@ export default function App() {
               payoutReceiptAssumption: monteCarloSummary.payoutReceiptAssumption,
               cashAccountingDisclosure: monteCarloSummary.cashAccountingDisclosure,
               jornadasConcluidasNoHorizonte: monteCarloSummary.completedAtHorizonCount,
+              pathsComReceipt: monteCarloSummary.payoutCount,
+              runsIncompletos: monteCarloSummary.incompleteCount,
+              runsInvalidosOuAusentes: monteCarloSummary.invalidCount ?? 0,
+              denominadorTaxaPayout: monteCarloSummary.payoutSuccessDenominator ?? monteCarloSummary.numRuns,
               contasEncerradasPeloSaque: monteCarloSummary.closedByPayoutCount,
             },
             populacaoEstatistica: monteCarloSummary.statPopulation,
@@ -864,7 +944,7 @@ export default function App() {
               outputs={arbitrageOutputs}
               contractValidation={contractValidation}
               firmId={activeFirm?.firmId}
-              onChange={setArbitrageInputs}
+              onChange={handleArbitrageInputsChange}
               onConsultIntent={handleConsultIntent}
             />
           )}
@@ -875,7 +955,7 @@ export default function App() {
               outputs={tradeSizingOutputs}
               hedgeFactor={arbitrageOutputs.hedgeFactor}
               firmId={activeFirm?.firmId}
-              onChange={setTradeSizingInputs}
+              onChange={handleTradeSizingInputsChange}
               onConsultIntent={handleConsultIntent}
             />
           )}
@@ -892,39 +972,38 @@ export default function App() {
             />
           )}
 
-          {activeSection === 'daily' && activeFirm && dailySummary && (
+          {activeSection === 'daily' && activeFirm && (dailySummary || dailySimulationError) && (
             <DailySimulationModule
               firm={activeFirm}
               entries={dailyEntries}
               summary={dailySummary}
-              inputIssues={dailyInputIssues.length > 0 ? dailyInputIssues : randomSimulationIssues}
+              simulationError={dailySimulationError}
               arbitrageInputs={arbitrageInputs}
               hedgeFactor={arbitrageOutputs.hedgeFactor}
               drawdownUsd={arbitrageInputs.drawdownUsd}
               desiredRiskUsd={tradeSizingInputs.desiredRiskUsd}
               hedgeDuringFunded={hedgeDuringFunded}
-              onToggleHedgeDuringFunded={() => setHedgeDuringFunded((v) => !v)}
+              onToggleHedgeDuringFunded={toggleHedgeDuringFunded}
               protectDoubleLoss={protectDoubleLoss}
-              onToggleProtectDoubleLoss={() => setProtectDoubleLoss((v) => !v)}
+              onToggleProtectDoubleLoss={toggleProtectDoubleLoss}
               requireHedgeCoverageForPayout={requireHedgeCoverageForPayout}
-              onToggleRequireHedgeCoverageForPayout={() =>
-                setRequireHedgeCoverageForPayout((v) => !v)
-              }
+              onToggleRequireHedgeCoverageForPayout={toggleRequireHedgeCoverageForPayout}
               funded101Enabled={funded101Enabled}
-              onToggleFunded101={() => setFunded101Enabled((v) => !v)}
+              onToggleFunded101={toggleFunded101Enabled}
               funded101Inputs={funded101Inputs}
               funded101Outputs={funded101Outputs}
-              onChangeFunded101={setFunded101Inputs}
+              onChangeFunded101={handleFunded101InputsChange}
               instrumentId={tradeSizingInputs.instrumentId}
               customPointValueUsd={tradeSizingInputs.customPointValueUsd}
-              onChangeInstrument={(id, customVal) =>
+              onChangeInstrument={(id, customVal) => {
+                clearMonteCarloEvidence();
                 setTradeSizingInputs((prev) => ({
                   ...prev,
                   instrumentId: id,
                   customPointValueUsd:
                     customVal !== undefined ? customVal : prev.customPointValueUsd,
-                }))
-              }
+                }));
+              }}
               onAddEntry={(entry) => setDailyEntries((prev) => [...prev, entry])}
               onUpdateEntry={(id, mesaPnlUsd, intradayPeakOffsetUsd, intradayAdverseOffsetUsd) =>
                 setDailyEntries((prev) =>
@@ -940,22 +1019,12 @@ export default function App() {
               }
               onRunRandomSimulation={(options) => {
                 if (!contractValidation?.isCompleteForSimulation) return;
-                // R3.7 · trajetória aleatória também é fail-closed: parâmetros
-                // inválidos não geram dias (antes eram clampados em silêncio).
-                let entries: DailyTradeEntry[];
-                try {
-                  entries = generateRandomTrajectory(
-                    activeFirm,
-                    arbitrageInputs,
-                    arbitrageOutputs.hedgeFactor,
-                    options
-                  );
-                } catch (error) {
-                  if (!isInputValidationError(error)) throw error;
-                  setRandomSimulationIssues(error.issues);
-                  return;
-                }
-                setRandomSimulationIssues([]);
+                const entries = generateRandomTrajectory(
+                  activeFirm,
+                  arbitrageInputs,
+                  arbitrageOutputs.hedgeFactor,
+                  options
+                );
                 setDailyEntries(entries);
                 // Histórico · Paper Testing History — sessão gerada é registrada.
                 recordDailyRun('random', entries);
@@ -989,22 +1058,19 @@ export default function App() {
               hedgeFactor={arbitrageOutputs.hedgeFactor}
               desiredRiskUsd={tradeSizingInputs.desiredRiskUsd}
               hedgeDuringFunded={hedgeDuringFunded}
-              onToggleHedgeDuringFunded={() => setHedgeDuringFunded((v) => !v)}
+              onToggleHedgeDuringFunded={toggleHedgeDuringFunded}
               protectDoubleLoss={protectDoubleLoss}
-              onToggleProtectDoubleLoss={() => setProtectDoubleLoss((v) => !v)}
+              onToggleProtectDoubleLoss={toggleProtectDoubleLoss}
               requireHedgeCoverageForPayout={requireHedgeCoverageForPayout}
-              onToggleRequireHedgeCoverageForPayout={() =>
-                setRequireHedgeCoverageForPayout((v) => !v)
-              }
+              onToggleRequireHedgeCoverageForPayout={toggleRequireHedgeCoverageForPayout}
               funded101Enabled={funded101Enabled}
-              onToggleFunded101={() => setFunded101Enabled((v) => !v)}
+              onToggleFunded101={toggleFunded101Enabled}
               funded101Inputs={funded101Inputs}
-              onChangeFunded101={setFunded101Inputs}
-              onSummaryChange={setMonteCarloSummary}
+              onChangeFunded101={handleFunded101InputsChange}
+              onEvidenceChange={handleMonteCarloEvidenceChange}
               onConsultIntent={handleConsultIntent}
               executionCostPerDayUsd={executionCostPerDayUsd}
-              onChangeExecutionCost={setExecutionCostPerDayUsd}
-              onOptionsChange={handleMonteCarloOptionsChange}
+              onChangeExecutionCost={handleExecutionCostChange}
             />
           )}
 

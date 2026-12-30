@@ -8,6 +8,7 @@ import {
 } from '../types/quant';
 import { formatFactor, formatUsd } from '../utils/quantEngine';
 import { HedgeStatusTag } from './HedgeStatusTag';
+import { numericInputValue, parseNumericInput } from './input';
 
 interface CapitalBonusModuleProps {
   inputs: CapitalBonusInputs;
@@ -154,9 +155,9 @@ export function CapitalBonusModule({
                     type="number"
                     min={100}
                     step="100"
-                    value={inputs.phase1TargetUsd}
+                    value={numericInputValue(inputs.phase1TargetUsd)}
                     onChange={(e) =>
-                      onChange({ ...inputs, phase1TargetUsd: Number(e.target.value) })
+                      onChange({ ...inputs, phase1TargetUsd: parseNumericInput(e.target.value) })
                     }
                     className="h-10 w-full rounded-lg border border-slate-300 bg-slate-50 pl-7 pr-3 font-mono text-sm text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-[#0B0F17] dark:text-slate-100"
                   />
@@ -213,9 +214,9 @@ export function CapitalBonusModule({
                     min={0}
                     max={200}
                     step="5"
-                    value={inputs.customBonusPct}
+                    value={numericInputValue(inputs.customBonusPct)}
                     onChange={(e) =>
-                      onChange({ ...inputs, customBonusPct: Number(e.target.value) })
+                      onChange({ ...inputs, customBonusPct: parseNumericInput(e.target.value) })
                     }
                     className="h-10 w-full rounded-lg border border-slate-300 bg-slate-50 pl-3 pr-8 font-mono text-sm text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-[#0B0F17] dark:text-slate-100"
                   />

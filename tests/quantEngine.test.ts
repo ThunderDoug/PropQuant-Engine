@@ -1226,16 +1226,18 @@ describe('B-06 · Characterization: stop-out trajectories, PRNG, method101 guard
     assert.match(sim.failureReason ?? '', /Trailing Intradiário violado/);
   });
 
-  it('createSeededPrng is deterministic and coerces edge seeds', () => {
+  it('createSeededPrng is deterministic and preserves explicit seed zero', () => {
     const a = createSeededPrng(42);
     const b = createSeededPrng(42);
     assert.deepEqual([a.next(), a.next(), a.next()], [b.next(), b.next(), b.next()]);
-    // Seed 0 é coercido para 1 (evita estado degenerado).
-    assert.equal(createSeededPrng(0).seed, createSeededPrng(1).seed);
-    // Seed automática é reproduzível ao ser re-passada.
+    assert.equal(createSeededPrng(0).seed, 0);
+    assert.equal(createSeededPrng(1).seed, 1);
+    assert.throws(() => createSeededPrng(-1), /seed/);
+    assert.throws(() => createSeededPrng(1.5), /integer/);
+    // Seed automática é reproduzível ao ser re-passada; zero também é válida.
     const auto = createSeededPrng();
     const replay = createSeededPrng(auto.seed);
-    assert.ok(auto.seed > 0);
+    assert.ok(Number.isInteger(auto.seed) && auto.seed >= 0);
     assert.equal(auto.next(), replay.next());
   });
 
@@ -1297,10 +1299,8 @@ describe('B-06 · Characterization: stop-out trajectories, PRNG, method101 guard
     assert.equal(run.medianNetUsd, -4518.65);
     assert.equal(run.p10NetUsd, -5321);
     assert.equal(run.p90NetUsd, 150);
-    // Ciclo F · B / R3.5: população explícita. Em 'first_payout' o contrato é
-    // TODOS os runs (aqui não há censurados, então os números do golden não
-    // mudam — só o rótulo da população).
-    assert.equal(run.statPopulation, 'all_runs');
+    // Ciclo F · B: população estatística explícita no summary (golden sem censurados).
+    assert.equal(run.statPopulation, 'terminal_only');
     assert.equal(run.statSampleSize, 200);
     assert.equal(run.avgDaysToFinish, 6.59);
     assert.equal(run.avgMaxBrokerOutlayUsd, 3406.62);
@@ -1572,14 +1572,14 @@ describe('B-02 · MC intraday adverse parity + trailing floor false-positive fix
       }),
       47000
     );
-    // Adverse negativo é tratado como ausente (espelha o daily sim).
-    assert.equal(
-      computeIntradayWorstEquity({
+    // Negative excursions are malformed input, not an absent value.
+    assert.throws(
+      () => computeIntradayWorstEquity({
         openingEquityUsd: 50000,
         netMesaPnlUsd: -2000,
         intradayAdverseOffsetUsd: -500,
       }),
-      48000
+      /intradayAdverseOffsetUsd/
     );
   });
 
@@ -1806,9 +1806,12 @@ describe('B-04 · Withdrawal pct base (profit vs profit-above-buffer) + honesty 
     assert.equal(aboveBuffer.grossEligibleWithdrawalUsd, 500);
     // Base explícita 'profit' = lucro total (3600 × 50% = 1800).
     assert.equal(totalProfit.grossEligibleWithdrawalUsd, 1800);
-    // Min withdrawal (500) não bloqueia nos dois casos.
+    // O caso total-profit saca US$ 1.800 e deixaria o saldo abaixo do safety
+    // net; ele não pode ser apresentado como saque elegível.
     assert.equal(defaulted.isEligible, true);
-    assert.equal(totalProfit.isEligible, true);
+    assert.equal(totalProfit.isEligible, false);
+    assert.equal(totalProfit.isContractuallyEligible, false);
+    assert.match(totalProfit.blockedReasons.join(' '), /safety net/);
   });
 
   it('validateFirmContract warns when base matters (buffer > 0) and is unverified', () => {
@@ -1884,79 +1887,65 @@ describe('B-14 · política de runs censurados no MC', () => {
     status: 'Aprovado para Saque' | 'Reprovado (Stop)' | 'Em Andamento',
     finalNetUsd: number,
     daysTaken: number,
-    extra: { stoppedInEval?: boolean; stoppedInFunded?: boolean; payoutsCount?: number } = {}
+    extra: { stoppedInEval?: boolean; stoppedInFunded?: boolean } = {}
   ) => ({
     id: Math.round(Math.abs(finalNetUsd)),
     status,
     stoppedInEval: extra.stoppedInEval ?? false,
     stoppedInFunded: extra.stoppedInFunded ?? false,
-    // R3.5: o ledger é a evidência do sucesso — fixture explícita.
-    payoutsCount: extra.payoutsCount ?? 0,
     passedEval: status !== 'Reprovado (Stop)' || !extra.stoppedInEval,
     finalNetUsd,
     daysTaken,
     maxBrokerOutlayUsd: 4000,
     series: [finalNetUsd / 2, finalNetUsd],
+    // R3.5: an approved terminal fixture must also carry receipt evidence;
+    // status alone is not a payout and is intentionally not enough.
+    payoutsCount: status === 'Aprovado para Saque' ? 1 : 0,
+    netAtFirstPayoutUsd: status === 'Aprovado para Saque' ? finalNetUsd : null,
   });
 
-  // R3.5 · 'first_payout': TODOS os runs formam a população estatística (o
-  // mesmo denominador da taxa de sucesso). A exclusão de censurados da B-14
-  // continua valendo só para 'lifecycle', onde todo run é terminal.
-  it('R3.5 · first_payout: média/percentis incluem os censurados (denominador único)', () => {
+  it('first_payout inclui censurados explicitamente e reconcilia todos os paths', () => {
     const results = [
-      outcome('Aprovado para Saque', 1000, 10, { payoutsCount: 1 }),
+      outcome('Aprovado para Saque', 1000, 10),
       outcome('Reprovado (Stop)', -500, 5, { stoppedInEval: true }),
-      outcome('Em Andamento', -99999, 15), // censurado com valor extremo
+      outcome('Em Andamento', -99999, 15), // interim explícito, não silenciosamente excluído
     ];
     const agg = aggregateMonteCarloRuns(results, { numRuns: 3, longestDay: 15 });
 
-    // Nada é excluído em silêncio: a média descreve os 3 runs.
+    // R3.5: a média usa a mesma população válida de todos os três paths.
     assert.equal(agg.expectedNetUsd, -33166.33); // (1000 − 500 − 99999) / 3
     assert.equal(agg.minNetUsd, -99999);
     assert.equal(agg.maxNetUsd, 1000);
     assert.equal(agg.avgDaysToFinish, 10); // (10 + 5 + 15) / 3
 
-    // Contagens sobre TODOS os runs; sucesso = receipt.
+    // Contagens continuam sobre TODOS os runs válidos.
     assert.equal(agg.payoutCount, 1);
+    assert.equal(agg.payoutSuccessDenominator, 3);
     assert.equal(agg.stopInEvalCount, 1);
     assert.equal(agg.stopInFundedCount, 0);
     assert.equal(agg.incompleteCount, 1);
+    assert.equal(agg.invalidCount, 0);
 
-    // Histograma e curva diária sobre a mesma população (3 runs).
+    // Histograma e curva diária usam a mesma população all_runs.
     const histTotal = agg.histogram.reduce((acc, bin) => acc + bin.count, 0);
     assert.equal(histTotal, 3);
     assert.ok(agg.percentilesByDay.length > 0);
     assert.equal(agg.statPopulation, 'all_runs');
     assert.equal(agg.statSampleSize, 3);
-
-    // B-14 preservada no modo multi-payout: lá a população é terminal.
-    const life = aggregateMonteCarloRuns(results, { numRuns: 3, longestDay: 15, journeyMode: 'lifecycle' });
-    assert.equal(life.expectedNetUsd, 250); // (1000 − 500) / 2
-    assert.equal(life.minNetUsd, -500);
-    assert.equal(life.avgDaysToFinish, 7.5);
-    const lifeHist = life.histogram.reduce((acc, bin) => acc + bin.count, 0);
-    assert.equal(lifeHist, 2);
-    assert.equal(life.statPopulation, 'terminal_only');
-    assert.equal(life.statSampleSize, 2);
   });
 
-  it('fallback do lifecycle: sem run terminal, usa todos (não NaN/vazio)', () => {
+  it('fallback: sem run terminal, distribuições usam todos (não NaN/vazio)', () => {
     const results = [
       outcome('Em Andamento', -100, 15),
       outcome('Em Andamento', -300, 15),
     ];
-    const agg = aggregateMonteCarloRuns(results, { numRuns: 2, longestDay: 15, journeyMode: 'lifecycle' });
+    const agg = aggregateMonteCarloRuns(results, { numRuns: 2, longestDay: 15 });
     assert.equal(agg.incompleteCount, 2);
     assert.equal(agg.expectedNetUsd, -200); // média de todos
     const histTotal = agg.histogram.reduce((acc, bin) => acc + bin.count, 0);
     assert.equal(histTotal, 2);
     assert.equal(agg.statPopulation, 'all_runs_fallback');
     assert.equal(agg.statSampleSize, 2);
-
-    // Em first_payout o rótulo é 'all_runs' (não é fallback: é o contrato).
-    const first = aggregateMonteCarloRuns(results, { numRuns: 2, longestDay: 15 });
-    assert.equal(first.statPopulation, 'all_runs');
-    assert.equal(first.statSampleSize, 2);
   });
 
   it('B-14/F: zero payouts → avgPayout 0 sem inventar valor', () => {
@@ -1967,8 +1956,7 @@ describe('B-14 · política de runs censurados no MC', () => {
     const agg = aggregateMonteCarloRuns(results, { numRuns: 2, longestDay: 10 });
     assert.equal(agg.payoutCount, 0);
     assert.equal(agg.avgPayoutNetUsd, 0);
-    assert.equal(agg.avgNetAtFirstPayoutUsd, null);
-    assert.equal(agg.statPopulation, 'all_runs');
+    assert.equal(agg.statPopulation, 'terminal_only');
     assert.equal(agg.statSampleSize, 2);
     assert.equal(agg.avgStopNetUsd, -650); // média só dos stops
   });

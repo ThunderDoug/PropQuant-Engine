@@ -1,19 +1,20 @@
 // Extraído de utils/quantEngine.ts pela B-12 — movimento puro (sem mudança de lógica).
+import { validateFirmContract } from '../contractual.ts';
 import { calculateArbitrage } from './arbitrage';
 import { runDailySimulation } from './daily';
 import { createSeededPrng } from './prng';
-import {
-  acceptEnum,
-  acceptHedgeFactor,
-  acceptNumber,
-  assertNoInputIssues,
-  INPUT_LIMITS,
-  operationalFundedPayoutTargetUsd,
-  validateArbitrageInputs,
-  type InputIssue,
-} from './inputValidation.ts';
 import { formatUsd } from './format';
 import { getPayoutCycleTradingDays, getWithdrawalPct, type Funded101StageConfig } from './eligibility';
+import { ContractIncompleteError } from './errors.ts';
+import {
+  assertBoolean,
+  assertFiniteNumber,
+  validateArbitrageInputs,
+  validateFirmNumericInputs,
+  validateFunded101StageConfig,
+  validatePayoutCycleHistory,
+  validateRandomSimulationOptions,
+} from './validation.ts';
 import type {
   ArbitrageInputs,
   DailyTradeEntry,
@@ -23,6 +24,23 @@ import type {
   RandomSizingMode,
   WithdrawalPctBase,
 } from '../../types/quant.ts';
+
+function validateTrajectoryContractInputs(
+  firm: PropFirmPreset,
+  arbitrageInputs: ArbitrageInputs,
+): void {
+  validateFirmNumericInputs(firm);
+  validateArbitrageInputs(arbitrageInputs, { allowNullActivationFee: true });
+  const contract = validateFirmContract(firm);
+  if (!contract.isCompleteForSimulation) {
+    throw new ContractIncompleteError(contract.missingCriticalFields);
+  }
+  if (arbitrageInputs.activationFeeUsd === null) {
+    throw new ContractIncompleteError([
+      'Taxa de Ativação Funded não informada; confirme explicitamente zero ou informe o valor',
+    ]);
+  }
+}
 
 export function generateApprovalTrajectory(
   firm: PropFirmPreset,
@@ -36,6 +54,15 @@ export function generateApprovalTrajectory(
     payoutCycleHistory?: PayoutCycleHistory;
   }
 ): DailyTradeEntry[] {
+  validateTrajectoryContractInputs(firm, arbitrageInputs);
+  validateFunded101StageConfig(funded101);
+  validatePayoutCycleHistory(options?.payoutCycleHistory);
+  if (options?.hedgeFactor !== undefined) {
+    assertFiniteNumber('options.hedgeFactor', options.hedgeFactor, { min: 0 });
+  }
+  for (const key of ['hedgeDuringFunded', 'protectDoubleLoss', 'requireHedgeCoverageForPayout'] as const) {
+    if (options?.[key] !== undefined) assertBoolean(`options.${key}`, options[key]);
+  }
   const entries: DailyTradeEntry[] = [];
   const p1Target =
     (firm.evaluationRules.phase1TargetUsd.value ?? firm.phase1TargetUsd) > 0
@@ -181,7 +208,11 @@ export function generateStopOutTrajectory(
   firm: PropFirmPreset,
   arbitrageInputs: ArbitrageInputs
 ): DailyTradeEntry[] {
-  const dd = arbitrageInputs.drawdownUsd;
+  validateTrajectoryContractInputs(firm, arbitrageInputs);
+  const dd = assertFiniteNumber('arbitrageInputs.drawdownUsd', arbitrageInputs.drawdownUsd, {
+    min: 0,
+    exclusiveMin: true,
+  });
   if (firm.drawdownType === 'Trailing Intradiário') {
     return [
       {
@@ -254,74 +285,19 @@ export function generateRandomTrajectory(
   hedgeFactor: number,
   options: RandomSimulationOptions = {}
 ): DailyTradeEntry[] {
-  // R3.7 · fail-closed: os MESMOS limites do Monte Carlo, sem clamp silencioso.
-  // Antes, `winRatePct` era espremido para 5–95, `rewardToRisk` para 0,1–6 e o
-  // win rate da funded para ≥ 50 — o usuário pedia um cenário e recebia outro.
-  const issues: InputIssue[] = [];
-  acceptHedgeFactor(hedgeFactor, issues);
-  const sizingMode: RandomSizingMode =
-    acceptEnum(options.sizingMode, {
-      field: 'options.sizingMode',
-      label: 'Modo de dimensionamento',
-      allowed: ['dd_max_meta_dias', 'dd_max_rr', 'meta_dias_rr', 'fixed_risk'] as const,
-    }, issues) ?? 'dd_max_meta_dias';
-  const winRatePctRequested =
-    acceptNumber(options.winRatePct, {
-      field: 'options.winRatePct',
-      label: 'Win rate (avaliação)',
-      limit: INPUT_LIMITS.winRatePct,
-    }, issues) ?? 58;
-  const rr =
-    acceptNumber(options.rewardToRisk, {
-      field: 'options.rewardToRisk',
-      label: 'Risco/retorno',
-      limit: INPUT_LIMITS.rewardToRisk,
-    }, issues) ?? 0.75;
-  acceptNumber(options.baseRiskUsd, {
-    field: 'options.baseRiskUsd',
-    label: 'Risco base',
-    limit: INPUT_LIMITS.baseRiskUsd,
-  }, issues);
-  acceptNumber(options.fundedWinRatePct, {
-    field: 'options.fundedWinRatePct',
-    label: 'Win rate (funded)',
-    limit: INPUT_LIMITS.fundedWinRatePct,
-  }, issues);
-  acceptNumber(options.fundedShortTargetUsd, {
-    field: 'options.fundedShortTargetUsd',
-    label: 'Alvo curto (funded)',
-    limit: INPUT_LIMITS.fundedShortTargetUsd,
-  }, issues);
-  acceptNumber(options.fundedStopMaxUsd, {
-    field: 'options.fundedStopMaxUsd',
-    label: 'Stop máximo (funded)',
-    limit: INPUT_LIMITS.fundedStopMaxUsd,
-  }, issues);
-  acceptNumber(options.fundedActiveDaysTarget, {
-    field: 'options.fundedActiveDaysTarget',
-    label: 'Dias ativos alvo',
-    limit: INPUT_LIMITS.fundedActiveDaysTarget,
-  }, issues);
-  acceptNumber(options.minDaysDivisor, {
-    field: 'options.minDaysDivisor',
-    label: 'Dias para o TP',
-    limit: INPUT_LIMITS.minDaysDivisor,
-  }, issues);
-  acceptNumber(options.seed, {
-    field: 'options.seed',
-    label: 'Semente',
-    limit: INPUT_LIMITS.seed,
-  }, issues);
-  const arbValidation = validateArbitrageInputs(arbitrageInputs);
-  issues.push(...arbValidation.issues);
-  assertNoInputIssues(issues);
-
+  validateTrajectoryContractInputs(firm, arbitrageInputs);
+  validateRandomSimulationOptions(options);
+  assertFiniteNumber('hedgeFactor', hedgeFactor, { min: 0 });
   const { next: rand, seed } = createSeededPrng(options.seed);
-  const evalWinRate = winRatePctRequested / 100;
+  const sizingMode: RandomSizingMode = options.sizingMode ?? 'dd_max_meta_dias';
+  const evalWinRate = (options.winRatePct ?? 58) / 100;
+  const rr = options.rewardToRisk ?? 0.75;
   const daysDivisor = options.minDaysDivisor ?? Math.max(1, firm.minTradingDays);
   const ddMax = arbitrageInputs.drawdownUsd;
-  const fallbackRisk = Math.max(50, Math.round(ddMax * 0.2));
+  const roundedFallbackRisk = Math.round(ddMax * 0.2);
+  const fallbackRisk = roundedFallbackRisk > 0 ? roundedFallbackRisk : ddMax * 0.2;
   const baseRisk = options.baseRiskUsd ?? fallbackRisk;
+  assertFiniteNumber('options.baseRiskUsd', baseRisk, { min: 0, exclusiveMin: true });
   const hedgeDuringFunded = options.hedgeDuringFunded ?? true;
   const protectDoubleLoss = options.protectDoubleLoss ?? true;
   const requireHedgeCoverageForPayout = options.requireHedgeCoverageForPayout ?? false;
@@ -329,22 +305,21 @@ export function generateRandomTrajectory(
   const shortTarget = options.fundedShortTargetUsd ?? 150;
   const funded101Config: Funded101StageConfig = {
     enabled: options.funded101Enabled ?? true,
-    activeDaysTarget: Math.max(1, options.fundedActiveDaysTarget ?? Math.max(5, firm.minTradingDays)),
+    activeDaysTarget: options.fundedActiveDaysTarget ?? Math.max(5, firm.minTradingDays),
     shortTargetUsd: shortTarget,
     stopMaxUsd: options.fundedStopMaxUsd ?? Math.min(ddMax, shortTarget * 10),
   };
   const fundedStopMax = funded101Config.stopMaxUsd ?? ddMax;
   const fundedWinRate = (options.fundedWinRatePct ?? 92) / 100;
 
-  const p1Target =
-    (firm.evaluationRules.phase1TargetUsd.value ?? firm.phase1TargetUsd) > 0
-      ? (firm.evaluationRules.phase1TargetUsd.value ?? firm.phase1TargetUsd)
+  const phase1ContractTarget = firm.evaluationRules.phase1TargetUsd.value;
+  const p1Target = phase1ContractTarget !== null
+    ? phase1ContractTarget
+    : firm.phase1TargetUsd > 0
+      ? firm.phase1TargetUsd
       : arbitrageInputs.totalTargetUsd;
   const p2Target = firm.evaluationRules.phase2TargetUsd.value ?? firm.phase2TargetUsd;
-  const fundedTarget = operationalFundedPayoutTargetUsd(
-    options.funded101Enabled ?? true,
-    arbitrageInputs.payoutGrossProfitUsd
-  );
+  const fundedTarget = arbitrageInputs.payoutGrossProfitUsd;
 
   const getPhaseTarget = (phase: JourneyPhase) => {
     if (phase === 'Fase 1') return p1Target;

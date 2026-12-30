@@ -108,7 +108,7 @@ test('leitura: as quatro grandezas vêm dos campos canônicos do motor', () => {
     scope: 'mc_mean_per_run',
     grossAccountDebitUsd: mc.avgGrossAccountDebitUsd,
     netPayoutReceiptUsd: mc.avgAssumedPaidNetPayoutUsd,
-    externalCashNetUsd: mc.expectedNetUsd,
+    externalCashNetUsd: mc.expectedExternalCashNetUsd,
     endingTradingEquityUsd: mc.avgEndingTradingEquityUsd,
   });
   const cash = payoutCashFromDaily(daily);
@@ -116,6 +116,7 @@ test('leitura: as quatro grandezas vêm dos campos canônicos do motor', () => {
   const fundedPnl = daily.steps.filter((s) => s.phase === 'Funded').reduce((sum, s) => sum + s.netMesaPnlUsd, 0);
   assert.equal(cash.endingTradingEquityUsd, firm.accountSize + fundedPnl - cash.grossAccountDebitUsd!);
   assert.equal(cash.netPayoutReceiptUsd, cash.grossAccountDebitUsd! * (firm.profitSplitPct / 100));
+  assert.equal(cash.externalCashNetUsd, daily.externalCashNetUsd);
   assert.equal(
     cash.externalCashNetUsd,
     Math.round((cash.netPayoutReceiptUsd! + daily.brokerCumulativePnlUsd - daily.feesPaidTotalUsd) * 100) / 100,
@@ -128,7 +129,7 @@ test('registro antigo: o líquido é lido pelo nome antigo e o que falta fica nu
     scope: 'mc_mean_per_run',
     grossAccountDebitUsd: null,
     netPayoutReceiptUsd: 321,
-    externalCashNetUsd: -100,
+    externalCashNetUsd: null,
     endingTradingEquityUsd: null,
   });
   // Sem nenhum campo de saque, nenhum recebimento é inventado: nulo, não zero.
@@ -160,11 +161,12 @@ test('exportação do histórico: colunas separadas e vazio para o que não foi 
   assert.equal(cell(oldRow!, 'payoutCashScope'), 'mc_mean_per_run');
   assert.equal(cell(oldRow!, 'grossAccountDebitUsd'), '');
   assert.equal(cell(oldRow!, 'netPayoutReceiptUsd'), '321');
+  assert.equal(cell(oldRow!, 'externalCashNetUsd'), '');
   assert.equal(cell(oldRow!, 'endingTradingEquityUsd'), '');
   assert.equal(cell(nowRow!, 'grossAccountDebitUsd'), String(daily.payoutsGrossDebitedTotalUsd));
   assert.equal(cell(nowRow!, 'netPayoutReceiptUsd'), String(daily.payoutsReceivedTotalUsd));
   // O CSV prefixa valores negativos com apóstrofo (proteção contra fórmulas, já existente).
-  assert.equal(cell(nowRow!, 'externalCashNetUsd')!.replace(/^'/, ''), String(daily.finalNetOutcomeUsd));
+  assert.equal(cell(nowRow!, 'externalCashNetUsd')!.replace(/^'/, ''), String(daily.externalCashNetUsd));
   assert.equal(cell(nowRow!, 'endingTradingEquityUsd'), String(daily.endingTradingEquityUsd));
   assert.equal(cell(otherRow!, 'payoutCashScope'), '');
 
@@ -181,6 +183,7 @@ test('cenários salvos: CSV e JSON trazem as quatro grandezas ou nada', () => {
   }
   assert.equal(cell(newRow!, 'MC_Debito_Bruto_Conta_Mesa_USD'), mc.avgGrossAccountDebitUsd.toFixed(2));
   assert.equal(cell(newRow!, 'MC_Recebimento_Liquido_Trader_USD'), mc.avgAssumedPaidNetPayoutUsd.toFixed(2));
+  assert.equal(cell(newRow!, 'MC_Resultado_Caixa_Externo_USD')!.replace(/^'/, ''), mc.expectedExternalCashNetUsd!.toFixed(2));
   assert.equal(cell(newRow!, 'MC_Equity_Trading_Final_USD'), mc.avgEndingTradingEquityUsd.toFixed(2));
 
   const [oldJson, newJson] = classifySimulations([legacySim, savedNow]);
@@ -344,7 +347,7 @@ test('tela de cenários salvos: valores do Monte Carlo ou "não registrado"', ()
 test('detalhe do histórico: painel nos registros de execução, "não registrado" nos antigos', () => {
   const detail = (r: HistoryRecord) => renderToStaticMarkup(<RecordDetail record={r} simulations={[]} onJumpTo={stub} />);
   const old = assertPanel(detail(record('mc_run', { result: { expectedNetUsd: -100, avgGrossPayoutsReceivedUsd: 321 } })));
-  assert.equal(old.split('não registrado').length - 1, 2);
+  assert.equal(old.split('não registrado').length - 1, 3);
   assert.ok(old.includes('$321,00'));
   assert.ok(!assertPanel(detail(record('daily_run', { source: 'approval_preset', result: { ...daily, steps: undefined } }))).includes('não registrado'));
   assert.ok(!detail(record('config_change', {})).includes('payout-cash-panel'));

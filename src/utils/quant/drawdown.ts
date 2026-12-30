@@ -1,7 +1,15 @@
 // Extraído de utils/quantEngine.ts pela B-12 — movimento puro (sem mudança de lógica).
 // Camada compartilhada: floor único usado por eligibility, daily e MC (evita ciclo entre eles).
 import type { DrawdownRule, PropFirmPreset } from '../../types/quant.ts';
+import { QuantInputValidationError } from './errors.ts';
 import { formatUsd, roundCurrency } from './format';
+import {
+  assertBoolean,
+  assertEnum,
+  assertFiniteNumber,
+  assertFiniteResult,
+  assertObject,
+} from './validation.ts';
 
 /**
  * Single source of truth for contractual drawdown floors, shared by the
@@ -21,6 +29,11 @@ import { formatUsd, roundCurrency } from './format';
  * `resetAfterPayout` does not change this formula: the caller restarts the
  * high-water mark with `peakAfterPayout` when it books the payout.
  */
+function checkedFloor(value: number): number {
+  assertFiniteResult('drawdownFloor', value);
+  return assertFiniteResult('drawdownFloor', roundCurrency(value));
+}
+
 export function computePhaseDrawdownFloor(
   accountSize: number,
   ddLimit: number,
@@ -29,39 +42,79 @@ export function computePhaseDrawdownFloor(
   hasPaidOut = false,
   highestCloseUsd = hwm
 ): number {
-  const safeDd = Math.max(1, ddLimit);
+  assertFiniteNumber('accountSize', accountSize, { min: 0, exclusiveMin: true });
+  assertFiniteNumber('ddLimit', ddLimit, { min: 0, exclusiveMin: true });
+  assertObject('rule', rule);
+  assertEnum('rule.methodology', rule.methodology, [
+    'static',
+    'trailing_eod',
+    'trailing_intraday',
+    'trailing_eod_locked',
+    'trailing_intraday_locked',
+  ]);
+  assertFiniteNumber('hwm', hwm);
+  assertFiniteNumber('highestCloseUsd', highestCloseUsd);
+  assertBoolean('hasPaidOut', hasPaidOut);
+  if (rule.lockOffsetUsd === undefined) {
+    throw new QuantInputValidationError('rule.lockOffsetUsd', 'must be null or a finite number', undefined);
+  }
+  if (rule.lockOffsetUsd !== null) {
+    assertFiniteNumber('rule.lockOffsetUsd', rule.lockOffsetUsd);
+  }
+  for (const key of ['lockAfterFirstPayout', 'resetAfterPayout', 'strictBelowBreach'] as const) {
+    if (rule[key] !== undefined) assertBoolean(`rule.${key}`, rule[key]);
+  }
+  if (rule.lockTrigger !== undefined) assertEnum('rule.lockTrigger', rule.lockTrigger, ['realized_profit']);
+  const lockOffsetUsd = rule.lockOffsetUsd ?? 0;
   if (hasPaidOut && rule.lockAfterFirstPayout) {
-    return roundCurrency(accountSize + (rule.lockOffsetUsd ?? 0));
+    return checkedFloor(accountSize + lockOffsetUsd);
   }
   if (rule.methodology === 'static') {
-    return roundCurrency(accountSize - safeDd);
+    return checkedFloor(accountSize - ddLimit);
   }
-  const trailingFloor = hwm - safeDd;
+  const trailingFloor = hwm - ddLimit;
   if (rule.methodology.endsWith('_locked')) {
-    const lockCap = accountSize + (rule.lockOffsetUsd ?? 0);
+    const lockCap = accountSize + lockOffsetUsd;
     if (rule.lockTrigger === 'realized_profit') {
-      return roundCurrency(highestCloseUsd >= lockCap + safeDd - 1e-8 ? lockCap : trailingFloor);
+      return checkedFloor(highestCloseUsd >= lockCap + ddLimit - 1e-8 ? lockCap : trailingFloor);
     }
-    return roundCurrency(Math.min(lockCap, trailingFloor));
+    return checkedFloor(Math.min(lockCap, trailingFloor));
   }
-  return roundCurrency(trailingFloor);
+  return checkedFloor(trailingFloor);
 }
 
 /**
  * Pico que passa a valer depois de um saque. O débito não o reduz, salvo quando o
  * contrato recomeça o piso a cada saque (`resetAfterPayout`): aí é o saldo inicial.
  */
-export const peakAfterPayout = (accountSize: number, rule: DrawdownRule, hwm: number): number =>
-  rule.resetAfterPayout ? accountSize : hwm;
+export const peakAfterPayout = (accountSize: number, rule: DrawdownRule, hwm: number): number => {
+  assertFiniteNumber('accountSize', accountSize, { min: 0, exclusiveMin: true });
+  assertObject('rule', rule);
+  assertFiniteNumber('hwm', hwm);
+  if (rule.resetAfterPayout !== undefined) assertBoolean('rule.resetAfterPayout', rule.resetAfterPayout);
+  return rule.resetAfterPayout ? accountSize : hwm;
+};
 
 /**
- * O saque encerrou a conta? Mesma regra do pregão (`evaluateFloorBreach`): tocar
- * o piso já é violação. O piso é o que valerá no dia seguinte, com o pico de
- * `peakAfterPayout` e `hasPaidOut = true`. A folga absorve só o erro de
- * ponto flutuante.
+ * O saque encerrou a conta? Mesma regra do pregão (`evaluateFloorBreach`).
+ * Convenção geral: tocar o piso já é violação. Com `strictBelowBreach`
+ * (contrato que viola só abaixo do piso — FTMO 1-Step, "drops below"),
+ * terminar exatamente no piso NÃO encerra. O piso é o que valerá no dia
+ * seguinte, com o pico de `peakAfterPayout` e `hasPaidOut = true`. A folga
+ * absorve só o erro de ponto flutuante.
  */
-export const isClosedByPayout = (equityAfterPayoutUsd: number, floorAfterPayoutUsd: number): boolean =>
-  equityAfterPayoutUsd <= floorAfterPayoutUsd + 1e-8;
+export const isClosedByPayout = (
+  equityAfterPayoutUsd: number,
+  floorAfterPayoutUsd: number,
+  strictBelowBreach = false
+): boolean => {
+  assertFiniteNumber('equityAfterPayoutUsd', equityAfterPayoutUsd);
+  assertFiniteNumber('floorAfterPayoutUsd', floorAfterPayoutUsd);
+  assertBoolean('strictBelowBreach', strictBelowBreach);
+  return strictBelowBreach
+    ? equityAfterPayoutUsd < floorAfterPayoutUsd - 1e-8
+    : equityAfterPayoutUsd <= floorAfterPayoutUsd + 1e-8;
+};
 
 /** Como o piso da conta funded trava ou recomeça; `null` = só segue o pico, ou é fixo. */
 export function describeFundedFloorRule(firm: PropFirmPreset): string | null {

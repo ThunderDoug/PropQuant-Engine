@@ -14,6 +14,7 @@ import {
   formatUsd,
 } from '../utils/quantEngine';
 import { HedgeStatusTag } from './HedgeStatusTag';
+import { numericInputValue, parseNumericInput } from './input';
 
 interface TradeSizingModuleProps {
   inputs: TradeSizingInputs;
@@ -134,9 +135,9 @@ export function TradeSizingModule({
                     type="number"
                     min={0.01}
                     step="0.5"
-                    value={inputs.customPointValueUsd}
+                    value={numericInputValue(inputs.customPointValueUsd)}
                     onChange={(e) =>
-                      onChange({ ...inputs, customPointValueUsd: Number(e.target.value) })
+                      onChange({ ...inputs, customPointValueUsd: parseNumericInput(e.target.value) })
                     }
                     className="h-10 w-full rounded-lg border border-slate-300 bg-slate-50 pl-7 pr-3 font-mono text-sm text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-[#0B0F17] dark:text-slate-100"
                   />
@@ -161,9 +162,9 @@ export function TradeSizingModule({
                     type="number"
                     min={1}
                     step="50"
-                    value={inputs.desiredRiskUsd}
+                    value={numericInputValue(inputs.desiredRiskUsd)}
                     onChange={(e) =>
-                      onChange({ ...inputs, desiredRiskUsd: Number(e.target.value) })
+                      onChange({ ...inputs, desiredRiskUsd: parseNumericInput(e.target.value) })
                     }
                     className="h-10 w-full rounded-lg border border-slate-300 bg-slate-50 pl-7 pr-3 font-mono text-sm text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-[#0B0F17] dark:text-slate-100"
                   />
@@ -182,9 +183,9 @@ export function TradeSizingModule({
                   type="number"
                   min={0.1}
                   step="1"
-                  value={inputs.stopLossPoints}
+                  value={numericInputValue(inputs.stopLossPoints)}
                   onChange={(e) =>
-                    onChange({ ...inputs, stopLossPoints: Number(e.target.value) })
+                    onChange({ ...inputs, stopLossPoints: parseNumericInput(e.target.value) })
                   }
                   className="mt-1.5 h-10 w-full rounded-lg border border-slate-300 bg-slate-50 px-3 font-mono text-sm text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-[#0B0F17] dark:text-slate-100"
                 />

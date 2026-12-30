@@ -4,6 +4,12 @@ Base: R2 `465a5996392ac3375370cdc10d226571b99b244f`. Work branch: `arena/44f79cb
 
 CI success shows that the code builds and the tests pass. It is not contractual verification, economic calibration or production approval.
 
+R3.2’s nullable activation-fee, Apex golden, UProfit metadata, direct downstream,
+and portfolio/UI review is recorded in
+[`r32-contractual-nullable-activation-fees.md`](./r32-contractual-nullable-activation-fees.md).
+Its unknown-fee and fail-closed limitations are part of this acceptance, not
+hidden by a green test run.
+
 ## A · Funding Pips parity
 
 `tests/payoutParityMatrix.test.ts` compares the contractual lifecycle, the ordinary Monte Carlo, Daily and the path-dependent Monte Carlo over the same days. For each case it checks decision, payout day, gross account debit, net receipt, ending trading equity, ending external cash and terminal status.
@@ -31,6 +37,20 @@ These existed in R2 and were not changed.
 - Warnings reduce the trader's split (100%, 50%, 20%; the third closes the account). They do not reduce the gross debit. Random draws never create warnings.
 - No preset uses On Demand and nothing activates it. The app has no field for this history, so On Demand is only available by calling the engines directly.
 - The modeled table is for cycles chosen after 2026-12-07. The older four-warning table is not modeled (H-09).
+
+## R3.2 validation checkpoint (2026-12-23)
+
+- `npm run lint` — passed (`tsc --noEmit`) on the integrated rebase tree.
+- `npm run build` — passed; Vite reported only the large-chunk warning.
+- `npm test` — **802 tests, 802 passed, 0 failed** (78 suites).
+- Focused conflict/R3.11–R3.15/R3.2 regression run — **69 passed, 0 failed**;
+  both portfolio engine suites — **19 passed, 0 failed**, including explicit-zero
+  Apex payout-evidence regressions.
+- The integrated tree retains the remote R3.11–R3.15 lifecycle/evidence fixes
+  and the R3.2 nullable-fee behavior. Apex PA payout-generating paths remain
+  excluded where the activation fee is unknown; no fee was invented.
+- CI run and push are recorded separately after the commit; local success is not
+  contractual verification or production approval.
 
 ## C · Saved data
 

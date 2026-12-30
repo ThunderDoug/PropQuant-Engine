@@ -1,4 +1,4 @@
-import type { ContractualValue, DrawdownRule, InstrumentSpec, PropFirmPreset } from '../types/quant.ts';
+import type { ConsistencyRule, ContractualValue, DailyLossRule, DrawdownRule, InstrumentSpec, PropFirmPreset } from '../types/quant.ts';
 import {
   buildFirmPreset,
   makeConsistencyRule,
@@ -89,6 +89,23 @@ const uncertainFloor = (rule: DrawdownRule, earliestSourceDate: string, reason: 
   ...rule,
   amountUsd: uncertainFor(rule.amountUsd, earliestSourceDate, reason),
 });
+/** Mesmas etiquetas de proveniência para DLL/consistência (checkedFloor é de DD). */
+const checkedDailyLoss = (rule: DailyLossRule, sourceUrl: string): DailyLossRule => ({
+  ...rule,
+  amountUsd: { ...rule.amountUsd, sourceUrl },
+});
+const uncertainDailyLoss = (rule: DailyLossRule, earliestSourceDate: string, reason: string): DailyLossRule => ({
+  ...rule,
+  amountUsd: uncertainFor(rule.amountUsd, earliestSourceDate, reason),
+});
+const checkedConsistency = (rule: ConsistencyRule, sourceUrl: string): ConsistencyRule => ({
+  ...rule,
+  pct: { ...rule.pct, sourceUrl },
+});
+const uncertainConsistency = (rule: ConsistencyRule, earliestSourceDate: string, reason: string): ConsistencyRule => ({
+  ...rule,
+  pct: uncertainFor(rule.pct, earliestSourceDate, reason),
+});
 const UPROFIT_DAY_2025 =
   'as páginas oficiais são da DAY de 2025 e não dizem se valem para a DAY 2.0, cujos preços o preset usa';
 const APEX_25K_UNDATED =
@@ -97,8 +114,140 @@ const ALPHA_ZERO_URL = 'https://help.alpha-futures.com/en/articles/11771813-zero
 const FFF_HELP = 'https://intercom.help/funded-futures-family/en/articles';
 const UPROFIT_HELP = 'https://uprofit.com/es/ayuda';
 const APEX_EOD_HELP = 'https://apextraderfunding.com/help-center/eod-trailing-drawdown-accounts';
+const APEX_DLL_HELP = 'https://apextraderfunding.com/help-center/additional-helpful-items/daily-loss-limit-explained/';
+const APEX_PA_SCALING_HELP = 'https://apextraderfunding.com/help-center/additional-helpful-items/scaling-levels-pa-explained/';
 const FXIFY_HELP = 'https://intercom.help/fxify-futures/en/articles';
 const FXIFY_PAYOUTS_URL = `${FXIFY_HELP}/10236826-fxify-futures-payout-policy-for-standard-and-expert-accounts`;
+
+/** Official value read on 2026-12-23; this is not an effective-from claim. */
+const verifiedOn = <T>(field: ContractualValue<T>, sourceUrl: string): ContractualValue<T> => ({
+  ...field,
+  lastVerifiedDate: '2026-12-23',
+  sourceUrl,
+});
+
+/** Apex DLL is a soft session pause, with PA tiers reviewed at the prior close. */
+const apexDll = (accountSize: 25_000 | 50_000, funded: boolean) => {
+  const evaluationLimit = accountSize === 25_000 ? 500 : 1_000;
+  const rule = makeDailyLossRule(
+    evaluationLimit,
+    'equity_based',
+    'verified',
+    '18:00',
+    'America/New_York',
+    EFF_2026,
+    undefined,
+    { mode: 'soft' }
+  );
+  const tiers =
+    accountSize === 25_000
+      ? [
+          { fromProfitUsd: 0, dailyLossLimitUsd: 500 },
+          { fromProfitUsd: 1_000, dailyLossLimitUsd: 500 },
+          { fromProfitUsd: 2_000, dailyLossLimitUsd: 1_250 },
+        ]
+      : [
+          { fromProfitUsd: 0, dailyLossLimitUsd: 1_000 },
+          { fromProfitUsd: 1_500, dailyLossLimitUsd: 1_000 },
+          { fromProfitUsd: 3_000, dailyLossLimitUsd: 2_000 },
+          { fromProfitUsd: 6_000, dailyLossLimitUsd: 3_000 },
+        ];
+  return {
+    ...rule,
+    resetClockStatus: 'evidenced' as const,
+    amountUsd: verifiedOn(rule.amountUsd, APEX_DLL_HELP),
+    ...(funded
+      ? {
+          tieredDailyLoss: {
+            tiers,
+            status: 'verified' as const,
+            sourceUrl: APEX_DLL_HELP,
+            notes: `PA ${accountSize / 1_000}K: faixa pelo saldo de fechamento do dia anterior; pode descer, sem ficar abaixo do Level 1.`,
+          },
+        }
+      : {}),
+  };
+};
+
+const uprofitDayFundedConsistency = () =>
+  uncertainConsistency(
+    checkedConsistency(
+      makeConsistencyRule(
+        30,
+        'best_day_over_net_profit',
+        'historical',
+        '2025-07-03',
+        undefined,
+        'must_not_exceed',
+        'cycle_net_profit'
+      ),
+      'https://uprofit.com/help/uprofit-day-payout-policy-32526417608212'
+    ),
+    '2025-07-03',
+    UPROFIT_DAY_2025
+  );
+
+/** A página de parâmetros (09/Jun/2025) também cobre a avaliação; a política de
+ * payout (03/Jul/2025) é específica do Virtual Live e do ciclo após saques. */
+const uprofitDayEvaluationConsistency = () =>
+  uncertainConsistency(
+    checkedConsistency(
+      makeConsistencyRule(
+        30,
+        'best_day_over_net_profit',
+        'historical',
+        '2025-06-09',
+        undefined,
+        'must_not_exceed',
+        'current_profit'
+      ),
+      'https://uprofit.com/help/trading-parameters-for-our-day-accounts-38280041407892'
+    ),
+    '2025-06-09',
+    UPROFIT_DAY_2025
+  );
+
+/** Historical DAY parameters; not evidence that DAY 2.0 uses the same DLL. */
+const uprofitDayDll = () =>
+  uncertainDailyLoss(
+    checkedDailyLoss(
+      makeDailyLossRule(1_100, 'balance_based', 'historical', undefined, undefined, '2025-06-09'),
+      'https://uprofit.com/help/trading-parameters-for-our-day-accounts-38280041407892'
+    ),
+    '2025-06-09',
+    UPROFIT_DAY_2025
+  );
+
+const apexScalingPlan = (accountSize: 25_000 | 50_000) => ({
+  tiers:
+    accountSize === 25_000
+      ? [
+          { fromProfitUsd: 0, maxMiniLots: 1, maxMicroLots: 10 },
+          { fromProfitUsd: 1_000, maxMiniLots: 2, maxMicroLots: 20 },
+          { fromProfitUsd: 2_000, maxMiniLots: 2, maxMicroLots: 20 },
+        ]
+      : [
+          { fromProfitUsd: 0, maxMiniLots: 2, maxMicroLots: 20 },
+          { fromProfitUsd: 1_500, maxMiniLots: 3, maxMicroLots: 30 },
+          { fromProfitUsd: 3_000, maxMiniLots: 4, maxMicroLots: 40 },
+          { fromProfitUsd: 6_000, maxMiniLots: 4, maxMicroLots: 40 },
+        ],
+  status: 'verified' as const,
+  sourceUrl: APEX_PA_SCALING_HELP,
+  basis: 'previous_close' as const,
+  notes: `PA ${accountSize / 1_000}K: contrato standard/micro; faixa pelo saldo de fechamento do dia anterior. Avaliação tem teto fixo separado.`,
+});
+
+const uprofitDayScalingPlan = {
+  tiers: [
+    { fromProfitUsd: 0, maxMiniLots: 2, maxMicroLots: 20 },
+    { fromProfitUsd: 1_501, maxMiniLots: 3, maxMicroLots: 30 },
+  ],
+  status: 'historical' as const,
+  sourceUrl: 'https://uprofit.com/help/trading-parameters-for-our-day-accounts-38280041407892',
+  basis: 'current_balance' as const,
+  notes: 'DAY 2025: saldo atual, incluindo capital intradiário aberto e fechado; aplicabilidade à DAY 2.0 não confirmada.',
+};
 
 export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
   buildFirmPreset({
@@ -134,6 +283,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       weekendHoldingRestricted: true,
     },
     fundedRules: {
+      resetQualifyingAfterPayout: true,
       dailyLossLimit: makeDailyLossRule(null, 'none', 'verified', '17:00', 'America/New_York'),
       maxDrawdown: makeDrawdownRule(2000, 'static', 'equity', null, 'verified'),
       consistency: makeConsistencyRule(null, 'none', 'verified'),
@@ -533,6 +683,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       weekendHoldingRestricted: true,
     },
     fundedRules: {
+      resetQualifyingAfterPayout: true,
       dailyLossLimit: makeDailyLossRule(null, 'none', 'verified', '16:59', 'America/New_York'),
       maxDrawdown: makeDrawdownRule(2500, 'trailing_intraday_locked', 'equity', 100, 'verified'),
       consistency: makeConsistencyRule(30, 'best_day_over_net_profit', 'verified'),
@@ -548,7 +699,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       refundOnFirstPayout: makeVerified(false, EFF_2026),
     },
     viability: 'Incompatível',
-    positionLimits: { maxMiniLots: 6, maxMicroLots: 60, notes: 'Eval pós-01/Mar/2026; ordens acima do teto são rejeitadas (não violação)' },
+    positionLimits: { maxMiniLots: 6, maxMicroLots: 60, notes: 'Avaliação: ordens acima do teto são rejeitadas (não violação)' },
     rulesSummary:
       'Trailing Drawdown Intradiário em tempo real baseado em picos de equity flutuante (high-water mark).',
     operationalAlert:
@@ -587,6 +738,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       weekendHoldingRestricted: true,
     },
     fundedRules: {
+      resetQualifyingAfterPayout: true,
       dailyLossLimit: makeDailyLossRule(null, 'none', 'verified'),
       maxDrawdown: makeDrawdownRule(2000, 'trailing_eod_locked', 'balance', 100, 'verified'),
       consistency: makeConsistencyRule(null, 'none', 'verified', EFF_2026, 'Sem consistência na Funded'),
@@ -863,6 +1015,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       weekendHoldingRestricted: true,
     },
     fundedRules: {
+      resetQualifyingAfterPayout: true,
       dailyLossLimit: makeDailyLossRule(null, 'none', 'verified'),
       maxDrawdown: checkedFloor(makeDrawdownRule(2000, 'trailing_eod_locked', 'balance', 0, 'verified'), ALPHA_ZERO_URL),
       consistency: makeConsistencyRule(40, 'best_day_over_net_profit', 'verified'),
@@ -916,6 +1069,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       weekendHoldingRestricted: true,
     },
     fundedRules: {
+      resetQualifyingAfterPayout: true,
       dailyLossLimit: makeDailyLossRule(null, 'none', 'verified'),
       maxDrawdown: checkedFloor(
         makeDrawdownRule(1500, 'trailing_eod_locked', 'balance', 0, 'unverified'),
@@ -973,6 +1127,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       weekendHoldingRestricted: true,
     },
     fundedRules: {
+      resetQualifyingAfterPayout: true,
       dailyLossLimit: makeDailyLossRule(null, 'none', 'verified'),
       maxDrawdown: checkedFloor(makeDrawdownRule(2000, 'trailing_eod_locked', 'balance', 0, 'verified'), `${FFF_HELP}/15808767`),
       consistency: makeConsistencyRule(40, 'best_day_over_net_profit', 'verified'),
@@ -1069,9 +1224,14 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
     evaluationRules: {
       phase1TargetUsd: makeVerified(3000, EFF_2026),
       phase2TargetUsd: makeVerified(0, EFF_2026),
-      dailyLossLimit: makeDailyLossRule(null, 'none', 'verified'),
+      // Momentum Option 2 (oficial): DLL dura de $1.200 na qualificação — a
+      // Option 1 não tem. 'none' modelaria a Option 1, não a Option 2.
+      dailyLossLimit: checkedDailyLoss(
+        makeDailyLossRule(1200, 'balance_based', 'verified'),
+        'https://bulenox.com/help-center/momentum'
+      ),
       maxDrawdown: makeDrawdownRule(2000, 'trailing_eod', 'balance', null, 'verified'),
-      minTradingDays: makeVerified(5, EFF_2026),
+      minTradingDays: makeVerified(5, EFF_2026, '5 dias qualificados na qualificação'),
       maxTradingDays: makeVerified(null, EFF_2026),
       consistency: makeConsistencyRule(null, 'none', 'verified'),
       permittedStrategies: ['Escolher Option 2 (EOD)'],
@@ -1079,12 +1239,18 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       weekendHoldingRestricted: true,
     },
     fundedRules: {
-      dailyLossLimit: makeDailyLossRule(null, 'none', 'verified'),
+      resetQualifyingAfterPayout: true,
+      // DLL da conta Master não publicada: falta ≠ nenhuma. Os $1.200 oficiais
+      // são da qualificação Option 2 e não são transferidos sem evidência.
+      dailyLossLimit: makeDailyLossRule(null, 'none', 'unverified', undefined, undefined, EFF_2026, 'DLL da conta Master não publicada (os $1.200 oficiais são da qualificação Option 2)'),
       maxDrawdown: makeDrawdownRule(2000, 'trailing_eod', 'balance', null, 'verified'),
       consistency: makeConsistencyRule(35, 'best_day_over_net_profit', 'verified'),
       profitBufferUsd: makeUnverified(2100, EFF_2026),
       minProfitableDays: makeVerified(5, EFF_2026),
-      minDailyProfitUsd: makeVerified(0, EFF_2026),
+      // Conta Master (terceiro, confiança média): cada um dos 5 dias exige lucro
+      // mínimo — $110 na 25K, $150 na 50K. Sem fonte oficial Bulenox com o
+      // número; falta ≠ zero: sem o mínimo os dias não contam como qualificados.
+      minDailyProfitUsd: makeVerified(150, EFF_2026, '5 dias com lucro mínimo de $150/dia (Master; fonte não-oficial, confiança média)'),
       minWithdrawalUsd: makeVerified(1000, EFF_2026),
       maxPayoutUsd: makeVerified(1500, EFF_2026, 'Cap $1.500 (1º) / $3.000 (4º+)'),
       maxWithdrawalPct: makeVerified(null, EFF_2026),
@@ -1098,7 +1264,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
     rulesSummary:
       'Rank #10 (Nota 73). Meta $3.000, DD $2.000 (opção EOD ou Intraday), sem consistência na eval e 35% na funded, 5 dias p/ 1º saque, cap $1.500 (1º) / $3.000 (4º+), split 90%.',
     operationalAlert:
-      'Selecione obrigatoriamente a modalidade EOD no checkout (evite Intraday) e valide o cap do plano.',
+      'Selecione obrigatoriamente a Option 2 (EOD) no checkout: ela tem DLL dura de $1.200 (a Option 1 não tem). A página oficial confirma a qualificação, mas não publica o DD da conta Master, a trava do piso após o saque nem a data das mudanças do DD de 50K — o DD $2.000 da funded vale só para a tabela pós-22/Out/2026. Confirme cap e piso no checkout antes de operar.',
   }),
 
   buildFirmPreset({
@@ -1218,6 +1384,10 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
     accountSize: 50000,
     effectiveDate: EFF_2026,
     verificationStatus: 'unverified', // preços da DAY 2.0 com piso e SafetyNet da DAY de 2025
+    sourceUrls: [
+      'https://uprofit.com/help/uprofit-day-payout-policy-32526417608212',
+      'https://uprofit.com/help/trading-parameters-for-our-day-accounts-38280041407892',
+    ],
     pricing: {
       currency: 'USD',
       evaluationFee: makeVerified(78, EFF_2026, 'Promo $78 (lista $130)'),
@@ -1228,26 +1398,32 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
     evaluationRules: {
       phase1TargetUsd: makeVerified(3000, EFF_2026),
       phase2TargetUsd: makeVerified(0, EFF_2026),
-      dailyLossLimit: makeDailyLossRule(null, 'none', 'verified'),
+      // A fonte da DAY de 2025 publica DLL dura de $1.100 por saldo; não
+      // transferimos essa geração histórica para a DAY 2.0 sem confirmação.
+      dailyLossLimit: uprofitDayDll(),
       maxDrawdown: makeDrawdownRule(2000, 'trailing_eod', 'balance', null, 'verified'),
       minTradingDays: makeVerified(4, EFF_2026),
       maxTradingDays: makeVerified(null, EFF_2026),
-      consistency: makeConsistencyRule(30, 'best_day_over_net_profit', 'verified'),
+      consistency: uprofitDayEvaluationConsistency(),
       permittedStrategies: ['Hedge externo'],
       newsTradingRestricted: false,
       weekendHoldingRestricted: true,
     },
     fundedRules: {
-      dailyLossLimit: makeDailyLossRule(null, 'none', 'verified'),
+      // A mesma DLL histórica de $1.100 vale para Evaluation e Virtual Live na
+      // fonte de 2025; a aplicabilidade à DAY 2.0 continua incerta.
+      dailyLossLimit: uprofitDayDll(),
       maxDrawdown: uncertainFloor(
         checkedFloor(
           makeDrawdownRule(2000, 'trailing_eod_locked', 'balance', 0, 'historical'),
           `${UPROFIT_HELP}/parametros-para-operar-en-nuestras-cuentas-day-38280041407892`
         ),
-        '2025-06-11',
+        '2025-06-09',
         UPROFIT_DAY_2025
       ),
-      consistency: makeConsistencyRule(null, 'none', 'verified'),
+      // A política de payout de 2025 fixa 30% sobre o lucro do ciclo e reinicia
+      // a janela a cada saque; a aplicabilidade à DAY 2.0 não está confirmada.
+      consistency: uprofitDayFundedConsistency(),
       profitBufferUsd: uncertainFor(
         {
           ...makeUnverified(2500, EFF_2026, 'SafetyNet $2.500: só sai o lucro acima de $52.500'),
@@ -1265,13 +1441,14 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       payoutCycleDays: makeVerified(4, EFF_2026),
       profitSplitPct: makeVerified(80, EFF_2026),
       refundOnFirstPayout: makeVerified(false, EFF_2026),
+      scalingPlan: uprofitDayScalingPlan,
     },
     viability: 'Moderada',
-    positionLimits: { maxMiniLots: 3, maxMicroLots: 30, notes: 'DAY 2.0 eval; Live Virtual escala 2/20→6/60 por lucro' },
+    positionLimits: { maxMiniLots: 3, maxMicroLots: 30, notes: 'DAY 2025: eval/Virtual Live começou em 2 mini/20 micro e escala para 3/30 a partir de $1.501 de saldo; aplicabilidade à DAY 2.0 não confirmada' },
     rulesSummary:
-      'Rank #13 (Nota 71.4). Avaliação $78 + Ativação $150 (total $228 se aprovado). Meta $3.000, DD $2.000 EOD, consistência 30% eval (none funded), 4 dias p/ saque, split 80%. Das páginas DAY de 2025, sem confirmação para a DAY 2.0: o piso da funded para em $50.000 e o SafetyNet é de $2.500.',
+      'Rank #13 (Nota 71.4). Avaliação $78 + Ativação $150 (total $228 se aprovado). Meta $3.000, DD $2.000 EOD, DLL histórico de $1.100 e consistência histórica de 30% nas duas fases, 4 dias p/ saque, split 80%. Das páginas DAY de 2025, sem confirmação para a DAY 2.0: o piso da funded para em $50.000, o SafetyNet é de $2.500 e o scaling vai de 2/20 para 3/30 mini/micro.',
     operationalAlert:
-      'Confirmar na fonte oficial se há assinatura recorrente, taxa de reset ou escalonamento de payout.',
+      'DLL, consistência e scaling são regras históricas da DAY de 2025, aplicadas como cenário com ressalva — não como confirmação para a DAY 2.0. A consistência permite igualdade em 30%; o reset do ciclo de saque segue a política de 2025. Presets de geração única: a DAY 2.0 atual é outro programa (10/50/100/150K; consistência 50% eval / 40% funded; cap $1.500; máx. 6 saques; SafetyNet $2.500) — nunca transfira o SafetyNet de uma geração para a outra. Confirmar também assinatura recorrente, reset e escalonamento.',
   }),
 
   buildFirmPreset({
@@ -1295,9 +1472,9 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
     evaluationRules: {
       phase1TargetUsd: makeVerified(3000, EFF_2026),
       phase2TargetUsd: makeVerified(0, EFF_2026),
-      dailyLossLimit: makeDailyLossRule(null, 'none', 'verified'),
+      dailyLossLimit: apexDll(50_000, false),
       maxDrawdown: makeDrawdownRule(2000, 'trailing_eod', 'balance', null, 'verified'),
-      minTradingDays: makeVerified(5, EFF_2026),
+      minTradingDays: makeVerified(0, EFF_2026, 'Pode passar em um dia; não há mínimo de dias na avaliação'),
       maxTradingDays: makeVerified(null, EFF_2026),
       consistency: makeConsistencyRule(null, 'none', 'verified'),
       permittedStrategies: ['Hedge externo compatível com EOD'],
@@ -1305,26 +1482,42 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       weekendHoldingRestricted: true,
     },
     fundedRules: {
-      dailyLossLimit: makeDailyLossRule(null, 'none', 'verified'),
+      resetQualifyingAfterPayout: true,
+      dailyLossLimit: apexDll(50_000, true),
       maxDrawdown: checkedFloor(makeDrawdownRule(2000, 'trailing_eod_locked', 'balance', 100, 'verified'), `${APEX_EOD_HELP}/eod-drawdown-explained/`),
-      consistency: makeConsistencyRule(50, 'best_day_over_net_profit', 'verified'),
-      profitBufferUsd: makeVerified(2100, EFF_2026),
-      minProfitableDays: makeVerified(5, EFF_2026),
-      minDailyProfitUsd: makeVerified(0, EFF_2026),
-      minWithdrawalUsd: makeVerified(500, EFF_2026),
-      maxPayoutUsd: makeVerified(1500, EFF_2026),
+      consistency: {
+        ...makeConsistencyRule(50, 'best_day_over_net_profit', 'verified'),
+        limitComparison: 'must_be_below',
+        profitBasis: 'cycle_net_profit',
+      },
+      profitBufferUsd: makeVerified(2100, EFF_2026, 'Safety net de $52.100', `${APEX_EOD_HELP}/eod-payouts/`),
+      minimumBalanceToRequestUsd: verifiedOn(makeVerified(52_600, EFF_2026), `${APEX_EOD_HELP}/eod-payouts/`),
+      minProfitableDays: verifiedOn(makeVerified(5, EFF_2026), `${APEX_EOD_HELP}/eod-payouts/`),
+      minDailyProfitUsd: verifiedOn(makeVerified(250, EFF_2026), `${APEX_EOD_HELP}/eod-payouts/`),
+      minWithdrawalUsd: verifiedOn(makeVerified(500, EFF_2026), `${APEX_EOD_HELP}/eod-payouts/`),
+      maxPayoutUsd: verifiedOn(makeVerified(1500, EFF_2026), `${APEX_EOD_HELP}/eod-payouts/`),
       maxWithdrawalPct: makeVerified(null, EFF_2026),
-      payoutFrequency: 'Ciclo 5 dias (escada 6 payouts)',
-      payoutCycleDays: makeVerified(5, EFF_2026),
-      profitSplitPct: makeVerified(100, EFF_2026),
+      maxPayoutCount: verifiedOn(makeVerified(6, EFF_2026, 'Após o sexto pagamento a PA é encerrada'), `${APEX_EOD_HELP}/eod-payouts/`),
+      payoutCapSchedule: [
+        { fromPayout: 1, capUsd: verifiedOn(makeVerified(1500, EFF_2026), `${APEX_EOD_HELP}/eod-payouts/`) },
+        { fromPayout: 2, capUsd: verifiedOn(makeVerified(1500, EFF_2026), `${APEX_EOD_HELP}/eod-payouts/`) },
+        { fromPayout: 3, capUsd: verifiedOn(makeVerified(2000, EFF_2026), `${APEX_EOD_HELP}/eod-payouts/`) },
+        { fromPayout: 4, capUsd: verifiedOn(makeVerified(2500, EFF_2026), `${APEX_EOD_HELP}/eod-payouts/`) },
+        { fromPayout: 5, capUsd: verifiedOn(makeVerified(2500, EFF_2026), `${APEX_EOD_HELP}/eod-payouts/`) },
+        { fromPayout: 6, capUsd: verifiedOn(makeVerified(3000, EFF_2026), `${APEX_EOD_HELP}/eod-payouts/`) },
+      ],
+      payoutFrequency: '5 dias qualificados; sem deadline; após 6 payouts a PA termina',
+      payoutCycleDays: verifiedOn(makeVerified(5, EFF_2026), `${APEX_EOD_HELP}/eod-payouts/`),
+      profitSplitPct: verifiedOn(makeVerified(100, EFF_2026), `${APEX_EOD_HELP}/eod-payouts/`),
       refundOnFirstPayout: makeVerified(false, EFF_2026),
+      scalingPlan: apexScalingPlan(50_000),
     },
     viability: 'Moderada',
-    positionLimits: { maxMiniLots: 6, maxMicroLots: 60, notes: 'Eval pós-01/Mar/2026; PA 50K escala 2→4 minis por lucro' },
+    positionLimits: { maxMiniLots: 6, maxMicroLots: 60, notes: 'Avaliação 50K: 6 standard / 60 micro; PA 50K escala 2→4 standard / 20→40 micro pelo fechamento anterior' },
     rulesSummary:
-      'Rank #14 (Nota 70.3). Meta $3.000, DD $2.000 EOD Trailing (na PA o piso para em $50.100), sem consistência na eval e 50% na funded, 5 dias p/ saque, buffer $2.100, cap $1.500 (escada 6 payouts), split 100%.',
+      'Rank #14 (Nota 70.3). Meta $3.000, DD $2.000 EOD Trailing (na PA o piso para em $50.100), DLL de $1.000 na avaliação e por tiers na PA, sem mínimo de dias na avaliação, 50% estrito na funded, 5 dias com $250, safety net $52.100, request balance $52.600 e 6 payouts com caps de $1.500 a $3.000.',
     operationalAlert:
-      'Promo $35 não inclui taxa de ativação/mensalidade da conta PA; confirme o custo total até operar funded.',
+      'Promo $35 não inclui taxa de ativação/mensalidade da conta PA; confirme o custo total até operar funded. DLL pausa a sessão, não encerra a conta.',
   }),
 
   buildFirmPreset({
@@ -1412,6 +1605,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       weekendHoldingRestricted: true,
     },
     fundedRules: {
+      resetQualifyingAfterPayout: true,
       dailyLossLimit: makeDailyLossRule(null, 'none', 'verified'),
       maxDrawdown: makeDrawdownRule(1500, 'trailing_eod_locked', 'balance', 100, 'verified'),
       consistency: makeConsistencyRule(null, 'none', 'verified'),
@@ -1457,7 +1651,13 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       phase1TargetUsd: makeVerified(5000, EFF_2026),
       phase2TargetUsd: makeVerified(0, EFF_2026),
       dailyLossLimit: makeDailyLossRule(1500, 'equity_based', 'unverified', '00:00', 'Europe/Prague', EFF_2026, '3% do saldo inicial ($1.500) — fontes Out-Dez/2026'),
-      maxDrawdown: makeDrawdownRule(5000, 'trailing_eod', 'balance', null, 'verified'),
+      // FTMO 1-Step (Trading Objectives oficiais): viola só se cair ABAIXO do
+      // piso ("drops below"); exatamente no piso não viola.
+      maxDrawdown: checkedFloor(
+        makeDrawdownRule(5000, 'trailing_eod', 'balance', null, 'verified'),
+        'https://ftmo.com/en/trading-objectives/',
+        { strictBelowBreach: true }
+      ),
       minTradingDays: makeUnverified(0, EFF_2026, 'Sem mínimo de dias no 1-Step (fontes Out-Dez/2026); o 14 do relatório é o ciclo de payout'),
       maxTradingDays: makeVerified(null, EFF_2026),
       consistency: makeConsistencyRule(50, 'best_day_over_net_profit', 'verified'),
@@ -1466,11 +1666,14 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       weekendHoldingRestricted: false,
     },
     fundedRules: {
+      resetQualifyingAfterPayout: true,
       dailyLossLimit: makeDailyLossRule(1500, 'equity_based', 'unverified', '00:00', 'Europe/Prague', EFF_2026, '3% do saldo inicial ($1.500) — fontes Out-Dez/2026'),
       maxDrawdown: checkedFloor(
         makeDrawdownRule(5000, 'trailing_eod', 'balance', null, 'verified'),
         'https://ftmo.com/en/trading-objectives/',
-        { resetAfterPayout: true } // conta nova a cada saque: o piso volta a 90% do saldo inicial
+        // conta nova a cada saque: o piso volta a 90% do saldo inicial; e a
+        // violação é só abaixo do piso ("drops below"), não ao tocá-lo.
+        { resetAfterPayout: true, strictBelowBreach: true }
       ),
       consistency: makeConsistencyRule(50, 'best_day_over_net_profit', 'verified'),
       profitBufferUsd: makeVerified(0, EFF_2026),
@@ -1758,6 +1961,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       weekendHoldingRestricted: true,
     },
     fundedRules: {
+      resetQualifyingAfterPayout: true,
       dailyLossLimit: makeDailyLossRule(null, 'none', 'verified'),
       maxDrawdown: checkedFloor(
         makeDrawdownRule(2000, 'trailing_intraday_locked', 'equity', 100, 'verified'),
@@ -1819,13 +2023,16 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       maxDrawdown: makeDrawdownRule(2000, 'trailing_eod_locked', 'balance', 100, 'unverified', EFF_2026, 'Trava em inicial + $100 após 1º payout / ao atingir o lock (FAQ oficial)'),
       consistency: makeConsistencyRule(40, 'best_day_over_net_profit', 'unverified', EFF_2026, 'Standard funded: best day ≤ 40% do lucro no ciclo (FAQ oficial)'),
       profitBufferUsd: makeUnverified(2100, EFF_2026, 'Buffer $2.100 (saldo mínimo $52.100 para sacar) — FAQ oficial'),
-      minProfitableDays: makeMissing('N/C', EFF_2026),
+      minProfitableDays: makeMissing('N/C — a fonte oficial Elite só publica "3 dias após o primeiro trade" para o 1º saque; dias mínimos recorrentes não publicados', EFF_2026),
       minDailyProfitUsd: makeMissing('N/C', EFF_2026),
       minWithdrawalUsd: makeMissing('N/C', EFF_2026),
       maxPayoutUsd: makeUnverified(2500, EFF_2026, '1º saque cap $2.500 (Standard); posteriores $3.000 — reviews Out/2026'),
       maxWithdrawalPct: makeUnverified(null, EFF_2026, 'Sem teto percentual — caps fixos por saque'),
-      payoutFrequency: 'N/C',
-      payoutCycleDays: makeMissing('N/C', EFF_2026),
+      payoutFrequency: 'N/C — a fonte oficial Elite só documenta a espera do 1º saque ("3 dias após o primeiro trade"); recorrência/unidade/evento de reinício não publicados',
+      // R3.15: "3 dias após o primeiro trade" é gate do PRIMEIRO saque, não um
+      // ciclo recorrente. Não converter em payoutCycleDays: ausente = fail-closed
+      // (sem ciclo recorrente verificado, a certificação de payout é bloqueada).
+      payoutCycleDays: makeMissing('N/C — espera do 1º saque não é ciclo recorrente; unidade (dias corridos/operados) e reinício não publicados', EFF_2026),
       profitSplitPct: makeVerified(90, EFF_2026),
       refundOnFirstPayout: makeVerified(false, EFF_2026),
     },
@@ -1833,7 +2040,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
     rulesSummary:
       'Rank #23 (Nota 45.8). Meta $3.000, EOD, split 90%. Classificado como Misto (CFD/Futuros) no relatório.',
     operationalAlert:
-      'Preenchido via FAQ/reviews oficiais (Set-Out/2026) pela leitura Standard 50K: taxa $209, DD EOD $2.000 (funded trava +$100), daily $1.000 soft, buffer $2.100, cap 1º saque $2.500. Modelo exato (Standard/Reserve/Express/Direct) e demais limites de payout: confirmar antes de operar.',
+      'Os números batem com o Elite 50K oficial, mas a identidade do modelo (Standard/Reserve/Express/Direct) não está confirmada. A fonte oficial documenta só a espera do 1º saque ("3 dias após o primeiro trade") — NÃO um ciclo recorrente: unidade, evento de reinício (pedido/aprovação/saque) e condições recorrentes não publicados, por isso o ciclo fica ausente e a certificação de payout bloqueada (fail-closed). Confirmar modelo, caps e ciclo antes de operar.',
   }),
 
   // --- Planos Acessíveis $10K ~ $25K (CFD/Forex e Futuros) ---
@@ -2531,6 +2738,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       weekendHoldingRestricted: true,
     },
     fundedRules: {
+      resetQualifyingAfterPayout: true,
       dailyLossLimit: makeDailyLossRule(null, 'none', 'verified'),
       maxDrawdown: makeDrawdownRule(1000, 'trailing_eod_locked', 'balance', 100, 'verified'),
       consistency: makeConsistencyRule(null, 'none', 'verified'),
@@ -2585,6 +2793,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       weekendHoldingRestricted: true,
     },
     fundedRules: {
+      resetQualifyingAfterPayout: true,
       dailyLossLimit: makeDailyLossRule(null, 'none', 'verified'),
       maxDrawdown: makeDrawdownRule(1000, 'trailing_eod_locked', 'balance', 100, 'verified'),
       consistency: makeConsistencyRule(null, 'none', 'verified'),
@@ -2629,7 +2838,12 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
     evaluationRules: {
       phase1TargetUsd: makeVerified(1500, EFF_2026),
       phase2TargetUsd: makeVerified(0, EFF_2026),
-      dailyLossLimit: makeDailyLossRule(null, 'none', 'verified'),
+      // Momentum Option 2 (oficial): DLL dura de $600 na qualificação — a
+      // Option 1 não tem. 'none' modelaria a Option 1, não a Option 2.
+      dailyLossLimit: checkedDailyLoss(
+        makeDailyLossRule(600, 'balance_based', 'verified'),
+        'https://bulenox.com/help-center/momentum'
+      ),
       maxDrawdown: checkedFloor(
         makeDrawdownRule(1000, 'trailing_eod', 'balance', null, 'verified'),
         'https://bulenox.com/help-center/momentum'
@@ -2642,7 +2856,10 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       weekendHoldingRestricted: true,
     },
     fundedRules: {
-      dailyLossLimit: makeDailyLossRule(null, 'none', 'verified'),
+      resetQualifyingAfterPayout: true,
+      // DLL da conta Master não publicada: falta ≠ nenhuma. Os $600 oficiais
+      // são da qualificação Option 2 e não são transferidos sem evidência.
+      dailyLossLimit: makeDailyLossRule(null, 'none', 'unverified', undefined, undefined, EFF_2026, 'DLL da conta Master não publicada (os $600 oficiais são da qualificação Option 2)'),
       // A tabela oficial de $1.000 é só a da avaliação; valor e piso da Master não foram
       // confirmados. Com $1.000 e sem trava, todo saque (mínimo = teto = $1.000) fecharia
       // a conta, um efeito do piso não confirmado. Por isso a regra segue como estava.
@@ -2650,7 +2867,10 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       consistency: makeConsistencyRule(35, 'best_day_over_net_profit', 'verified'),
       profitBufferUsd: makeUnverified(1600, EFF_2026),
       minProfitableDays: makeVerified(5, EFF_2026),
-      minDailyProfitUsd: makeVerified(0, EFF_2026),
+      // Conta Master (terceiro, confiança média): cada um dos 5 dias exige lucro
+      // mínimo — $110 na 25K, $150 na 50K. Sem fonte oficial Bulenox com o
+      // número; falta ≠ zero: sem o mínimo os dias não contam como qualificados.
+      minDailyProfitUsd: makeVerified(110, EFF_2026, '5 dias com lucro mínimo de $110/dia (Master; fonte não-oficial, confiança média)'),
       minWithdrawalUsd: makeVerified(1000, EFF_2026),
       maxPayoutUsd: makeVerified(1000, EFF_2026),
       maxWithdrawalPct: makeVerified(null, EFF_2026),
@@ -2664,7 +2884,7 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
     rulesSummary:
       'Conta Futuros $25K: meta $1.500, DD $1.000 na avaliação (escolher EOD), consistência 35% na funded, 5 dias e split 90%.',
     operationalAlert:
-      'Selecione obrigatoriamente a opção EOD (evite Trailing Intraday) e valide cupons no checkout. Na conta Master, o DD de $1.500 e o piso depois do saque não foram confirmados em fonte oficial.',
+      'Selecione obrigatoriamente a Option 2 (EOD) no checkout: ela tem DLL dura de $600 (a Option 1 não tem). Na conta Master, o DD de $1.500 e o piso depois do saque não foram confirmados em fonte oficial — a tabela oficial de $1.000 é só da avaliação; nunca transfira a regra da avaliação para a Master sem evidência.',
   }),
 
   buildFirmPreset({
@@ -2698,9 +2918,12 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
       weekendHoldingRestricted: true,
     },
     fundedRules: {
-      dailyLossLimit: makeDailyLossRule(null, 'none', 'verified'),
-      maxDrawdown: makeDrawdownRule(1500, 'trailing_eod', 'balance', null, 'verified'),
-      consistency: makeConsistencyRule(null, 'none', 'verified'),
+      // O plano 25K não aparece em nenhuma tabela oficial DAY/DAY 2.0: os
+      // valores abaixo são escalados da 50K histórica. Achado ausente é
+      // divulgado como ausente (unverified), nunca como regra verificada.
+      dailyLossLimit: makeDailyLossRule(null, 'none', 'unverified', undefined, undefined, EFF_2026, 'Sem DLL publicada para um plano DAY 25K (inexistente nas tabelas oficiais)'),
+      maxDrawdown: makeDrawdownRule(null, 'trailing_eod', 'balance', null, 'unverified', EFF_2026, 'Sem DD publicado para um plano DAY 25K'),
+      consistency: makeConsistencyRule(null, 'none', 'unverified', EFF_2026, 'Sem regra de consistência publicada para um plano DAY 25K'),
       profitBufferUsd: makeUnverified(1500, EFF_2026),
       minProfitableDays: makeVerified(4, EFF_2026),
       minDailyProfitUsd: makeVerified(0, EFF_2026),
@@ -2787,62 +3010,82 @@ export const DEFAULT_PROP_FIRMS_2026: PropFirmPreset[] = [
     pricing: {
       currency: 'USD',
       evaluationFee: makeVerified(29, EFF_2026),
-      activationFee: makeMissing('Taxa PA não incluída no promo $29', EFF_2026),
+      activationFee: makeMissing('Ativação da PA é obrigatória dentro de 7 dias, mas o valor não foi publicado; não é zero', EFF_2026),
       resetFee: makeVerified(80, EFF_2026),
       monthlySubscription: makeVerified(29, EFF_2026),
     },
     evaluationRules: {
       phase1TargetUsd: makeVerified(1500, EFF_2026),
       phase2TargetUsd: makeVerified(0, EFF_2026),
-      dailyLossLimit: makeDailyLossRule(null, 'none', 'verified'),
+      dailyLossLimit: apexDll(25_000, false),
       maxDrawdown: uncertainFloor(
         checkedFloor(
           makeDrawdownRule(1000, 'trailing_eod', 'balance', null, 'verified'),
-          `${APEX_EOD_HELP}/eod-evaluations/`
+          `${APEX_EOD_HELP}/eod-evaluations/`,
+          { realTimeBreach: true }
         ),
         '2026-03-25',
         APEX_25K_UNDATED
       ),
-      minTradingDays: makeVerified(5, EFF_2026),
-      maxTradingDays: makeVerified(null, EFF_2026),
+      minTradingDays: verifiedOn(makeVerified(0, EFF_2026, 'Pode passar em um dia; não há mínimo de dias'), `${APEX_EOD_HELP}/eod-evaluations/`),
+      maxTradingDays: makeVerified(null, EFF_2026, 'O acesso é de 30 dias corridos; o motor simulado não converte dias de trading em calendário'),
       consistency: makeConsistencyRule(null, 'none', 'verified'),
       permittedStrategies: ['Hedge externo compatível com EOD'],
       newsTradingRestricted: false,
       weekendHoldingRestricted: true,
     },
     fundedRules: {
-      dailyLossLimit: makeDailyLossRule(null, 'none', 'verified'),
+      resetQualifyingAfterPayout: true,
+      dailyLossLimit: apexDll(25_000, true),
       // Valor de 25K; a trava em saldo inicial + $100 está em eod-drawdown-explained/, também de 2026-03-25.
       maxDrawdown: uncertainFloor(
         checkedFloor(
           makeDrawdownRule(1000, 'trailing_eod_locked', 'balance', 100, 'verified'),
-          `${APEX_EOD_HELP}/eod-performance-accounts-pa/`
+          `${APEX_EOD_HELP}/eod-drawdown-explained/`,
+          { realTimeBreach: true }
         ),
         '2026-03-25',
         APEX_25K_UNDATED
       ),
-      consistency: makeConsistencyRule(50, 'best_day_over_net_profit', 'verified'),
+      consistency: {
+        ...makeConsistencyRule(
+          50,
+          'best_day_over_net_profit',
+          'verified',
+          EFF_2026,
+          undefined,
+          'must_be_below',
+          'cycle_net_profit'
+        ),
+        pct: verifiedOn(
+          makeConsistencyRule(50, 'best_day_over_net_profit', 'verified').pct,
+          `${APEX_EOD_HELP}/eod-payouts/`
+        ),
+      },
       profitBufferUsd: uncertainFor(
         makeVerified(1100, EFF_2026, 'Safety net de $26.100', `${APEX_EOD_HELP}/eod-payouts/`),
         '2026-05-04',
         APEX_25K_UNDATED
       ),
-      minProfitableDays: makeVerified(5, EFF_2026),
-      minDailyProfitUsd: makeVerified(0, EFF_2026),
-      minWithdrawalUsd: makeVerified(500, EFF_2026),
-      maxPayoutUsd: makeVerified(1000, EFF_2026),
+      minimumBalanceToRequestUsd: verifiedOn(makeVerified(26_600, EFF_2026), `${APEX_EOD_HELP}/eod-payouts/`),
+      minProfitableDays: verifiedOn(makeVerified(5, EFF_2026), `${APEX_EOD_HELP}/eod-payouts/`),
+      minDailyProfitUsd: verifiedOn(makeVerified(100, EFF_2026, 'Cinco dias com pelo menos $100 líquidos cada'), `${APEX_EOD_HELP}/eod-payouts/`),
+      minWithdrawalUsd: verifiedOn(makeVerified(500, EFF_2026), `${APEX_EOD_HELP}/eod-payouts/`),
+      maxPayoutUsd: verifiedOn(makeVerified(1000, EFF_2026), `${APEX_EOD_HELP}/eod-payouts/`),
       maxWithdrawalPct: makeVerified(null, EFF_2026),
-      payoutFrequency: 'Ciclo 5 dias',
-      payoutCycleDays: makeVerified(5, EFF_2026),
-      profitSplitPct: makeVerified(100, EFF_2026),
+      maxPayoutCount: verifiedOn(makeVerified(6, EFF_2026, 'Após o sexto pagamento a PA é encerrada'), `${APEX_EOD_HELP}/eod-payouts/`),
+      payoutFrequency: '5 dias qualificados; sem deadline; após 6 payouts a PA termina',
+      payoutCycleDays: verifiedOn(makeVerified(5, EFF_2026), `${APEX_EOD_HELP}/eod-payouts/`),
+      profitSplitPct: verifiedOn(makeVerified(100, EFF_2026), `${APEX_EOD_HELP}/eod-payouts/`),
       refundOnFirstPayout: makeVerified(false, EFF_2026),
+      scalingPlan: apexScalingPlan(25_000),
     },
     viability: 'Moderada',
-    positionLimits: { maxMiniLots: 4, maxMicroLots: 40, notes: 'Eval 25K, página oficial de 2026-03-25 (vigência não publicada); ordens acima do teto são rejeitadas' },
+    positionLimits: { maxMiniLots: 2, maxMicroLots: 20, notes: 'Avaliação 25K: 4 standard / 40 micro; PA 25K escala 1→2 standard / 10→20 micro pelo fechamento anterior' },
     rulesSummary:
-      'Conta Futuros $25K: meta $1.500, DD $1.000 EOD Trailing (na PA o piso para em $25.100), safety net $26.100, consistência 50% na funded, 5 dias e split 100%.',
+      'Conta Futuros $25K: meta $1.500, sem mínimo de dias na avaliação, DLL $500, DD $1.000 EOD Trailing enforced intraday; na PA safety net $26.100, 5 dias com $100 cada, consistência estrita abaixo de 50% do lucro do ciclo e até 6 payouts.',
     operationalAlert:
-      'Preço promo não inclui eventual taxa de ativação/mensalidade da conta PA; valide o custo total.',
+      'Ativação da PA é obrigatória em até 7 dias, mas o valor não foi publicado; não use zero nem o promo $29 como custo total. DLL pausa a sessão, não encerra a conta.',
   }),
 ];
 

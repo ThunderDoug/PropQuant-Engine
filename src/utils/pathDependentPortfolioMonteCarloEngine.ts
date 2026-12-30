@@ -25,8 +25,12 @@ export interface PathDependentPortfolioAccount
   extends Omit<LifecycleAccountConfig, 'requireHedgeCoverageForPayout' | 'hedgeDuringFunded'> {
   /** Non-negative multiplier applied to signed daily P&L and intraday excursions. */
   hedgeRatio: number;
-  /** Explicit upfront cash commitment, such as evaluation or activation fees. */
-  upfrontCashCommitmentUsd?: number;
+  /**
+   * Explicit upfront cash commitment, such as evaluation or activation fees.
+   * `null` means unknown and is rejected; an omitted value retains the legacy
+   * no-explicit-commitment behavior only when the contract fees are known.
+   */
+  upfrontCashCommitmentUsd?: number | null;
 }
 
 export interface PathDependentScenarioAccountPath {
@@ -172,7 +176,9 @@ function validateConfig(config: PathDependentMonteCarloConfig): void {
   if (!Number.isInteger(config.horizonPeriods) || config.horizonPeriods < 1) {
     errors.push('horizonPeriods must be a positive integer.');
   }
-  if (!Number.isFinite(config.seed)) errors.push('seed must be finite.');
+  if (!Number.isInteger(config.seed) || config.seed < 0 || config.seed > 0xffffffff) {
+    errors.push('seed must be an unsigned 32-bit integer.');
+  }
   if (!Number.isFinite(config.availableCashUsd) || config.availableCashUsd < 0) {
     errors.push('availableCashUsd must be finite and non-negative.');
   }
@@ -194,9 +200,20 @@ function validateConfig(config: PathDependentMonteCarloConfig): void {
     if (!Number.isFinite(account.hedgeRatio) || account.hedgeRatio < 0) {
       errors.push('Account ' + account.accountId + ' hedgeRatio must be finite and non-negative.');
     }
-    if (account.upfrontCashCommitmentUsd !== undefined &&
+    if (account.upfrontCashCommitmentUsd === null) {
+      errors.push('Account ' + account.accountId + ' upfrontCashCommitmentUsd is unknown.');
+    } else if (account.upfrontCashCommitmentUsd !== undefined &&
         (!Number.isFinite(account.upfrontCashCommitmentUsd) || account.upfrontCashCommitmentUsd < 0)) {
       errors.push('Account ' + account.accountId + ' upfrontCashCommitmentUsd must be non-negative.');
+    } else if (
+      account.upfrontCashCommitmentUsd === undefined &&
+      (account.firm.pricing.activationFee.value === null ||
+        account.firm.pricing.evaluationFee.value === null)
+    ) {
+      errors.push(
+        'Account ' + account.accountId +
+          ' omits upfrontCashCommitmentUsd while a contractual fee is unknown.'
+      );
     }
   }
 
@@ -333,7 +350,7 @@ export function runPathDependentPortfolioMonteCarlo(
 ): PathDependentMonteCarloResult {
   validateConfig(config);
 
-  const seedUsed = (Math.trunc(config.seed) >>> 0) || 1;
+  const seedUsed = config.seed;
   const random = createJointScenarioPrng(seedUsed);
   const accountIds = config.accounts.map((account) => account.accountId);
   const firmIds = [...new Set(config.accounts.map((account) => account.firm.firmId))];

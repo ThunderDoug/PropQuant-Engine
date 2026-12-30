@@ -45,10 +45,20 @@ test('D1 · catálogo:60 entradas, ids únicos, completude estrita e composiçã
   const ids = BASE_CATALOG.map((p) => p.id);
   assert.equal(new Set(ids).size, ids.length, 'ids duplicados no catálogo');
 
-  // Completude estrita de TODAS as60 (gate de simulação).
+  // Completude estrita: as PAs Apex não têm taxa de ativação publicada e a
+  // UProfit 25K não tem drawdown Funded publicado. Nenhum valor é inventado.
+  const expectedIncomplete = ['apex-50k-eod-pa', 'uprofit-25k-eod', 'apex-25k-eod'];
+  const incomplete = BASE_CATALOG.filter((preset) => !validateFirmContract(preset).isCompleteForSimulation);
+  assert.deepEqual(incomplete.map((preset) => preset.id), expectedIncomplete);
   for (const preset of BASE_CATALOG) {
     const v = validateFirmContract(preset);
-    assert.equal(v.isCompleteForSimulation, true, `${preset.id}: ${v.missingCriticalFields.join(' | ')}`);
+    if (preset.id === 'uprofit-25k-eod') {
+      assert.ok(v.missingCriticalFields.some((field) => field.includes('Drawdown Máximo (Funded)')), preset.id);
+    } else if (expectedIncomplete.includes(preset.id)) {
+      assert.ok(v.missingCriticalFields.some((field) => field.includes('Taxa de Ativação Funded')), preset.id);
+    } else {
+      assert.equal(v.isCompleteForSimulation, true, `${preset.id}: ${v.missingCriticalFields.join(' | ')}`);
+    }
   }
 
   // Composição:49 golden (Stage0) +3 Pro +4 Flex +0 Daily +4 Direct.

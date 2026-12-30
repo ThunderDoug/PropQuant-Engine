@@ -397,21 +397,19 @@ test('paridade · On Demand sem histórico de avisos fica bloqueado', () => {
 });
 
 test('paridade · On Demand com avisos inválidos ou no limite fica bloqueado', () => {
-  // Válidos porém insuficientes: a conta continua bloqueada em todos os motores.
+  // Contractual warning limits are valid inputs and produce no payout.
   for (const strikeWarnings of [3, 4]) {
     assertBlockedEverywhere({ firm: fp('fp-on-demand'), history: { strikeWarnings } });
   }
-  // R3.7 · INVÁLIDOS não são mais "rodados e bloqueados": a simulação é
-  // recusada com erro de campo (fail-closed) — nenhum agregado é produzido com
-  // uma contagem impossível (-1), fracionária (1,5), NaN ou ausente (null).
-  // `null` = NÃO informado (ausente-opcional) — continua chegando ao motor como
-  // desconhecido e bloqueia o saque, sem erro de entrada. Ver o teste anterior.
-  for (const strikeWarnings of [-1, 1.5, NaN]) {
-    assert.throws(
-      () => assertBlockedEverywhere({ firm: fp('fp-on-demand'), history: { strikeWarnings } }),
-      /Avisos do Striking System/,
-      `strikeWarnings=${String(strikeWarnings)} deve ser rejeitado`,
-    );
+  // Malformed history is rejected at the daily/MC validation boundary. The
+  // lifecycle remains fail-closed and never books a realized payout.
+  for (const strikeWarnings of [-1, 1.5, NaN, null as unknown as number]) {
+    const setup = { firm: fp('fp-on-demand'), history: { strikeWarnings } };
+    const path = Array(15).fill(500) as number[];
+    assert.throws(() => monteCarloRuns(setup), /payoutCycleHistory/);
+    assert.throws(() => dailyOutcome(setup, path), /payoutCycleHistory/);
+    const lifecycle = runLifecycle(setup, path, path.map(() => 0));
+    assert.equal(lifecycle.totalRealizedPayoutUsd, 0);
   }
 });
 

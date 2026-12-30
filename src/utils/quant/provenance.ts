@@ -240,7 +240,7 @@ export const SCENARIO_INPUTS: readonly ParameterProvenance[] = [
     source: 'src/components/MonteCarloModule.tsx (useState 58) — default do Ciclo B, sem dataset',
     observedDate: '2026-12-10',
     limitations:
-      'Ilustrativo: não é amostra de traders reais; motor aplica clamp 5–95%; sensibilidade em docs/audit/r3-scenario-provenance-and-calibration.md. ' +
+      'Ilustrativo: não é amostra de traders reais; R3.7 aceita 0–100% e rejeita valores fora desse domínio; sensibilidade em docs/audit/r3-scenario-provenance-and-calibration.md. ' +
       'R4: nenhuma fonte publica win rate DIÁRIO de avaliação — manter ilustrativo (dataset necessário: trades diários de avaliação por firmante)',
     notes: 'Selecionado pelo usuário na UI (user input quando alterado).',
   },
@@ -323,7 +323,7 @@ export const SCENARIO_INPUTS: readonly ParameterProvenance[] = [
     unit: '%',
     status: 'unverified',
     origin: 'illustrative_default',
-    source: 'src/utils/quant/monteCarlo.ts (fundedWinRatePct ?? 92, clamp 50–99)',
+    source: 'src/utils/quant/monteCarlo.ts (fundedWinRatePct ?? 92; R3.7 valida 0–100, sem clamp)',
     observedDate: '2026-12-10',
     limitations:
       'Global e ilustrativo (não é por firmante); separado do win rate do usuário (só avaliação). ' +
