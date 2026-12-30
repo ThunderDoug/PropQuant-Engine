@@ -62,7 +62,7 @@ The R3.10B/T3 test took 55.6 seconds in isolation and 191.9 seconds under full-s
 
 ## 5. Contract and provenance blockers
 
-The data audit reported 8 catalog issues: 3 incomplete contractual records and 5 flat-fee synchronization gaps. The Stage H integration pipeline exits non-zero for:
+The first data-audit run reported 8 issues. Inspection showed that 5 were false-positive flat-fee synchronization warnings: both the flat and contractual activation-fee values were null (unknown), but the audit coerced contractual null to zero. The audit now compares null to null as synchronized without treating it as a $0 fee. Re-run result: 60 presets audited, **3 issues**, all genuinely incomplete contractual records. The Stage H integration pipeline exits non-zero for:
 - Apex 50K PA activation fee
 - UProfit 25K funded drawdown
 - Apex 25K PA activation fee
