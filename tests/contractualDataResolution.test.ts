@@ -38,6 +38,10 @@ test('UProfit 25K: funded DD segue null/unverified (sem plano DAY 25K oficial)',
   assert.equal(rule.amountUsd.value, null);
   assert.equal(rule.amountUsd.status, 'unverified');
   assert.notEqual(rule.amountUsd.value, 2000, 'Drawdown Killer legado não é o plano do preset');
+  assert.equal(catalog('uprofit-25k-eod').evaluationRules.phase1TargetUsd.value, 1500,
+    'meta do preset deve permanecer distinta dos $2,500 do Drawdown Killer legado');
+  assert.match(catalog('uprofit-25k-eod').positionLimits.notes ?? '', /legado 25K/i,
+    'o preset deve continuar identificado como possível linha legada');
 });
 
 test('nenhum dos três campos foi marcado verified sem evidência de campo', () => {
